@@ -5,7 +5,11 @@ static uint32_t word(const unsigned char *p){return (uint32_t)p[0]|(uint32_t)p[1
 static void put(unsigned char *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(unsigned char)(v>>(i*8));}
 static uint32_t crc(const unsigned char *p,size_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
 static bool zero(const unsigned char *p,size_t n){while(n--)if(*p++)return false;return true;}
-static bool sources(const MwCareerProfileSources *p){return p&&p->progression&&p->progression->data&&p->garage.opening&&p->garage.opening->data&&p->garage.vehicles&&p->garage.vehicles->data&&p->garage.rewards&&p->garage.rewards->data;}
+static bool sources(const MwCareerProfileSources *p){
+    if(!p||!p->progression||!p->progression->data||!p->garage.opening||!p->garage.opening->data||!p->garage.vehicles||!p->garage.vehicles->data||!p->garage.rewards||!p->garage.rewards->data)return false;
+    if(p->rivals&&(!p->rivals->data||memcmp(p->rivals->data+32,p->progression->data+32,32)||memcmp(p->rivals->data+96,p->progression->data+96,32)))return false;
+    return true;
+}
 static bool won(const MwCareerLedger *s,uint32_t event){for(unsigned i=0;i<s->won_count;i++)if(s->won[i]==event)return true;return false;}
 static bool reward_bin(const MwCareerRewardsPack *p,uint32_t event,unsigned *bin){for(unsigned i=2;i<=15;i++){uint32_t key;if(!mw_career_rewards_event(p,i,&key))return false;if(key==event){*bin=i;return true;}}return false;}
 static bool no_rewards(const MwCareerRewardState *r){
@@ -16,6 +20,11 @@ static bool no_rewards(const MwCareerRewardState *r){
 }
 bool mw_career_profile_valid(const MwCareerProfile *s,const MwCareerProfileSources *p){
     if(!s||!sources(p)||!s->generation||!s->ledger.alias_id||s->garage.alias_id!=s->ledger.alias_id||!mw_career_garage_valid(&s->garage,&p->garage))return false;
+    if((s->challenge_inbox&~0x7fffu)||(s->challenge_read&~s->challenge_inbox)||(s->challenge_inbox&~s->ledger.rival_unlocked_mask))return false;
+    if(s->rivals_crc||s->challenge_inbox||s->challenge_read){
+        if(!p->rivals||!p->rivals->data||s->rivals_crc!=p->rivals->crc)return false;
+        for(unsigned i=1;i<=15;i++)if(s->challenge_inbox&(1u<<(i-1))){MwCareerRival r;if(!mw_career_rivals_get(p->rivals,i,&r)||r.sms_id==UINT32_MAX||!r.sms_id)return false;}
+    }
     unsigned char ledger[MW_CAREER_LEDGER_SAVE_BYTES];if(!mw_career_ledger_save(&s->ledger,p->progression,ledger,sizeof(ledger)))return false;
     if(s->rewards_present){
         unsigned char rewards[MW_REWARD_SAVE_BYTES];
@@ -70,6 +79,17 @@ bool mw_career_profile_rival_unlocked(const MwCareerProfile *s,const MwCareerPro
     MwCareerLedger ledger=s->ledger;if(!mw_career_ledger_rival_unlocked(&ledger,p->progression))return false;
     *out=*s;out->ledger=ledger;out->generation++;return true;
 }
+bool mw_career_profile_deliver_challenge(const MwCareerProfile *s,const MwCareerProfileSources *p,MwCareerProfile *out){
+    if(!trial_ready(s,p,out)||!p->rivals||s->ledger.current_bin<2)return false;
+    MwCareerRival rival;MwCareerBin bin;
+    if(!mw_career_rivals_get(p->rivals,s->ledger.current_bin,&rival)||!mw_career_progression_bin(p->progression,s->ledger.current_bin,&bin)||rival.bin_key!=bin.key||rival.sms_id==UINT32_MAX||!rival.sms_id)return false;
+    MwCareerLedger ledger=s->ledger;if(!mw_career_ledger_rival_unlocked(&ledger,p->progression))return false;
+    *out=*s;out->ledger=ledger;out->rivals_crc=p->rivals->crc;out->challenge_inbox|=1u<<(rival.bin-1);out->generation++;return true;
+}
+bool mw_career_profile_read_challenge(const MwCareerProfile *s,const MwCareerProfileSources *p,unsigned bin,MwCareerProfile *out){
+    if(!trial_ready(s,p,out)||bin<1||bin>15||!(s->challenge_inbox&(1u<<(bin-1))))return false;
+    *out=*s;out->challenge_read|=1u<<(bin-1);out->generation++;return true;
+}
 bool mw_career_profile_accept_rival_done(const MwCareerProfile *s,const MwCareerProfileSources *p,MwCareerProfile *out){
     if(!trial_ready(s,p,out)||!s->rewards_present||s->rewards.confirmed||s->rewards.defeated_bin!=s->ledger.current_bin)return false;
     MwCareerLedger ledger=s->ledger;if(!mw_career_ledger_accept_rival_done(&ledger,p->progression))return false;
@@ -121,6 +141,7 @@ bool mw_career_profile_select_car(const MwCareerProfile *s,const MwCareerProfile
 bool mw_career_profile_save(const MwCareerProfile *s,const MwCareerProfileSources *p,void *data,size_t bytes){
     if(!data||bytes!=MW_CAREER_PROFILE_SAVE_BYTES||!mw_career_profile_valid(s,p))return false;
     unsigned char *raw=data;memset(raw,0,bytes);memcpy(raw,"NPS1",4);put(raw+4,1);put(raw+8,(uint32_t)bytes);put(raw+16,s->ledger.alias_id);put(raw+20,word(p->progression->data+12));put(raw+24,p->garage.rewards->crc);put(raw+28,word(p->garage.opening->data+12));put(raw+32,(uint32_t)s->generation);put(raw+36,(uint32_t)(s->generation>>32));put(raw+40,s->source_prng);put(raw+44,(unsigned)s->rewards_present);
+    put(raw+72,s->rivals_crc);put(raw+76,s->challenge_inbox);put(raw+80,s->challenge_read);
     put(raw+48,128);put(raw+52,2048);put(raw+56,2176);put(raw+60,1024);put(raw+64,3200);put(raw+68,19328);
     if(!mw_career_ledger_save(&s->ledger,p->progression,raw+128,2048)||(s->rewards_present&&!mw_career_rewards_save(&s->rewards,p->garage.rewards,raw+2176,1024))||!mw_career_garage_save(&s->garage,&p->garage,raw+3200,19328))return false;
     put(raw+12,crc(raw+16,bytes-16));return true;
@@ -128,9 +149,10 @@ bool mw_career_profile_save(const MwCareerProfile *s,const MwCareerProfileSource
 bool mw_career_profile_load(MwCareerProfile *out,const MwCareerProfileSources *p,uint32_t alias,const void *data,size_t bytes){
     if(!out||!sources(p)||!alias||!data||bytes!=MW_CAREER_PROFILE_SAVE_BYTES)return false;
     const unsigned char *raw=data;
-    if(memcmp(raw,"NPS1",4)||word(raw+4)!=1||word(raw+8)!=bytes||word(raw+12)!=crc(raw+16,bytes-16)||word(raw+16)!=alias||word(raw+20)!=word(p->progression->data+12)||word(raw+24)!=p->garage.rewards->crc||word(raw+28)!=word(p->garage.opening->data+12)||word(raw+44)>1||word(raw+48)!=128||word(raw+52)!=2048||word(raw+56)!=2176||word(raw+60)!=1024||word(raw+64)!=3200||word(raw+68)!=19328||!zero(raw+72,56))return false;
+    if(memcmp(raw,"NPS1",4)||word(raw+4)!=1||word(raw+8)!=bytes||word(raw+12)!=crc(raw+16,bytes-16)||word(raw+16)!=alias||word(raw+20)!=word(p->progression->data+12)||word(raw+24)!=p->garage.rewards->crc||word(raw+28)!=word(p->garage.opening->data+12)||word(raw+44)>1||word(raw+48)!=128||word(raw+52)!=2048||word(raw+56)!=2176||word(raw+60)!=1024||word(raw+64)!=3200||word(raw+68)!=19328||!zero(raw+84,44))return false;
     if(!word(raw+44)&&!zero(raw+2176,1024))return false;
     MwCareerProfile *s=calloc(1,sizeof(*s));if(!s)return false;
+    s->rivals_crc=word(raw+72);s->challenge_inbox=word(raw+76);s->challenge_read=word(raw+80);
     s->generation=(uint64_t)word(raw+32)|((uint64_t)word(raw+36)<<32);s->source_prng=word(raw+40);s->rewards_present=!!word(raw+44);
     bool ok=mw_career_ledger_load(&s->ledger,p->progression,alias,raw+128,2048)&&
         (!s->rewards_present||mw_career_rewards_load(&s->rewards,p->garage.rewards,alias,raw+2176,1024))&&

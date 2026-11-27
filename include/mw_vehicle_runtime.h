@@ -118,4 +118,9 @@ bool mw_vehicle_runtime_init(MwVehicleRuntimeState *,const MwVehicleRuntimeParam
 /* Entire call commits atomically. No bicycle/direct yaw/position edits. */
 bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *,const MwVehicleRuntimeInput *,
     MwVehicleRuntimeState *,MwVehicleRuntimeOutput *,const MwVehicleRuntimeHooks *);
+/* Original Physics behaviors only, AFTER every body SimStart/integration,
+   dynamic pairs and every OnEndFrame. This does not run or replace SimStart.
+   Caller owns that actual batch and rolls back its external transactions. */
+bool mw_vehicle_runtime_physics_step(const MwVehicleRuntimeParams *,const MwVehicleRuntimeInput *,
+    MwVehicleRuntimeState *,MwVehicleRuntimeOutput *,const MwVehicleRuntimeHooks *);
 #endif

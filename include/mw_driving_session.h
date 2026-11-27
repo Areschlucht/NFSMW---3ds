@@ -71,7 +71,7 @@ typedef struct {
     MwDrivingSessionFrame committed,trial;
     MwDrivingSessionHooks hooks;
     MwVehicleWorldActor *trial_actor; /* valid only within an admitted tick */
-    bool opened,trial_active,physics_finished;
+    bool opened,trial_active,physics_finished,body_integrated;
 } MwDrivingSession;
 
 /* Zero-initialize the session first. Caller supplies actual constructed/placed
@@ -90,4 +90,24 @@ void mw_driving_session_close(MwDrivingSession *);
 bool mw_driving_session_callbacks(MwDrivingSession *,MwDrivingCallbacks *);
 MwDrivingAdvance mw_driving_session_advance(MwDrivingSession *,
     const MwVehicleRuntimeInput *,float elapsed_seconds,unsigned maximum_ticks);
+/* Stable-address staged source tick, for the original multi-body scheduler.
+   All begin_integrate calls precede pair processing; all end_body calls precede
+   any physics call. Do not use these while backend_advance is active. */
+typedef struct {
+    MwDrivingSession *session;
+    MwVehicleRuntimeState state;
+    MwVehicleWorldActor actor;
+    MwOriginalRigidBody previous;
+    MwVehicleRuntimeInput input;
+    MwVehicleRuntimeOutput output;
+    unsigned phase;
+} MwDrivingSessionTick;
+bool mw_driving_session_tick_begin_integrate(MwDrivingSessionTick *,MwDrivingSession *,
+    const MwVehicleRuntimeInput *);
+bool mw_driving_session_tick_end_body(MwDrivingSessionTick *);
+bool mw_driving_session_tick_physics(MwDrivingSessionTick *);
+/* Commit cannot fail after phase3. Does not advance backend scheduler debt;
+   batch owner advances the shared clock/debt after all participants succeed. */
+void mw_driving_session_tick_commit(MwDrivingSessionTick *);
+void mw_driving_session_tick_abort(MwDrivingSessionTick *);
 #endif

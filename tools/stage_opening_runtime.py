@@ -168,10 +168,12 @@ def stage(base, research, destination, attributes=None):
         'opening-nis.nni': 'opening-nis/native-camera-v2/opening-cameras.nis',
         'opening-nis-actors.nna': 'opening-nis/native-actors-v1/opening-nis-actors.nna',
         'opening-nis-actions.nac': 'opening-nis/native-actions-v1/opening-nis-actions.nac',
+        'opening-nis-vehicles.nvb': 'opening-nis/native-vehicles-v1/opening-nis-vehicles.nvb',
         'road-network.mwt': 'street-systems/native-v1/road-network.mwt',
         'opponents.nro': 'opening-opponents/native-career-v3/opening-opponents.nro',
         'ai-race-potentials.nap': 'ai-source/potentials-native-v2/ai-race-potentials.nap',
         'career-rewards.nrp': 'career-rewards/native-v1/career-rewards.nrp',
+        'career-rivals.ncb': 'career-rivals/native-v1/career-rivals.ncb',
         'pursuit-progress.npm': 'pursuit-progress/progress-v2.npm',
         'pursuit.npp': 'opening-pursuit/native-v1/opening-pursuit.npp',
         'breakables.nbp': 'breakable-instances/native-v1/breakables.nbp',
@@ -181,10 +183,9 @@ def stage(base, research, destination, attributes=None):
         add(research/source, target)
     tree(research/'career-movies/native-v1', 'movies', '*.nvm')
     tree(research/'career-worlds/native-v1', 'career-worlds', '*.nws')
-    for base_name, source in [('intro', 'native-career-bin16'),
-                              ('career', 'native-career-bin15'),
-                              ('exploration', 'native-exploration')]:
-        tree(research/'race-activation'/source, 'race-state/'+base_name, '*.nws')
+    for tier in range(1, 17):
+        tree(research/'race-activation/native-all-tiers'/('bin%d' % tier),
+             'race-state/bin%d' % tier, '*.nws')
     for scene in ('PLATFORMCRIB', 'CAREER_SAFEHOUSE', 'CAR_LOT',
                   'CUSTOMIZATION_SHOP', 'CUSTOMIZATION_SHOP_BACKROOM'):
         source = research/'menu-reference/platform-native-v1'/scene
@@ -194,7 +195,7 @@ def stage(base, research, destination, attributes=None):
     sources = [research/'starter-cars/native-v2',
                research/'opening-police-car/v1',
                research/'opening-opponent-assets/v1']
-    expanded = next((research/('all-native-cars/'+version) for version in ('v5', 'v4', 'v3') if (research/('all-native-cars/'+version)/'coverage.json').is_file()), research/'all-native-cars/v3')
+    expanded = next((research/('all-native-cars/'+version) for version in ('v7', 'v6', 'v5', 'v4', 'v3') if (research/('all-native-cars/'+version)/'coverage.json').is_file()), research/'all-native-cars/v3')
     extra_path = expanded/'catalog.nvc' if (expanded/'coverage.json').is_file() else None
     catalog, rows = merge_catalogs([p/'catalog.nvc' for p in sources], extra_path)
     if extra_path:
@@ -281,10 +282,46 @@ def stage(base, research, destination, attributes=None):
                           'physical_key': row['physical_key'],
                           'runtime_file': name+'.nvr',
                           'body_file': name+'.nbs', 'owner_file': name+'.nvp'}
+    nis_bodies = research/'opening-nis/native-bodies-v1'
+    nis_manifest = json.loads((nis_bodies/'manifest.json').read_text())
+    for name, row in nis_manifest['profiles'].items():
+        for filename, expected in row['files'].items():
+            if Path(filename).name != filename:
+                raise ValueError('Invalid NIS body filename')
+            source = nis_bodies/filename
+            if source.stat().st_size != expected['bytes'] or digest(source) != expected['sha256']:
+                raise ValueError('NIS body source digest differs ' + filename)
+            destination_name = 'physics/'+filename
+            if destination_name in planned:
+                if digest(planned[destination_name]) != expected['sha256']:
+                    raise ValueError('Normal/NIS source component differs ' + filename)
+            else:
+                add(source, destination_name)
+    add(nis_bodies/'body-bindings.ndb', 'physics/body-bindings.ndb')
     add(research/'driving-session/source-world-grid.carp', 'physics/world-grid.carp')
     add(research/'driving-session/driving-surfaces.nds', 'physics/surfaces.nds')
     generated['physics/vehicle-bindings.json'] = (json.dumps(
         {'schema': 2, 'profiles': profiles}, indent=2)+'\n').encode('ascii')
+    binding_rows = []
+    for name, row in profiles.items():
+        bounds = Path(row['collision_file'])
+        if bounds.name != row['collision_file'] or bounds.suffix != '.bnd':
+            raise ValueError('Invalid source collision basename')
+        labels = (name, bounds.stem)
+        if any(not re.fullmatch(r'[A-Za-z0-9_-]{1,47}', v) for v in labels):
+            raise ValueError('Invalid source physical binding label')
+        physical = int(row['physical_key'], 16)
+        collision = int(row['collision_model_key'], 16)
+        if not physical or not collision:
+            raise ValueError('Null source physical/model key')
+        binding_rows.append((physical, struct.pack('<II48s48s', physical, collision,
+                            labels[0].encode('ascii'), labels[1].encode('ascii'))))
+    binding_rows.sort()
+    if not 1 <= len(binding_rows) <= 256 or len({r[0] for r in binding_rows}) != len(binding_rows):
+        raise ValueError('Ambiguous or unsupported physical binding catalog')
+    generated['physics/vehicle-bindings.ndb'] = (
+        struct.pack('<4sIII', b'NDB1', 1, len(binding_rows), 104) +
+        b''.join(r[1] for r in binding_rows))
 
     # Validate the entire input plan before modifying the staging destination.
     manifest = []

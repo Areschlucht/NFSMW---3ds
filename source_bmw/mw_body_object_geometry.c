@@ -17,7 +17,7 @@ static int sphere_sphere(const MwVehicleWorldGeometry *a,
  float distance=mw_gekko_sqrt_newton1(square);
  float radii=a->dimension[0]+b->dimension[0];
  if(distance==0){
-  out->collision_normal[2]=0;out->collision_normal[0]=0;out->collision_normal[1]=1;
+  out->collision_normal[2]=0;out->collision_normal[0]=0;out->collision_normal[1]=-1;
   out->collision_point[0]=a->position[0];
   out->collision_point[0]=a->position[1]+a->dimension[0];
   out->collision_point[0]=a->position[2];out->overlap=-a->dimension[0];

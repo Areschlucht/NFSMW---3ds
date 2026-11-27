@@ -33,6 +33,11 @@ bool mw_vehicle_world_prepare(MwVehicleWorldActor *,const MwOriginalRigidBody *)
    starts at zero in this API and is not an independent physical field. */
 bool mw_vehicle_world_geometry(const MwVehicleWorldActor *,unsigned primitive,
     const MwOriginalRigidBody *,MwVehicleWorldGeometry *);
+/* Same source SetCollision numerical producer for a complete (not wall-only)
+   original primitive list. previous_position must be actual Primitive.Prepare
+   output saved before body integration. */
+bool mw_vehicle_world_geometry_shape(const MwBodyCollisionShape *,
+    const float previous_position[3],const MwOriginalRigidBody *,MwVehicleWorldGeometry *);
 /* Exact source box/box and sphere/box narrow phase. The output may alias an
    input; alias identity affects original normal orientation. Returns 0/1 or
    -1 for unsupported inputs, preserving output on error. */

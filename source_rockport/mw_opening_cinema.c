@@ -5,7 +5,7 @@
 #include <string.h>
 static void identity(float m[16]){memset(m,0,64);m[0]=m[5]=m[10]=m[15]=1;}
 static bool finite_array(const float*v,unsigned n){if(!v)return false;for(unsigned i=0;i<n;i++)if(!isfinite(v[i]))return false;return true;}
-void mw_opening_cinema_close(MwOpeningCinema*c){if(!c)return;free(c->camera_bytes);mw_nis_actor_close(&c->curves);mw_nis_actions_close(&c->actions);memset(c,0,sizeof(*c));}
+void mw_opening_cinema_close(MwOpeningCinema*c){if(!c)return;free(c->camera_bytes);free(c->vehicle_scratch);mw_nis_actor_close(&c->curves);mw_nis_actions_close(&c->actions);memset(c,0,sizeof(*c));}
 bool mw_opening_cinema_open(MwOpeningCinema*c,const char*camera,const char*actors,const char*actions){
     if(!c||!camera||!actors||!actions)return false;
     memset(c,0,sizeof(*c));FILE*f=fopen(camera,"rb");long size;
@@ -15,6 +15,8 @@ bool mw_opening_cinema_open(MwOpeningCinema*c,const char*camera,const char*actor
     bool ok=c->camera_bytes&&fread(c->camera_bytes,1,(size_t)size,f)==(size_t)size;
     fclose(f);
     if(!ok||!mw_nis_open(&c->cameras,c->camera_bytes,(size_t)size)||!mw_nis_actor_open(&c->curves,actors)||!mw_nis_actions_open(&c->actions,actions)){mw_opening_cinema_close(c);return false;}
+    c->vehicle_scratch=calloc(1,sizeof(*c->vehicle_scratch));
+    if(!c->vehicle_scratch){mw_opening_cinema_close(c);return false;}
     c->ready=true;return true;
 }
 typedef struct {MwOpeningNisCommand callback;void*context;const char*system;} CommandContext;

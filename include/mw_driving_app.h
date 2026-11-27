@@ -9,7 +9,7 @@ typedef enum { MW_DRIVING_APP_OK=0,MW_DRIVING_APP_INVALID=-1,
     MW_DRIVING_APP_BUDGET=-5,MW_DRIVING_APP_UNSUPPORTED=-6 } MwDrivingAppStatus;
 typedef struct {
     const char *asset_root; /* exact staged ROOT, containing physics/ */
-    const char *profile,*bounds; /* admitted roster/preset physical & BND names */
+    const char *profile,*bounds; /* both NULL: resolve validated physics/vehicle-bindings.ndb by physical_key */
     uint32_t physical_key,model_key,entity_id;
     WorldCollisionRuntime *collision;
     const MwWorldState *activation;
@@ -36,7 +36,7 @@ typedef struct {
 
 /* Loading-only: owns exact staged source sidecars/BND, copied source grid,
    surfaces and physics session. Uses existing port assets, not another demo.
-   Missing/mismatched profiles reject. Asset/config strings are copied.
+   Missing/mismatched profiles reject. Asset/config strings are used only while loading.
    Caller owns collision activation and must keep it at a stable address.
    Keep *out NULL until success; failure preserves it and writes error text. */
 int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *,char *error,size_t);
@@ -62,6 +62,19 @@ bool mw_driving_app_view(const MwDrivingApp *,MwDrivingAppView *);
    Existing normalized meshes must undo their export normalization first.
    Do not add the prototype's car_ground_offset to this result. */
 bool mw_driving_app_model_point(const MwDrivingApp *,const float local[3],float viewer[3]);
+/* Loading-phase original reset for independent NIS actor numeric state.
+   Allocates temporary query ownership, leaves the admitted player untouched.
+   This matches MwNisVehicleReset.reset; it does not run NIS suspension tasks. */
+bool mw_driving_app_clone_reset(void *,const float position[3],const float forward[3],
+    MwOriginalRigidBody *,MwVehicleBodyInitialization *);
+bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
+    MwVehicleBodyInitialization *,float model_offset[3]);
+/* Shared actual global query context for another actor's original placement.
+   Begin once with THAT actor's physical half-height; execute center+4wheels
+   serially before beginning another placement. No allocation after first use. */
+bool mw_driving_app_placement_hooks(MwDrivingApp *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
+bool mw_driving_app_model_offset(const MwDrivingApp *,float offset[3]);
+bool mw_driving_app_ground_native(MwDrivingApp *,const float point[3],bool rigorous,bool *hit,float *height);
 const char *mw_driving_app_error(const MwDrivingApp *);
 /* Current implementation admits the single source player/static-world domain.
    Moving pairs require source batch SimStart before ANY vehicle Physics task;

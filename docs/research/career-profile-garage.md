@@ -175,3 +175,54 @@ resolution/rendering, preset-aware NVR/source physics application, complete car
 customization/sale/impound/pursuit-history consumers and all later story content
 remain integration requirements. Logical ownership no longer ends at an unused
 pink-slip command.
+
+## Actual runtime integration
+
+`source_rockport/rockport_main.c` now loads NRP and NCB together with NFC/NCP/NVC,
+then creates its first NPS only after the original opening purchase has actually
+completed. `career_selected_recipe` exposes the complete selected ownership
+record and `career_current_bin` supplies the ledger's real current tier to world
+activation. Career safehouse My Cars uses the owned subset; exploration retains
+the independent catalog viewer. A rival preset is owned in full after a pink
+slip, but selection for play remains blocked until both original preset visual
+parts and matching upgraded physical profiles are admitted. A stock GTI does
+not stand in for Sonny's tuned car.
+
+A career race reserves its persistent source run nonce only after actual world,
+collision, grid and player admission. Its genuine rank enters the profile result
+transaction. Continue/retry cannot pay the same run twice. Failed result/cancel
+persistence prevents the menu from abandoning its pending transaction. Native
+opening NCS results remain a separate, unchanged opening lifecycle.
+
+NPS disk writes serialize the whole envelope to `.nps.pending`, flush and close,
+read it back through the complete bounded decoder, rotate the existing live NPS
+to `.nps.bak`, then rename pending to live. Only then is the immutable trial
+published to live memory. An invalid live profile or recovery-only backup is
+preserved and opened read-only; it is not silently reset to the old NCS first-car
+balance. Existing `.ncl`, `.nrw` or `.ngr` sidecars likewise require explicit
+migration rather than an implicit reset. This follows the platform's rename
+semantics; it does not claim hardware power-loss guarantees beyond successful
+flush/close and recoverable files.
+
+The original marker offer displays six source cards, preserves its three hidden
+mystery outcomes, commits each choice's inventory/cash/full-preset ownership as
+one NPS update, and requires explicit confirmation after two choices. Actual
+media playback completion or accepted skip acknowledges its source movie; a
+missing movie never advances the flow. Native biography pages display the
+recovered original name, alias, car, strength and full biography before their
+explicit acknowledgment. Region changes use the actual newly admitted source
+world; autosave acknowledgment follows a successful complete-profile save.
+
+The source challenge SMS inbox extends previously zero NPS header words72..80
+with its NCB CRC, delivered mask and read mask. File length/version remain NPS1
+22528 bytes; old zero-inbox NPS files still decode unchanged. New inbox files
+require the matching NCB source; a recomputed envelope CRC cannot invent a read
+message or a challenge for a tier that was never unlocked. This native inbox
+owns the recovered per-rival challenge subset, not all unrelated original SMS
+or their speech scheduling.
+
+Outstanding gameplay owners are the original multi-race rival challenge
+scheduler, actual police pursuit lifecycle producers, all unrelated SMS/story
+scheduling, full preset rendering and physics, and the final bin1 ending flow.
+The source generic boss placement handler counts notifications; the runtime
+must not replace its missing linked-series producer with guessed counters.

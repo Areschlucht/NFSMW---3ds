@@ -39,6 +39,21 @@ Dispatch reverse-phase Shift commands through the actual transmission before
 querying the following phases' IsReversing result. `mReversingSpeed` is its own
 source owner flag and does not mean the same thing as IsReversing.
 
+The runtime integration endpoint is `mw_original_race_ai_driver_init/step`.
+Driver state owns both PID states, current IInput scalars, and the reverse/behind
+flags. Initialization requires the actual control/owner seed. A Shift callback
+reports execution success, while transmission_state reports actual feedback:
+a refused shift must not pretend the requested gear took effect. Driver state
+and output commit atomically; the enclosing transaction also aborts any external
+trial gearbox mutation if a later phase rejects. Navigation SetDest commands
+remain explicit output for the actual owner to commit.
+
+The complete original OnDriving plus its reverse/PID steering/PID gas stages
+passes 4096 calls, including 4064 continuation steps, with zero state, float-bit
+or command mismatches. This includes 707 requests and 137 refused shifts. Actual
+shift acceptance/refusal remains an explicit physical-consumer boundary, so
+these tests do not claim a validated original gearbox policy or full trajectory.
+
 PID steering uses actual rigid-body speed-XZ/position/forward/velocity, original
 five-sample errors, the original heading-error graph, adaptive MIT state, source
 WorldTimer, and the source low-speed coefficient tables. `mw_ai_adaptive_pid`
@@ -116,6 +131,15 @@ route selection, lane changes, cookie trails and occlusion remain separate world
 work; the currently native route policy remains distinct from the recovered
 source control, geometry and scheduler stages.
 
+AIPerpVehicle constructs its separate think task with interval 0.5 seconds,
+phase 0 and TASK_FRAME_FIXED. OnDriving runs through OnTaskSimulate; these
+different update schedules must not be replaced by an arbitrary render interval.
+The public control functions take actual source dt and WorldTimer explicitly.
+
 `tests/test_original_race_ai.c` also checks rollback after a late steering PID
 failure, unchanged histories for a gated call, source staging controls, seek
 callback ordering, cached road updates and rollback/cleanup on advance failure.
+It also checks an accepted reverse command followed by a late driver rejection,
+and verifies that the outer transaction retains responsibility for the external
+trial gearbox. Host ASan/UBSan and a devkitARM ARMv6K strict-warning object
+compile pass for the composed source module.

@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 static float f32(float v){volatile float x=v;return x;}
-static bool finite(const float *v,size_t n){for(size_t i=0;i<n;i++)if(!isfinite(v[i]))return false;return true;}
+static bool finite_values(const float *v,size_t n){for(size_t i=0;i<n;i++)if(!isfinite(v[i]))return false;return true;}
 static float length(const float v[3]){return mw_gekko_sqrt_newton1(fmaf(v[2],v[2],f32(f32(v[0]*v[0])+f32(v[1]*v[1]))));}
 static void matrix(const float q[4],float m[16]){
  float x=q[0],y=q[1],z=q[2],w=q[3];
@@ -48,9 +48,9 @@ bool mw_body_ground2d_produce(const MwOriginalRigidBody *body,const MwBodyGround
  if(!body||!in||!out||!in->original_geometry_order||!in->original_cache_order||
   (!in->primitives&&in->primitive_count)||(!in->meshes&&in->mesh_count)||
   (!in->triangles&&in->triangle_count)||!in->unknown_surface_key||
-  !isfinite(in->seconds)||in->seconds<0||!finite(in->dimension,3)||!finite(in->ground_plane,4)||
-  !finite(body->position,3)||!finite(body->velocity,3)||!finite(body->angular_velocity,3)||
-  !finite(body->orientation,16)||!finite(body->local_cg,3))return false;
+  !isfinite(in->seconds)||in->seconds<0||!finite_values(in->dimension,3)||!finite_values(in->ground_plane,4)||
+  !finite_values(body->position,3)||!finite_values(body->velocity,3)||!finite_values(body->angular_velocity,3)||
+  !finite_values(body->orientation,16)||!finite_values(body->local_cg,3))return false;
  MwBodyGround2dProduced next={0};next.last_query_position=in->owner_position;memcpy(next.last_query_plane,in->ground_plane,16);
  float horizontal=mw_gekko_sqrt_newton1(fmaf(body->velocity[0],body->velocity[0],f32(body->velocity[2]*body->velocity[2])));
  float cg[3],height_vector[3];transform3(body->local_cg,body->orientation,cg,false);
@@ -61,7 +61,7 @@ bool mw_body_ground2d_produce(const MwOriginalRigidBody *body,const MwBodyGround
  for(size_t i=0;i<in->primitive_count&&next.count<16;i++){
   const MwBodyCollisionShape *p=in->primitives+i;
   if((p->runtime_flags&8)||!(p->runtime_flags&4)||p->kind!=1)continue;
-  if(!finite(p->quaternion,4)||!finite(p->half_extents,3)||!finite(p->center,3))return false;
+  if(!finite_values(p->quaternion,4)||!finite_values(p->half_extents,3)||!finite_values(p->center,3))return false;
   float local[16],combined[16];matrix(p->quaternion,local);
   for(unsigned row=0;row<3;row++)for(unsigned col=0;col<3;col++)local[4*row+col]=f32(local[4*row+col]*p->half_extents[row]);
   memcpy(local+12,p->center,12);multiply(local,body->orientation,combined);
@@ -74,7 +74,7 @@ bool mw_body_ground2d_produce(const MwOriginalRigidBody *body,const MwBodyGround
   const MwBodyGroundMesh *mesh=in->meshes+i;if(mesh->flags&1)continue;
   if(mesh->count>MW_BODY_GROUND2D_MESH_VERTICES||(!mesh->vertices&&mesh->count))return false;
   for(size_t j=0;j<mesh->count&&next.count<16;j++){
-   if(!finite(mesh->vertices[j],4))return false;
+   if(!finite_values(mesh->vertices[j],4))return false;
    float lever[4];transform4(mesh->vertices[j],body->orientation,lever);
    if(!sample(body,in,&next,lever,mesh->vertices[j],mesh->material_key,cg,horizontal,extent,top))return false;
   }
@@ -84,7 +84,7 @@ bool mw_body_ground2d_produce(const MwOriginalRigidBody *body,const MwBodyGround
   while(j&&p.penetration>next.packets[j-1].penetration){next.packets[j]=next.packets[j-1];j--;}
   next.packets[j]=p;
  }
- if(!finite(next.correction_normal,3)||!isfinite(next.correction_distance))return false;
+ if(!finite_values(next.correction_normal,3)||!isfinite(next.correction_distance))return false;
  *out=next;return true;
 }
 bool mw_body_ground2d_step(MwOriginalRigidBody *body,float mass,const MwVehicleBodySpec *spec,
@@ -102,13 +102,13 @@ bool mw_body_ground2d_step(MwOriginalRigidBody *body,float mass,const MwVehicleB
   if(hit){response.selected_packet=i;break;}
  }
  if(p.correction_distance>0)for(unsigned k=0;k<3;k++)next.position[k]=f32(f32(p.correction_normal[k]*p.correction_distance)+next.position[k]);
- if(!finite(next.position,3))return false;
+ if(!finite_values(next.position,3))return false;
  *body=next;*produced=p;*result=response;return true;
 }
 
 int mw_body_ground_geometry_open(MwBodyGroundGeometry *out,const void *bounds,size_t bytes,
  uint32_t model,const float pad[3],MwBodyGroundSurface material,void *context){
- if(!out||!material||!pad||!finite(pad,3))return -1;
+ if(!out||!material||!pad||!finite_values(pad,3))return -1;
  MwBodyCollisionCompound compound;if(mw_body_collision_compound_open(bounds,bytes,model,&compound)<0)return -1;
  MwBodyCollisionBound root;if(mw_body_collision_bound(&compound,0,&root)<0)return -1;
  if(!root.child_count)return MW_BODY_SHAPE_ROOT_PATH_REQUIRED;

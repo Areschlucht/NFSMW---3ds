@@ -120,7 +120,7 @@ const char *mw_career_ledger_flow_asset(const MwCareerLedger *s,char *buffer,siz
         case MW_LEDGER_RIVAL_BIO:return "SafeHouseRivalBio.fng";
         case MW_LEDGER_BLACKLIST_MOVIE:
             if(!buffer||bytes<13||s->current_bin<1||s->current_bin>15)return NULL;
-            (void)snprintf(buffer,bytes,"blacklist_%02u",s->current_bin);return buffer;
+            (void)snprintf(buffer,bytes,"blacklist_%02u",(unsigned)s->current_bin);return buffer;
         case MW_LEDGER_RAPSHEET_MOVIE:return "storyfmv_rap30";
         default:return NULL;
     }

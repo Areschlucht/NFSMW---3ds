@@ -64,3 +64,8 @@ replacing X/Z, then the spline suspension computes wheel/ground forces. Applying
 its incoming ground+5 directly to a display matrix bypasses that consumer.
 [Opening integration](opening-cinema-integration.md) documents this source path
 and exposes raw animation poses separately until that suspension is connected.
+
+The complete numeric destination is now implemented and original-call verified
+by [nis-vehicle-consumer.md](nis-vehicle-consumer.md). Its per-actor registry,
+real reset/ground providers and separate vertical suspension task must be bound
+before rendering the resolved chassis; raw pose remains a separate output.

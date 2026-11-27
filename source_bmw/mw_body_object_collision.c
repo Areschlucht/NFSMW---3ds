@@ -51,3 +51,24 @@ int mw_body_object_separate(MwOriginalRigidBody *a,float mass_a,
  if(!finite_n(pa,3)||!finite_n(pb,3)||!finite_n(pp,3))return -1;
  memcpy(a->position,pa,12);memcpy(b->position,pb,12);memcpy(point,pp,12);return 1;
 }
+
+bool mw_body_object_is_immobile(const MwOriginalRigidBody *body,const MwVehicleBodySpec *spec){
+ return body&&spec&&(spec->immobile_object_collisions||(body->flags&2u)!=0);
+}
+bool mw_body_object_modify_base(MwBodyObjectMoment *moment,const MwOriginalRigidBody *body,
+ const MwVehicleBodySpec *spec,float detach_force,bool other_immobile){
+ if(!moment||!body||!spec||!finite_n(spec->object_moment_scale,4)||
+ !isfinite(detach_force)||!isfinite(moment->mass)||moment->mass<=0)return false;
+ MwBodyObjectMoment m=*moment;
+ if(!other_immobile){
+  if(spec->immobile_object_collisions){m.immobile=1;m.braking_force=0;}
+  else if(body->flags&2u){m.immobile=1;m.braking_force=detach_force;}
+ }
+ memcpy(m.moment_scale,spec->object_moment_scale,12);
+ if(spec->object_moment_scale[3]>0){
+  m.mass=m.mass*spec->object_moment_scale[3];m.inverse_mass=1.0f/m.mass;
+  if(!isfinite(m.mass)||!isfinite(m.inverse_mass))return false;
+ }
+ if(body->flags&0x80u)m.fixed_cg=1;
+ *moment=m;return true;
+}

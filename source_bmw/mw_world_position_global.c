@@ -47,7 +47,7 @@ int mw_world_position_global_find(MwWorldPositionGlobal *g,MwWheelWorldPosition 
  MwWorldCacheList list;int rc=list_for_point(g,raised,&list);if(rc<0)return rc;
  next.flags&=0x7fffffffu;float best=1.0e38f;
  for(size_t i=0;i<list.count;i++){
-  MwWheelWorldTriangle face;float gap;rc=point_in_instance(list.entries+i,raised,&face,&gap);if(rc<0)return rc;
+  MwWheelWorldTriangle face;float gap=0;rc=point_in_instance(list.entries+i,raised,&face,&gap);if(rc<0)return rc;
   if(rc&&gap<best){best=gap;next.face=face;next.surface_key=face.surface_key;next.flags|=0x80000000u;}
  }
  *state=next;return 1;
@@ -150,7 +150,7 @@ static int rigorous_segment(MwWorldPositionGlobal *g,const float point[3],float 
  MwWorldCacheList list;int rc=list_for_point(g,point,&list);if(rc<0)return rc;
  MwWheelWorldTriangle face={0};bool found=false;float best=1.0e38f;
  for(size_t i=0;i<list.count;i++){
-  MwWheelWorldTriangle f;float gap;rc=vertical_instance(list.entries+i,start,end,&f,&gap);if(rc<0)return rc;
+  MwWheelWorldTriangle f;float gap=0;rc=vertical_instance(list.entries+i,start,end,&f,&gap);if(rc<0)return rc;
   if(rc&&gap<best){face=f;best=gap;found=true;}
  }
  if(!found)return 0;

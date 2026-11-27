@@ -7,7 +7,7 @@
 #include <math.h>
 #include <string.h>
 static float f32(float x){volatile float y=x;return y;}
-static bool finite(const float *p,unsigned n){if(!p)return false;for(unsigned i=0;i<n;i++)if(!isfinite(p[i]))return false;return true;}
+static bool finite_values(const float *p,unsigned n){if(!p)return false;for(unsigned i=0;i<n;i++)if(!isfinite(p[i]))return false;return true;}
 static float clamp(float x,float low,float high){return x<low?low:x>high?high:x;}
 static void multiply(const float a[16],const float b[16],float o[16]){
     float t[16];for(unsigned i=0;i<4;i++)for(unsigned j=0;j<4;j++){
@@ -34,17 +34,22 @@ bool mw_nis_vehicle_consumer_init(MwNisVehicleConsumer *s,float degrees){
     if(!s||!isfinite(degrees))return false;
     *s=(MwNisVehicleConsumer){.constraint_angle_degrees=clamp(degrees,0,80)};return true;
 }
+bool mw_nis_vehicle_constraint(MwNisVehicleConsumer *s,float degrees){
+    if(!s||!isfinite(degrees))return false;
+    s->constraint_angle_degrees=clamp(degrees,0,80);return true;
+}
 bool mw_nis_vehicle_consume(MwNisVehicleConsumer *s,MwOriginalRigidBody *body,
     MwVehicleBodyInitialization *init,const float incoming[16],bool first,
     float seconds,const MwNisVehicleReset *reset){
-    if(!s||!body||!init||!finite(incoming,16)||!isfinite(seconds)||seconds<0||seconds>1||
+    if(!s||!body||!init||!finite_values(incoming,16)||!isfinite(seconds)||seconds<0||seconds>1||
        !isfinite(s->constraint_angle_degrees)||s->constraint_angle_degrees<0||s->constraint_angle_degrees>80)return false;
     MwNisVehicleConsumer next=*s;MwOriginalRigidBody b=*body;MwVehicleBodyInitialization bi=*init;
     if(first){
         if(!reset||!reset->reset||!reset->reset(reset->context,incoming+12,incoming+8,&b,&bi))return false;
+        if(!finite_values(b.position,3)||!finite_values(b.orientation,16))return false;
         memset(b.velocity,0,sizeof(b.velocity));memset(b.angular_velocity,0,sizeof(b.angular_velocity));
     }else{
-        if(!s->has_position||!finite(s->previous_nis,16)||!finite(b.position,3)||!finite(b.velocity,3)||!finite(b.angular_velocity,3)||!finite(b.orientation,16))return false;
+        if(!s->has_position||!finite_values(s->previous_nis,16)||!finite_values(b.position,3)||!finite_values(b.velocity,3)||!finite_values(b.angular_velocity,3)||!finite_values(b.orientation,16))return false;
         float velocity[3]={0},yaw_velocity=0;
         if(seconds>9.999999974752427e-7f){
             float inv=f32(1/seconds);
@@ -79,7 +84,7 @@ bool mw_nis_vehicle_consume(MwNisVehicleConsumer *s,MwOriginalRigidBody *body,
     *s=next;*body=b;*init=bi;return true;
 }
 bool mw_nis_vehicle_render(const MwOriginalRigidBody *body,const float offset[3],float model[16],float source[16]){
-    if(!body||!finite(body->orientation,16)||!finite(body->position,3)||!finite(offset,3)||(!model&&!source))return false;
+    if(!body||!finite_values(body->orientation,16)||!finite_values(body->position,3)||!finite_values(offset,3)||(!model&&!source))return false;
     float b[16],m[16],s[16],zero[3]={0};memcpy(b,body->orientation,sizeof(b));memcpy(b+12,body->position,12);
     if(!mw_vehicle_render_matrix(b,offset,m)||!mw_vehicle_render_matrix(b,zero,s))return false;
     if(model)memcpy(model,m,sizeof(m));
@@ -94,7 +99,7 @@ bool mw_opening_cinema_bind_vehicles(MwOpeningCinema *c,
     memcpy(next,racers,nr*sizeof(*racers));if(np)memcpy(next+8,police,np*sizeof(*police));
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++){
         MwOpeningNisVehicleBinding *b=next+i;if(!b->actor)continue;
-        if(!b->consumer||!b->body||!b->initialization||!b->reset.reset||!finite(b->model_offset,3))return false;
+        if(!b->consumer||!b->body||!b->initialization||!b->reset.reset||!finite_values(b->model_offset,3))return false;
         if(b->actor==local){if(i>=8||found)return false;found=true;}
         for(unsigned j=0;j<i;j++)if(next[j].actor&&(next[j].actor==b->actor||next[j].consumer==b->consumer||next[j].body==b->body||next[j].initialization==b->initialization))return false;
     }
@@ -104,15 +109,17 @@ bool mw_opening_cinema_bind_vehicles(MwOpeningCinema *c,
     c->local_player_actor=local;c->vehicles_bound=true;return true;
 }
 bool mw_opening_cinema_apply_vehicles(MwOpeningCinema *c,float dt,MwOpeningNisVehicleGround ground,void *context){
-    if(!c||!c->playing||c->failed||!c->vehicles_bound||!ground||!isfinite(dt)||dt<0||dt>1)return false;
-    MwNisVehicleConsumer consumers[MW_OPENING_NIS_ACTORS];
-    MwOriginalRigidBody bodies[MW_OPENING_NIS_ACTORS];MwVehicleBodyInitialization init[MW_OPENING_NIS_ACTORS];
-    MwOpeningNisVehiclePose out[MW_OPENING_NIS_ACTORS]={0};
+    if(!c||!c->playing||c->failed||!c->vehicles_bound||!c->vehicle_scratch||!ground||!isfinite(dt)||dt<0||dt>1)return false;
+    MwNisVehicleConsumer *consumers=c->vehicle_scratch->consumers;
+    MwOriginalRigidBody *bodies=c->vehicle_scratch->bodies;
+    MwVehicleBodyInitialization *init=c->vehicle_scratch->initialization;
+    MwOpeningNisVehiclePose *out=c->vehicle_scratch->poses;
+    memset(out,0,sizeof(c->vehicle_scratch->poses));
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++){
         MwOpeningNisVehicleBinding *binding=c->vehicles+i;
         if(!c->actors[i].present||!binding->actor)continue;
         consumers[i]=*binding->consumer;bodies[i]=*binding->body;init[i]=*binding->initialization;
-        float bond[16];memcpy(bond,c->actors[i].bond,sizeof(bond));bool hit;float height;
+        float bond[16];memcpy(bond,c->actors[i].bond,sizeof(bond));bool hit=false;float height=0;
         if(!ground(context,bond+12,&hit,&height)||!mw_nis_pose_ground_height(bond,hit,height)||
            !mw_nis_vehicle_consume(consumers+i,bodies+i,init+i,bond,!consumers[i].has_position,dt,&binding->reset)||
            !mw_nis_vehicle_render(bodies+i,binding->model_offset,out[i].model_source,out[i].body_source))return false;
@@ -121,7 +128,7 @@ bool mw_opening_cinema_apply_vehicles(MwOpeningCinema *c,float dt,MwOpeningNisVe
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++)if(out[i].present){
         *c->vehicles[i].consumer=consumers[i];*c->vehicles[i].body=bodies[i];*c->vehicles[i].initialization=init[i];
     }
-    memcpy(c->resolved_vehicles,out,sizeof(out));return true;
+    memcpy(c->resolved_vehicles,out,sizeof(c->resolved_vehicles));return true;
 }
 bool mw_opening_cinema_bound_camera(MwOpeningCinema *c,MwOpeningNisLocalPlayer player,void *context,MwNisCamera *out){
     float source[16];return c&&c->vehicles_bound&&c->local_player_actor&&player&&

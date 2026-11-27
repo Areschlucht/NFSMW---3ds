@@ -59,6 +59,11 @@ bool mw_pursuit_progress_speedtrap(const MwPursuitProgressPack *,unsigned,MwPurs
 /* Actual alias/current owned-car record and observed aggregate bounty are
    mandatory. New native sidecar; never overwrites original game save formats. */
 bool mw_pursuit_progress_start(MwPursuitProgress *,const MwPursuitProgressPack *,uint32_t alias_id,uint32_t owned_car,uint32_t actual_total_bounty);
+/* Actual owned-car record rebind, outside a live pursuit only. Counters come
+   from the persistent native owned-car record; aggregate bounty/goals remain
+   Alias-owned and are never reset by switching cars. */
+bool mw_pursuit_progress_bind_car(MwPursuitProgress *,uint32_t owned_car,
+    uint16_t actual_evaded,uint16_t actual_busted);
 bool mw_pursuit_progress_enable_bin(MwPursuitProgress *,unsigned bin);
 bool mw_pursuit_progress_begin(MwPursuitProgress *,uint64_t *run);
 /* Original source task duration/bonus-timer decrement and ten-second-boundary rep
@@ -81,6 +86,14 @@ bool mw_pursuit_progress_cop_destroyed(MwPursuitProgress *,const MwPursuitProgre
    guard; repeated contact/proximity cannot count as another damaged cop. */
 bool mw_pursuit_progress_cop_damaged(MwPursuitProgress *,uint64_t run,
     uint64_t sequence,uint64_t damaged_incarnation,bool free_world,MwPursuitProgressChange *);
+/* Original GManager.UpdatePursuit observation order: actual current pursuit
+   cost, actual lifetime perpetrator cost, then normal+cop pending bounty.
+   Cost counters and lifetime cost must come from the actual admitted pursuit /
+   perpetrator owners; no synthetic property/deployment events are generated.
+   Pending bounty is read from this producer, never supplied as an award. */
+bool mw_pursuit_progress_observe(MwPursuitProgress *,uint64_t run,uint64_t sequence,
+    const MwPursuitCostCounters *actual_cost,int32_t actual_lifetime_cost,
+    bool free_world,MwPursuitProgressChange *);
 /* Actual original TrackValue notification only. Sequence is a monotonic native
    message identity, not a scoring input. Free-world matches original no-race
    milestone-notification gate; value/current/best still update during a race.

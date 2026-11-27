@@ -17,7 +17,7 @@ static bool session_begin(void *context,MwVehicleWorldActor *actor,
     MwDrivingSession *s=context;
     if(!s||!s->opened||s->trial_active||!actor||!state)return false;
     s->trial=s->committed;bind_surfaces(s,&s->trial);
-    s->trial_actor=actor;s->trial_active=true;s->physics_finished=false;
+    s->trial_actor=actor;s->trial_active=true;s->physics_finished=false;s->body_integrated=false;
     /* Even a rejected begin may have staged world buffers: the backend calls
        abort for that case, so mark the trial active before invoking it. */
     if(!s->hooks.begin(s->hooks.context,actor,state,&s->trial))return false;
@@ -33,8 +33,9 @@ static bool after_body(void *context,const MwOriginalRigidBody *previous,
     MwDrivingSession *s=context;
     if(!s||!s->trial_active||!s->trial_actor||!previous||!body||
        !isfinite(dt)||dt<=0)return false;
-    if(!mw_body_world_after_integration(body,s->backend->params.body.mass,
+    if(!s->body_integrated&&!mw_body_world_after_integration(body,s->backend->params.body.mass,
         &s->spec,&s->trial.body.status_previous))return false;
+    s->body_integrated=true;
     if(!s->hooks.end_body(s->hooks.context,s->trial_actor,previous,body,dt,
         &s->spec,&s->trial))return false;
     /* Source OnEndFrame owns this final clear. Refuse an incomplete provider;
@@ -190,4 +191,41 @@ MwDrivingAdvance mw_driving_session_advance(MwDrivingSession *s,
     if(!s||!mw_driving_session_callbacks(s,&callbacks))
         return (MwDrivingAdvance){.status=MW_DRIVING_NOT_READY};
     return mw_driving_backend_advance(s->backend,input,elapsed,maximum,&callbacks);
+}
+
+bool mw_driving_session_tick_begin_integrate(MwDrivingSessionTick *tick,MwDrivingSession *s,
+    const MwVehicleRuntimeInput *input){
+    if(!tick||tick->phase||!s||!s->opened||s->trial_active||!input||
+       !isfinite(input->seconds)||input->seconds<=0||!isfinite(input->source_time))return false;
+    tick->session=s;tick->state=s->backend->state;tick->actor=s->backend->actor;
+    tick->input=*input;tick->phase=1;
+    if(!session_begin(s,&tick->actor,&tick->state)||!before_body(s,&tick->state.body,input->seconds))return false;
+    tick->previous=tick->state.body;
+    if(tick->state.body.status!=2&&(!mw_vehicle_world_prepare(&tick->actor,&tick->state.body)||
+        !mw_original_rigid_body_integrate(&tick->state.body,input->seconds)))return false;
+    if(!mw_body_world_after_integration(&tick->state.body,s->backend->params.body.mass,
+        &s->spec,&s->trial.body.status_previous))return false;
+    s->body_integrated=true;return true;
+}
+bool mw_driving_session_tick_end_body(MwDrivingSessionTick *tick){
+    if(!tick||tick->phase!=1)return false;
+    if(!after_body(tick->session,&tick->previous,&tick->state.body,tick->input.seconds))return false;
+    tick->phase=2;return true;
+}
+bool mw_driving_session_tick_physics(MwDrivingSessionTick *tick){
+    if(!tick||tick->phase!=2)return false;
+    MwDrivingCallbacks callbacks;
+    if(!mw_driving_session_callbacks(tick->session,&callbacks)||
+       !mw_vehicle_runtime_physics_step(&tick->session->backend->params,&tick->input,
+        &tick->state,&tick->output,&callbacks.runtime))return false;
+    tick->phase=3;return true;
+}
+void mw_driving_session_tick_commit(MwDrivingSessionTick *tick){
+    if(!tick||tick->phase!=3)return;
+    MwDrivingSession *s=tick->session;s->backend->state=tick->state;s->backend->actor=tick->actor;
+    commit(s,&s->backend->state,&tick->output);memset(tick,0,sizeof(*tick));
+}
+void mw_driving_session_tick_abort(MwDrivingSessionTick *tick){
+    if(!tick||!tick->phase)return;
+    abort_tick(tick->session);memset(tick,0,sizeof(*tick));
 }

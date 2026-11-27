@@ -2,10 +2,12 @@
 #define MW_CAREER_PROFILE_H
 #include "mw_career_garage.h"
 #include "mw_career_ledger.h"
+#include "mw_career_rivals.h"
 enum {MW_CAREER_PROFILE_SAVE_BYTES=22528};
 typedef struct {
     MwCareerGarageSources garage;
     const MwCareerProgressionPack *progression;
+    const MwCareerRivalsPack *rivals; /* optional for pre-inbox native saves */
 } MwCareerProfileSources;
 typedef struct {
     MwCareerLedger ledger;
@@ -14,6 +16,7 @@ typedef struct {
     uint64_t generation;
     uint32_t source_prng;
     bool rewards_present;
+    uint32_t rivals_crc,challenge_inbox,challenge_read;
 } MwCareerProfile;
 /* Construct only after actual first purchase, with source flags/RNG snapshot.
    All old opening/ledger/reward files remain untouched. Runtime rendering and
@@ -30,6 +33,11 @@ bool mw_career_profile_finish_race(const MwCareerProfile *,const MwCareerProfile
    milestones, pursuit bounty, rival SMS or next-bin world activation. */
 bool mw_career_profile_source_progress(const MwCareerProfile *,const MwCareerProfileSources *,unsigned bin,uint32_t challenges,uint32_t total_bounty,MwCareerProfile *trial);
 bool mw_career_profile_rival_unlocked(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
+/* Actual generic rival state entry: queues its original challenge SMS and
+   unlocks source boss races in ONE transaction. Inbox is this source subset;
+   it does not pretend to implement unrelated150-slot SMS/voice scheduling. */
+bool mw_career_profile_deliver_challenge(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
+bool mw_career_profile_read_challenge(const MwCareerProfile *,const MwCareerProfileSources *,unsigned bin,MwCareerProfile *trial);
 bool mw_career_profile_accept_rival_done(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
 bool mw_career_profile_claim_reward(const MwCareerProfile *,const MwCareerProfileSources *,unsigned slot,MwCareerProfile *trial,MwCareerRewardCommand *);
 bool mw_career_profile_confirm_rewards(const MwCareerProfile *,const MwCareerProfileSources *,bool autosave_required,MwCareerProfile *trial);

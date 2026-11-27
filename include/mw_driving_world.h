@@ -61,6 +61,9 @@ void mw_driving_world_close(MwDrivingWorld *);
 int mw_driving_world_refresh(MwDrivingWorld *);
 /* Source terrain queries for original SetVehicleOnGround. Resets only its
    temporary spawn WWorldPos; does not move the actor or flatten a miss. */
+/* Actual global source query; loading/NIS phase, outside a driving trial. */
+bool mw_driving_world_height(MwDrivingWorld *,const float point_native[3],bool rigorous,bool *hit,float *height);
+bool mw_driving_world_placement_with_height(MwDrivingWorld *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_world_placement_hooks(MwDrivingWorld *,MwVehicleGroundPlacementHooks *);
 /* Seed actual owner/WWorldPos and four source Wheel::InitPosition queries from
    the backend's source-constructed/placed body. Requires backend.start first.

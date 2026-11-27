@@ -27,7 +27,7 @@ def sha(raw):return hashlib.sha256(raw).hexdigest()
 
 def supported(event):
     fields=event['fields']
-    if fields.get('0x0f6bcde1',{}).get('value') not in ('p2p','circuit') or fields['NumLaps']['value']<=0:return False
+    if fields.get('0x0f6bcde1',{}).get('value') not in ('p2p','circuit','knockout') or fields['NumLaps']['value']<=0:return False
     checkpoints=event.get('ordered_checkpoint_refs',{}).get('nodes',[])
     start=event.get('startgrid_ref',{}).get('nodes',[]);finish=event.get('finishline_ref',{}).get('nodes',[])
     return bool(checkpoints and len(start)==len(finish)==1 and all(n['status']=='resolved' for n in (*checkpoints,*start,*finish))

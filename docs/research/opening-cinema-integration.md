@@ -87,6 +87,12 @@ existing action interval/state/payload regression also still passes. These are
 host integration checks; they do not establish SDK rendering/performance or
 complete visual event, police-racer registry or spline-suspension fidelity.
 
+The follow-up [vehicle consumer](nis-vehicle-consumer.md) now implements and
+verifies the complete numeric SetNISPosition destination, explicit actual actor
+registry/LOCALplayer binding, transactional real-ground application, and body
+render/model-origin outputs. Applications must call those APIs with actual
+per-actor body and reset providers; the old raw pose outputs are still separate.
+
 ```sh
 cc -std=c11 -O1 -g -Wall -Wextra -Werror -pedantic \
  -fno-fast-math -ffp-contract=off -fsanitize=address,undefined -Iinclude \

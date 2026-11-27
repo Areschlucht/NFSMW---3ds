@@ -12,6 +12,22 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def source_modules():
+    modules = [*sorted((ROOT / "source_bmw").glob("mw_physics_*.c"))]
+    names = (
+        "mw_driving_world", "mw_driving_session", "mw_driving_backend", "mw_vehicle_source",
+        "mw_vehicle_runtime", "mw_vehicle_dynamics", "mw_vehicle_initialization", "mw_vehicle_body_spec",
+        "mw_world_cache", "mw_world_position_global", "mw_world_state", "mw_wheel_world",
+        "mw_body_ground2d", "mw_body_world", "mw_body_end_frame", "mw_vehicle_world",
+        "mw_vehicle_world_intersection", "mw_body_collision_shapes", "mw_body_collision_response",
+        "mw_body_collision", "mw_chassis_tail", "mw_original_rigid_body", "mw_original_player_input",
+        "mw_original_vehicle_mechanical", "mw_original_power", "mw_gekko_math", "mw_event_catalog",
+        "world_collision_runtime", "world_collision_query",
+    )
+    modules += [ROOT / "source_bmw" / (name + ".c") for name in names]
+    return modules
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", type=Path, required=True)
@@ -30,18 +46,7 @@ def main():
     parser.add_argument("--sanitize", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    modules = [*sorted((ROOT / "source_bmw").glob("mw_physics_*.c"))]
-    names = (
-        "mw_driving_world", "mw_driving_session", "mw_driving_backend", "mw_vehicle_source",
-        "mw_vehicle_runtime", "mw_vehicle_dynamics", "mw_vehicle_initialization", "mw_vehicle_body_spec",
-        "mw_world_cache", "mw_world_position_global", "mw_world_state", "mw_wheel_world",
-        "mw_body_ground2d", "mw_body_world", "mw_body_end_frame", "mw_vehicle_world",
-        "mw_vehicle_world_intersection", "mw_body_collision_shapes", "mw_body_collision_response",
-        "mw_body_collision", "mw_chassis_tail", "mw_original_rigid_body", "mw_original_player_input",
-        "mw_original_vehicle_mechanical", "mw_original_power", "mw_gekko_math", "mw_event_catalog",
-        "world_collision_runtime", "world_collision_query",
-    )
-    modules += [ROOT / "source_bmw" / (name + ".c") for name in names]
+    modules = source_modules()
     executable = args.output / ("trajectory-sanitize" if args.sanitize else "trajectory")
     flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"] if args.sanitize else ["-O2"]
     subprocess.run([

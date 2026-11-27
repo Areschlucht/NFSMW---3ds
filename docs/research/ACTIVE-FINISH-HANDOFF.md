@@ -154,3 +154,51 @@ They preserveworkingfiles, do NOT re-redo sourceexports/tests.
    stillnotcomplete; no forcedbasecontroller pretendingPID.
 5. Preserve userpriority no intermediate release; do internalQA asneeded, whole
    gameplaycompletion first, broadoptimizationafter. No guaranteedHWfps.
+
+
+## Continuation checkpoint (27 November, after0e6924f)
+
+- Source checkpoint0e6924f is backed up on GitHub as0493105 on
+  codex/v018-checkpoint-20261103. Later runtime integration remains in the
+  canonical working tree until the next checkpoint.
+- NIS map QA naturally reaches screen1/phase3 after screen7/phase2, blocked0.
+  Private actual screenshot nis-live-handles-08.png shows source city+cars.
+  The same isolated QA profile remains active; no real user save was changed.
+- Runtime now selects career-worlds/career-binN.nws and race-state/binN/key.nws
+  with explicit expected-bin validation, rather than hardcoded15.
+- build_career_race_worlds.py exports16x102 native race snapshots including all
+  20actual Knockout events. test_career_worlds.py passes native decoding and
+  override rejection across1,632 snapshots, with246 legacy byte-identical files.
+  prepare_race_setup now uses actual KO parameters instead of rejecting mode3
+  before the setup menu.
+- stage_opening_runtime.py selects NRO3/NAP2/NRP/NPM and actual newest v7car
+  catalog (80models), all63source normal vehicle profiles and their NVP/NBS,
+  source grid/surfaces, NDB1 vehicle bindings,32movies and all tier worlds/races.
+- NIS body-only assets are in port-research/opening-nis/native-bodies-v1:
+  69profiles (normal63 + actual6traffic referenced by source NIS vehicle plans).
+  Traffic has no induction: no racer engine/induction was invented to load it.
+  build_nis_body_assets.py exports NBI1/NBS/NVP/NDP/BND and body-bindings.ndb.
+  NBI1 is160B: <4s7I> header(magic,1,160,CRC16:,physical,model,128,0),
+  SHA slots32:64ATTR,64:96exact BNDpackage,96:128DOL;
+  payload <f3f3h2x3h2x> mass,tensor.xyz,ROOT halfextents_mm,ROOTextra_mm.
+  Stager checks every shared normal/NIS component is byte-identical.
+- New opening-nis-vehicles.nvb and career-rivals.ncb mapping added to stager.
+  Re-run staging after any new packets; do not give a release yet.
+- Player main uses recovered mw_driving_app now, original source terrain/body
+  and full render transform, rather than streamed_drive_step. Factory ownership
+  resolves actual ecar physical key; upgraded full presets remain gated.
+- NPS combined career/profile UI and pursuit speedtrap sidecar runtime are being
+  integrated by owners. Root fixed duplicate pursuit include, wrong prototype
+  source_player float array shadowing was fixed by physics agent.
+- SDK compile is actively progressing; last known blockers were IN-PROGRESS
+  NIS globals awaiting main integration, not a completed build. Do not claim
+  current newplayer runtime emulator verification until it actually runs.
+- Root corrected ARM uint32_t printf mismatch in mw_career_ledger_flow_asset.
+- Performance upgrade research: do NOT pass presetride levels directly as
+  RefSpec indexes. ApplyPreset80222A80(472B) loops7source partmaps and calls
+  SetLevel with min(preset field, GetMaxLevel). SetLevel802235BC normalizes
+  level/max then UpgradeInternal80223024 constructs PUPartNode80221E54.
+  Endpoint arrays length3 use slots1,2; length2 uses0,1, followed by source
+  field interpolation. BL2 SLR engine preset3 has actualmax1, not index3.
+  No upgraded packets were written from the rejected initial exporter and the
+  unfinished root exporter was removed. Need exact producer before activation.

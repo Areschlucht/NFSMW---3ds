@@ -17,7 +17,7 @@ class GeometryReference(Ref):
   target=[0x60003400,0x60003000,0x60003200][alias]
   hit=self.call(0x8008a630,[0x60003000,0x60003200,target]);return hit,bytes(u.mem_read(target,176))
 def make(rng,shape):
- g=Geometry();g.shape=shape;g.position[:]=[rng.uniform(-4,4),rng.uniform(-4,4),rng.uniform(-4,4),1];yaw=rng.uniform(-math.pi,math.pi);c=C.c_float(math.cos(yaw)).value;s=C.c_float(math.sin(yaw)).value
+ g=Geometry();g.shape=shape;g.position[:]=[rng.uniform(-4,4),rng.uniform(-4,4),rng.uniform(-4,4),1 if shape==2 else 0];yaw=rng.uniform(-math.pi,math.pi);c=C.c_float(math.cos(yaw)).value;s=C.c_float(math.sin(yaw)).value
  for k,row in enumerate([(c,0,-s,0),(0,1,0,0),(s,0,c,0)]):g.normal[k][:]=row
  g.dimension[:]=[rng.uniform(.1,4)for _ in range(3)]
  for k in range(3):g.extent[k][:]=[v*g.dimension[k]for v in g.normal[k]]
@@ -33,7 +33,7 @@ def main():
    if case%7==0:b.position[:]=a.position[:]
    er,expected=ref.query(a,b,out,alias);target=[out,a,b][alias];got=fn(C.byref(a),C.byref(b),C.byref(target));hits+=got==1
    actual=original(target)
-   if got!=er or actual!=expected:errors.append(dict(case=case,shapes=[sa,sb],alias=alias,hit=[got,er],words=[i//4 for i in range(0,176,4)if actual[i:i+4]!=expected[i:i+4]]))
+   if got!=er or actual!=expected:errors.append(dict(case=case,shapes=[sa,sb],alias=alias,hit=[got,er],words=[[i//4,actual[i:i+4].hex(),expected[i:i+4].hex()]for i in range(0,176,4)if actual[i:i+4]!=expected[i:i+4]]))
   report=dict(cases=args.cases,hits=hits,mismatches=len(errors),first=errors[:5],scope='Unchanged full Geometry.FindIntersection8008A630 dispatch for shape0/box1/sphere2, full176-byte output bitwise including aliases, coincident spheres and swept box/sphere states. Not owning pair iteration/response or trajectories.')
   args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
   if errors:raise SystemExit(1)

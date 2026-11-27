@@ -1,0 +1,56 @@
+#include "mw_driving_app.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static MwDrivingBytes read_file(const char *p){FILE *f=fopen(p,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>0);rewind(f);void *b=malloc((size_t)n);assert(b&&fread(b,1,(size_t)n,f)==(size_t)n);fclose(f);return (MwDrivingBytes){b,(size_t)n};}
+static unsigned callbacks;static uint64_t events;static float last_time;
+static void publish(void *context,const MwBodyWorldEvent *e,size_t count,float time){(void)context;assert(!count||e);assert(isfinite(time)&&time>last_time);last_time=time;callbacks++;events+=count;}
+int main(int argc,char **argv){
+    assert(argc==8);char path[1024];
+    snprintf(path,sizeof(path),"%s/events.nre",argv[1]);MwDrivingBytes nre=read_file(path),nws=read_file(argv[3]);
+    MwEventCatalog catalog;assert(mw_event_catalog_open(&catalog,nre.data,nre.bytes));
+    MwWorldState activation;assert(mw_world_state_open(&activation,nws.data,nws.bytes));
+    WorldCollisionRuntime *collision=calloc(1,sizeof(*collision));void *arena=malloc(8*1024*1024);assert(collision&&arena);
+    assert(!world_collision_runtime_open(collision,argv[2],arena,8*1024*1024));
+    assert(!world_collision_runtime_bind_groups(collision,mw_world_state_group,&activation));
+    uint16_t sections[WORLD_COLLISION_MAX_ASSOCIATIONS];for(uint32_t i=0;i<collision->association_count;i++)sections[i]=collision->associations[i].section;
+    assert(!world_collision_runtime_activate(collision,sections,collision->association_count,NULL));
+    MwDrivingAppConfig config={.asset_root=argv[1],.profile=argv[4],.bounds=argv[5],
+        .physical_key=(uint32_t)strtoul(argv[6],NULL,16),.model_key=(uint32_t)strtoul(argv[7],NULL,16),
+        .entity_id=1,.collision=collision,.activation=&activation,.limits={16384,1024,4096,16384,256},.events=publish};
+    MwDrivingApp *app=NULL;char error[192];
+    /* Runtime resolves the exact physical profile through the staged catalog. */
+    config.profile=NULL;config.bounds=NULL;config.model_key=0;
+    assert(mw_driving_app_open(&app,&config,error,sizeof(error))==0);
+    float offset[3];assert(mw_driving_app_model_offset(app,offset));
+    MwEventDefinition event;MwEventNode start;assert(mw_event_catalog_find(&catalog,0xf7e4440a,&event)&&mw_event_catalog_node(&catalog,event.start,&start));
+    float native[3]={-start.position[1],start.position[2],start.position[0]},sine,cosine;
+    assert(mw_player_source_sincos(start.rotation*.017453292519943295f,&sine,&cosine));
+    float spawn_forward[3]={-sine,0,cosine};bool hit=false;float height=0;
+    assert(mw_driving_app_ground_native(app,native,true,&hit,&height)&&hit&&height>100);
+    MwOriginalRigidBody cloned;MwVehicleBodyInitialization cloned_init;
+    assert(mw_driving_app_clone_reset(app,native,spawn_forward,&cloned,&cloned_init));
+    assert(cloned.position[1]>height&&cloned_init.dimension[1]>0);
+    assert(mw_driving_app_spawn_event(app,&catalog,0xf7e4440a,0));
+    MwDrivingAppView before;assert(mw_driving_app_view(app,&before));assert(before.motion.height>100);
+    const float invalid[3]={NAN,0,0},forward[3]={0,0,1};assert(!mw_driving_app_spawn_native(app,invalid,forward,0));
+    MwDrivingAppView after;assert(mw_driving_app_view(app,&after)&&!memcmp(&before,&after,sizeof(before)));
+    for(unsigned i=0;i<1500;i++){
+        MwVehicleRuntimeInput input={0};if(i>=120&&i<480)input.throttle=.3f;
+        else if(i>=480&&i<600)input.brake=.5f;
+        else if(i>=600&&i<900){input.throttle=.25f;input.steering=.15f;}
+        else if(i>=900&&i<1020){input.throttle=.2f;input.steering=.3f;input.handbrake=1;}
+        else if(i>=1020&&i<1200){input.throttle=.3f;input.steering=-.15f;}
+        else if(i>=1200)input.brake=1;
+        MwDrivingAdvance result=mw_driving_app_advance(app,&input,mw_driving_backend_step_seconds(),1);
+        if(result.status||result.completed_ticks!=1){fprintf(stderr,"tick%u failed %s\n",i,mw_driving_app_error(app));return 2;}
+    }
+    assert(mw_driving_app_view(app,&after));assert(after.ticks==1500&&callbacks==1500&&events==after.collision_events);
+    float local[3]={0},point[3];assert(mw_driving_app_model_point(app,local,point));
+    assert(point[0]==after.render_matrix_original[12]&&point[1]==after.render_matrix_original[14]&&point[2]==-after.render_matrix_original[13]);
+    assert(mw_driving_app_refresh_world(app));
+    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true}\n",(unsigned long long)after.ticks,(unsigned long long)events,last_time,(unsigned long long)after.world.wall_contacts);
+    mw_driving_app_close(app);world_collision_runtime_close(collision);free(collision);free(arena);free((void*)nre.data);free((void*)nws.data);return 0;
+}

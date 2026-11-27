@@ -412,8 +412,18 @@ static bool placement_height(void *context,const float point[3],bool rigorous,bo
     return mw_world_position_global_placement_height(&w->global,point,rigorous,prefer,hit,height)||
         fail(w,MW_DRIVING_WORLD_NOT_READY);
 }
-bool mw_driving_world_placement_hooks(MwDrivingWorld *w,MwVehicleGroundPlacementHooks *out){
-    if(!w||!w->ready||w->in_trial||!out)return false;
-    if(!mw_world_position_global_placement_begin(&w->global,w->config.backend->params.body.halfextent[1]))return false;
+bool mw_driving_world_placement_with_height(MwDrivingWorld *w,float halfheight,MwVehicleGroundPlacementHooks *out){
+    if(!w||!w->ready||w->in_trial||!out||!isfinite(halfheight)||halfheight<=0)return false;
+    if(!mw_world_position_global_placement_begin(&w->global,halfheight))return false;
     *out=(MwVehicleGroundPlacementHooks){placement_height,w};return true;
+}
+bool mw_driving_world_placement_hooks(MwDrivingWorld *w,MwVehicleGroundPlacementHooks *out){
+    return w&&mw_driving_world_placement_with_height(w,w->config.backend->params.body.halfextent[1],out);
+}
+
+bool mw_driving_world_height(MwDrivingWorld *w,const float point[3],bool rigorous,bool *hit,float *height){
+    if(!w||!w->ready||w->in_trial||!point||!hit||!height||!activation_matches(w))return false;
+    float normal[3],h;int rc=mw_world_position_global_height(&w->global,point,rigorous,&h,normal);
+    if(rc<0)return false;
+    *hit=rc!=0;if(rc)*height=h;return true;
 }

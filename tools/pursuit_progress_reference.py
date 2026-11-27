@@ -32,13 +32,15 @@ class Original(OriginalContactReference):
         self.extra_allowed=((0x801b4b34,0x801b4d68),(0x801b50c4,0x801b513c),
             (0x801ae548,0x801ae704),(0x80030a8c,0x80030cfc),(0x80023c9c,0x80023dec),
             (0x8002fe4c,0x8002fec0),(0x80167afc,0x80167b74),
-            (0x800344cc,0x800344fc),(0x8003473c,0x80034798),(0x800350e0,0x80035134))
+            (0x801adb18,0x801adc68),(0x800344cc,0x800344fc),(0x8003473c,0x80034798),(0x800350e0,0x80035134))
         self.mode='';self.value=0;self.points=250;self.window=10;self.race=0;self.awards=[];self.reports=[]
     def ret(self,value=None):
         if value is not None:self.u.reg_write(self.reg.UC_PPC_REG_3,value)
         self.u.reg_write(self.reg.UC_PPC_REG_PC,self.u.reg_read(self.reg.UC_PPC_REG_LR))
     def _hook(self,u,pc,size,data):
         r=self.reg;a,b,c=(u.reg_read(r.UC_PPC_REG_3+i) for i in range(3))
+        if self.mode=='observe' and 0x6000f100<=pc<=0x6000f140 and pc%16==0:
+            self.ret(self.observations[(pc-0x6000f100)//16]);return
         if 0x6000f000<=pc<=0x6000f050 and pc%16==0:
             if pc==0x6000f000:self.ret(0x60004000)
             elif pc==0x6000f010:self.ret(0x60005000)
@@ -75,13 +77,14 @@ class Original(OriginalContactReference):
         if pc==0x801c5b30:self.awards.append(C.c_int32(a).value);self.ret();return
         if pc==0x801afe94:self.ret(self.OWNER);return
         if pc==0x801afec4:self.ret(0);return
-        if pc==0x801ae548 and self.mode in ('cop','clock'):
+        if pc==0x801ae548 and self.mode in ('cop','clock','observe'):
             self.reports.append((b,self.floating(1)));self.ret();return
         super()._hook(u,pc,size,data)
-    def call(self,pc,owner=None,values=(),r4=0,r5=0,r6=0,end=0x6000fff0):
+    def call(self,pc,owner=None,values=(),r4=0,r5=0,r6=0,end=0x6000fff0,stack_words=()):
         u=self.u;r=self.reg;self.pair1={};self.instructions=0
         u.mem_write(0x7000f000,bytes(4096));u.reg_write(r.UC_PPC_REG_1,0x7000ff00)
         for reg,value in ((r.UC_PPC_REG_3,self.OWNER if owner is None else owner),(r.UC_PPC_REG_4,r4),(r.UC_PPC_REG_5,r5),(r.UC_PPC_REG_6,r6),(r.UC_PPC_REG_LR,0x6000fff0)):u.reg_write(reg,value)
+        for off,value in stack_words:u.mem_write(0x7000ff00+off,struct.pack('>I',value))
         for i,value in enumerate(values):self.putfloating(i+1,value)
         u.emu_start(pc,end,count=20000,timeout=300000)
         if u.reg_read(r.UC_PPC_REG_PC)!=end:raise ValueError('Pursuit reference budget exceeded')
@@ -128,6 +131,16 @@ class Original(OriginalContactReference):
         if status!=2:self.call(0x800344cc,end=0x800344fc)
         self.call(0x8003473c,end=0x80034798);self.call(0x800350e0,end=0x80035134)
         return Clock(struct.unpack('>f',bytes(u.mem_read(self.OWNER+0xdc,4)))[0],struct.unpack('>f',bytes(u.mem_read(self.OWNER+0x11c,4)))[0],struct.unpack('>i',bytes(u.mem_read(self.PERP+0x794,4)))[0])
+    def observe(self,cost,lifetime,normal,cop,status):
+        self.mode='observe';self.reports=[];self.observations=[cost,status,lifetime,normal,cop];u=self.u;r=self.reg
+        self.interfaces(True,0)
+        pursuit,perp=0x60026000,0x60027000
+        u.mem_write(pursuit+4,struct.pack('>I',0x60028000));u.mem_write(perp+4,struct.pack('>I',0x60029000))
+        for table,offset,target in ((0x60028000,0x1c8,0x6000f100),(0x60028000,0x230,0x6000f110),(0x60029000,0x40,0x6000f120),(0x60029000,0x88,0x6000f130),(0x60029000,0x90,0x6000f140)):
+            u.mem_write(table+offset,struct.pack('>h2xI',0,target))
+        u.reg_write(r.UC_PPC_REG_11,pursuit);u.reg_write(r.UC_PPC_REG_24,0x80420000)
+        self.call(0x801adb18,end=0x801adc68,stack_words=((8,pursuit),(12,perp)))
+        return self.reports
     def cost(self,x):
         raw=bytearray(0x1c0)
         for off,(name,_) in zip((0x16c,0x180,0x188,0x18c,0x198,0x1ac,0x1b0,0x1b4,0x1b8,0x1a4),Cost._fields_):struct.pack_into('>i',raw,off,getattr(x,name))
@@ -162,8 +175,13 @@ def verify(dol,output,cases):
             clock=Clock(C.c_float(rng.choice([9.99,10,59.99,120,rng.uniform(0,10000)])).value,C.c_float(rng.uniform(-1,120)).value,rng.randrange(100000));dt=C.c_float(rng.choice([.001,.0166666675,.1,31])).value;status=i%5;rep=rng.choice([0,5,10,100,25000])
             expected=ref.clock(clock,dt,status,rep,world,race);assert lib.mw_pursuit_clock_score(C.byref(clock),dt,status,rep,credit);assert bytes(clock)==bytes(expected),(i,'clock',bytes(clock).hex(),bytes(expected).hex())
             cost=Cost(*[C.c_int32(rng.getrandbits(32)).value for _ in range(10)]);assert lib.mw_pursuit_cost_to_state(C.byref(cost))==ref.cost(cost),(i,'cost')
+            lifetime=C.c_int32(rng.getrandbits(32)).value;normal=rng.randrange(10000000);cop_pending=rng.randrange(10000000);cost_value=lib.mw_pursuit_cost_to_state(C.byref(cost))
+            reports=ref.observe(cost_value,lifetime,normal,cop_pending,i%5)
+            assert reports==[(0x803ecd1c,C.c_float(cost_value).value),(0x803ecd38,C.c_float(lifetime).value),(0x803ecd48,C.c_float(C.c_int32(normal+cop_pending).value).value)],(i,'manager observations',reports)
+
             profile=Profile(rng.getrandbits(32),rng.randrange(65536),rng.randrange(65536));pending=rng.getrandbits(32);expected=ref.profile(profile,pending,escaped);assert lib.mw_pursuit_profile_commit(C.byref(profile),pending,escaped);assert bytes(profile)==bytes(expected),(i,'profile')
     report={'source_dol_sha256':DOL_SHA256,'cases_per_consumer':cases,'whole_original_functions':['GMilestone.ValueMeetsGoal','GMilestone.NotifyProgress','GMilestone.NotifyPursuitOver','GManager.TrackValue','GSpeedTrap.NotifyTriggered','AIPursuit.IncNumCopsDestroyed','AIPursuit.CalcTotalCostToState','FECareerRecord.CommitPursuitCarData'],
+        'original_manager_observation_window':'801ADB18..801ADC68',
         'original_clock_windows':['800344CC..800344FC','8003473C..80034798','800350E0..80035134'],
         'mismatches':0,'limits':['Virtual owner, source attribute lookup, message/event submission and container-history operations are explicit boundaries',
             'Cop comparison executes actual AIPerpVehicle.AddToPendingRepPointsFromCopDestruction; clock comparison executes actual normal counterpart',

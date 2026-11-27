@@ -16,6 +16,8 @@ typedef struct {
 } MwNisVehicleReset;
 /* Original ctor default60; SetConstraintAngle802694EC clamps to[0,80]. */
 bool mw_nis_vehicle_consumer_init(MwNisVehicleConsumer *,float constraint_degrees);
+/* Original live setter; preserves animation/body history. */
+bool mw_nis_vehicle_constraint(MwNisVehicleConsumer *,float constraint_degrees);
 /* Complete numeric SuspensionSpline::SetNISPosition80252E74. Input is Bond,
    after original rigorous-ground+5 adjustment, never a display transform.
    First=true requires actual vehicle reset/ground provider. Subsequent calls

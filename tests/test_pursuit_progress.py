@@ -17,4 +17,15 @@ class PursuitProgressTests(unittest.TestCase):
                 str(ROOT/'source_bmw/mw_pursuit_progress.c'),str(ROOT/'tests/test_pursuit_progress.c'),
                 '-lm','-o',str(exe)],check=True)
             subprocess.run([str(exe),str(pack)],check=True)
+    @unittest.skipUnless(shutil.which('cc'),'host compiler unavailable')
+    def test_runtime_journal_failure_recovery_and_real_trap(self):
+        pack=Path(os.environ.get('NFSMW_PURSUIT_PROGRESS_PACK','/workspace/port-research/pursuit-progress/progress-v2.npm'))
+        if not pack.is_file():self.skipTest('set NFSMW_PURSUIT_PROGRESS_PACK to private source-bound NPM1/v2')
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copyfile(pack,Path(td)/'pursuit-progress.npm');exe=Path(td)/'runtime'
+            subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-ffp-contract=off',
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-DROOT="'+td+'/"','-I'+str(ROOT/'include'),
+                str(ROOT/'source_bmw/mw_pursuit_progress.c'),str(ROOT/'tests/test_pursuit_runtime.c'),
+                '-lm','-o',str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
 if __name__=='__main__':unittest.main()

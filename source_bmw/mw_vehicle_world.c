@@ -44,15 +44,15 @@ bool mw_vehicle_world_prepare(MwVehicleWorldActor *actor,const MwOriginalRigidBo
     }
     memcpy(actor->previous_position,p,actor->count*sizeof(p[0]));actor->prepared=true;return true;
 }
-bool mw_vehicle_world_geometry(const MwVehicleWorldActor *actor,unsigned index,
+bool mw_vehicle_world_geometry_shape(const MwBodyCollisionShape *p,const float previous[3],
     const MwOriginalRigidBody *s,MwVehicleWorldGeometry *out)
 {
-    if(!actor||!s||!out||!actor->prepared||index>=actor->count||index>=MW_VEHICLE_WORLD_MAX_PRIMITIVES||
-       !finite_vec(s->position,3)||!finite_vec(s->orientation,16)||!finite_vec(s->quaternion,4))return false;
-    const MwBodyCollisionShape *p=&actor->primitives[index];if(p->kind!=1&&p->kind!=2)return false;
+    if(!p||!previous||!s||!out||!finite_vec(previous,3)||
+       !finite_vec(s->position,3)||!finite_vec(s->orientation,16)||!finite_vec(s->quaternion,4)||
+       (p->kind!=1&&p->kind!=2))return false;
     MwVehicleWorldGeometry g;memset(&g,0,sizeof(g));g.shape=p->kind;g.overlap=-100000;
     position(s,p->center,g.position);
-    for(unsigned i=0;i<3;i++)g.delta[i]=g.position[i]-actor->previous_position[index][i];
+    for(unsigned i=0;i<3;i++)g.delta[i]=g.position[i]-previous[i];
     if(p->kind==2){
         g.position[3]=1;
         for(unsigned i=0;i<3;i++){
@@ -74,6 +74,13 @@ bool mw_vehicle_world_geometry(const MwVehicleWorldActor *actor,unsigned index,
     if(!finite_vec(g.position,4)||!finite_vec(&g.normal[0][0],12)||!finite_vec(&g.extent[0][0],12)||!finite_vec(g.delta,3))return false;
     *out=g;return true;
 }
+bool mw_vehicle_world_geometry(const MwVehicleWorldActor *actor,unsigned index,
+    const MwOriginalRigidBody *s,MwVehicleWorldGeometry *out)
+{
+    if(!actor||!actor->prepared||index>=actor->count||index>=MW_VEHICLE_WORLD_MAX_PRIMITIVES)return false;
+    return mw_vehicle_world_geometry_shape(&actor->primitives[index],actor->previous_position[index],s,out);
+}
+
 static float dot3(const float a[3],const float b[3])
 {float x=a[0]*b[0],y=a[1]*b[1];return fmaf(a[2],b[2],x+y);}
 int mw_vehicle_world_wall_contact(MwVehicleWorldGeometry *geometry,

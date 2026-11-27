@@ -12,6 +12,7 @@ int main(int argc,char **argv){
     MwPursuitProgressPack pack;assert(mw_pursuit_progress_pack_open(&pack,pack_data,bytes));
     assert(pack.types==30&&pack.milestones==55&&pack.traps==39&&pack.cops==12&&pack.levels==21);
     assert(mw_pursuit_progress_start(&progress,&pack,1,0x1234,0));assert(mw_pursuit_progress_enable_bin(&progress,15));
+    for(unsigned i=0;i<progress.trap_count;i++)if(progress.traps[i].bin==15)assert((progress.traps[i].flags&3)==3);
     unsigned damaged=index_goal(&progress,0x462e0490),length=index_goal(&progress,0x0bda7649),evasion=index_goal(&progress,0x256eb1b0);
     assert(progress.milestones[damaged].required==2&&progress.milestones[length].required==120&&progress.milestones[evasion].required==240);
     uint64_t run,seq=0;assert(mw_pursuit_progress_begin(&progress,&run));
@@ -21,18 +22,25 @@ int main(int argc,char **argv){
     copy=progress;assert(!mw_pursuit_progress_cop_damaged(&progress,run,seq+1,100,true,&change));assert(!memcmp(&copy,&progress,sizeof(copy)));
     assert(mw_pursuit_progress_cop_damaged(&progress,run,++seq,101,true,&change));
     assert(progress.milestones[damaged].state==3&&progress.total_bounty==0);
-    /* Real source profile5CAE20A1 pays10 per actual ten-second boundary. */
-    for(unsigned i=0;i<1201;i++)assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,.1f,0x5cae20a1,0,true,0,&change));
-    assert(progress.milestones[length].state==3&&progress.milestones[evasion].state==2&&progress.pending_normal==120);
+    /* Real freeworld heat1 profileE1A5CE21 pays100 per actual ten-second boundary. */
+    for(unsigned i=0;i<1201;i++)assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,.1f,0xe1a5ce21,0,true,0,&change));
+    assert(progress.milestones[length].state==3&&progress.milestones[evasion].state==2&&progress.pending_normal==1200);
     float duration=progress.duration;int32_t pending=progress.pending_normal;
-    assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,.1f,0x5cae20a1,2,true,0,&change));
+    assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,.1f,0xe1a5ce21,2,true,0,&change));
     assert(progress.duration==duration&&progress.pending_normal==pending); /* Cooldown never earns extra time bounty. */
-    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,200,0xbb9b2938,0,0x5cae20a1,true,0,&change));
+    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,200,0xbb9b2938,0,0xe1a5ce21,true,0,&change));
     assert(progress.pending_cop==250&&progress.cop_bonus_multiplier==1&&progress.cop_bonus_timer==10);
-    copy=progress;assert(!mw_pursuit_progress_cop_destroyed(&progress,&pack,run,seq+1,200,0xbb9b2938,0,0x5cae20a1,true,0,&change));assert(!memcmp(&copy,&progress,sizeof(copy)));
-    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,201,0xbb9b2938,0,0x5cae20a1,true,0,&change));
-    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,202,0xbb9b2938,0,0x5cae20a1,true,0,&change));
+    copy=progress;assert(!mw_pursuit_progress_cop_destroyed(&progress,&pack,run,seq+1,200,0xbb9b2938,0,0xe1a5ce21,true,0,&change));assert(!memcmp(&copy,&progress,sizeof(copy)));
+    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,201,0xbb9b2938,0,0xe1a5ce21,true,0,&change));
+    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,202,0xbb9b2938,0,0xe1a5ce21,true,0,&change));
     assert(progress.pending_cop==1500&&progress.cop_bonus_multiplier==3&&progress.total_bounty==0);
+    /* Source manager observes actual owner counters, then its internally
+       accumulated pending bounty; observing neither awards nor completes. */
+    MwPursuitCostCounters counters={.cops_destroyed=3,.cops_damaged=2,.cop_cars_deployed=4};
+    assert(mw_pursuit_progress_observe(&progress,run,++seq,&counters,20000,true,&change));
+    assert(progress.types[index_type(&progress,0xfd989a3a)].current==16500);
+    assert(progress.types[index_type(&progress,0xdcfc0710)].current==20000);
+    assert(progress.types[index_type(&progress,0x2377e50d)].current==2700&&!change.bounty_awarded);
     assert(mw_pursuit_progress_activate_speedtrap(&progress,0xa3d3f573));
     assert(!mw_pursuit_progress_trigger_speedtrap(&progress,&pack,seq+1,0xa3d3f573,200,true,true,&change)); /* Real pursuit blocks standalone traps. */
     unsigned char save[MW_PURSUIT_PROGRESS_SAVE_BYTES];assert(mw_pursuit_progress_save(&progress,save,sizeof(save)));
@@ -40,28 +48,28 @@ int main(int argc,char **argv){
     assert(!mw_pursuit_progress_load(&copy,&pack,2,save,sizeof(save)));
     for(unsigned i=0;i<1024;i++){unsigned at=(i*7919u)%sizeof(save);save[at]^=1;assert(!mw_pursuit_progress_load(&copy,&pack,1,save,sizeof(save)));save[at]^=1;}
     assert(mw_pursuit_progress_end(&progress,&pack,run,++seq,true,progress.duration,true,&change));
-    assert(change.bounty_awarded==16620&&progress.total_bounty==16620&&!progress.pending_normal&&!progress.pending_cop&&progress.evaded_count==1);
-    uint32_t challenges,bounty;assert(mw_pursuit_progress_summary(&progress,15,&challenges,&bounty)&&challenges==3&&bounty==16620);
+    assert(change.bounty_awarded==17700&&progress.total_bounty==17700&&!progress.pending_normal&&!progress.pending_cop&&progress.evaded_count==1);
+    uint32_t challenges,bounty;assert(mw_pursuit_progress_summary(&progress,15,&challenges,&bounty)&&challenges==3&&bounty==17700);
     copy=progress;assert(!mw_pursuit_progress_end(&progress,&pack,run,seq+1,true,duration,true,&change));assert(!memcmp(&copy,&progress,sizeof(copy)));
     assert(mw_pursuit_progress_trigger_speedtrap(&progress,&pack,++seq,0xa3d3f573,130,true,true,&change)&&!change.bounty_awarded);
     assert(mw_pursuit_progress_trigger_speedtrap(&progress,&pack,++seq,0xa3d3f573,130.01f,true,true,&change)&&change.bounty_awarded==4000);
-    assert(mw_pursuit_progress_summary(&progress,15,&challenges,&bounty)&&challenges==4&&bounty==20620);
-    assert(mw_pursuit_progress_trigger_speedtrap(&progress,&pack,++seq,0xa3d3f573,200,true,true,&change)&&!change.bounty_awarded&&progress.total_bounty==20620);
+    assert(mw_pursuit_progress_summary(&progress,15,&challenges,&bounty)&&challenges==4&&bounty==21700);
+    assert(mw_pursuit_progress_trigger_speedtrap(&progress,&pack,++seq,0xa3d3f573,200,true,true,&change)&&!change.bounty_awarded&&progress.total_bounty==21700);
     assert(mw_pursuit_progress_save(&progress,save,sizeof(save))&&mw_pursuit_progress_load(&copy,&pack,1,save,sizeof(save))&&!memcmp(&copy,&progress,sizeof(copy)));
 
     /* A busted attempt retains neither at-stake completion nor pending bounty. */
     assert(mw_pursuit_progress_start(&progress,&pack,1,0x1234,0)&&mw_pursuit_progress_enable_bin(&progress,15));seq=0;
     assert(mw_pursuit_progress_begin(&progress,&run));
     assert(mw_pursuit_progress_cop_damaged(&progress,run,++seq,1000,true,&change)&&mw_pursuit_progress_cop_damaged(&progress,run,++seq,1001,true,&change));
-    assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,120,0x5cae20a1,0,true,0,&change));
-    assert(progress.pending_normal==10); /* Long frame still gives only one source bucket award. */
-    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,1002,0xbb9b2938,0,0x5cae20a1,true,0,&change));
+    assert(mw_pursuit_progress_tick(&progress,&pack,run,++seq,120,0xe1a5ce21,0,true,0,&change));
+    assert(progress.pending_normal==100); /* Long frame still gives only one source bucket award. */
+    assert(mw_pursuit_progress_cop_destroyed(&progress,&pack,run,++seq,1002,0xbb9b2938,0,0xe1a5ce21,true,0,&change));
     assert(mw_pursuit_progress_end(&progress,&pack,run,++seq,false,120,true,&change));
     assert(!change.bounty_awarded&&!progress.total_bounty&&!progress.pending_cop&&!progress.pending_normal&&progress.busted_count==1);
     assert(progress.milestones[damaged].state==2&&progress.milestones[length].state==2&&progress.milestones[evasion].state==2);
     assert(mw_pursuit_progress_begin(&progress,&run));
     assert(progress.types[index_type(&progress,0x850a64bc)].current==-1&&progress.types[index_type(&progress,0x850a64bc)].best==-1);
-    copy=progress;assert(!mw_pursuit_progress_cop_destroyed(&progress,&pack,run,seq+1,1003,0xdeadbeef,0,0x5cae20a1,true,0,&change)&&!memcmp(&copy,&progress,sizeof(copy)));
-    assert(!mw_pursuit_progress_tick(&progress,&pack,run,seq+1,NAN,0x5cae20a1,0,true,0,&change)&&!memcmp(&copy,&progress,sizeof(copy)));
-    puts("source pursuit goals/actual cop profiles/pending bounty/escape-bust/latches/save/strict speedtrap/legitimate20620: PASS");return 0;
+    copy=progress;assert(!mw_pursuit_progress_cop_destroyed(&progress,&pack,run,seq+1,1003,0xdeadbeef,0,0xe1a5ce21,true,0,&change)&&!memcmp(&copy,&progress,sizeof(copy)));
+    assert(!mw_pursuit_progress_tick(&progress,&pack,run,seq+1,NAN,0xe1a5ce21,0,true,0,&change)&&!memcmp(&copy,&progress,sizeof(copy)));
+    puts("source pursuit goals/actual cop profiles/pending bounty/escape-bust/latches/save/strict speedtrap/legitimate21700: PASS");return 0;
 }

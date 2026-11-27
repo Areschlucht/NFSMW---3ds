@@ -153,10 +153,14 @@ static bool valid(const MwPursuitProgress *s){
         s->pending_normal>=0&&s->pending_cop>=0&&s->cop_bonus_multiplier<=3&&s->cops_destroyed==s->destroyed_count&&
         ((s->active&&s->active_run&&s->active_run==s->serial)||(!s->active&&!s->active_run));
 }
+bool mw_pursuit_progress_bind_car(MwPursuitProgress *s,uint32_t car,uint16_t evaded,uint16_t busted){
+    if(!valid(s)||!car||s->active)return false;
+    s->car_key=car;s->evaded_count=evaded;s->busted_count=busted;return true;
+}
 bool mw_pursuit_progress_enable_bin(MwPursuitProgress *s,unsigned bin){
     if(!valid(s)||!bin||bin>15)return false;
     for(unsigned i=0;i<s->milestone_count;i++)if(s->milestones[i].bin==bin&&s->milestones[i].state==1)s->milestones[i].state=2;
-    for(unsigned i=0;i<s->trap_count;i++)if(s->traps[i].bin==bin)s->traps[i].flags|=1;
+    for(unsigned i=0;i<s->trap_count;i++)if(s->traps[i].bin==bin)s->traps[i].flags|=3;
     return true;
 }
 bool mw_pursuit_progress_begin(MwPursuitProgress *s,uint64_t *run){
@@ -212,6 +216,15 @@ bool mw_pursuit_progress_cop_damaged(MwPursuitProgress *s,uint64_t run,uint64_t 
     float value=next.types[at].current==-1?1:f32(next.types[at].current+1);
     if(!track(&next,0x850a64bc,value,world,&change))return false;
     next.damaged[next.damaged_count++]=identity;next.last_event=sequence;*s=next;*out=change;return true;
+}
+bool mw_pursuit_progress_observe(MwPursuitProgress *s,uint64_t run,uint64_t sequence,const MwPursuitCostCounters *cost,int32_t lifetime,bool world,MwPursuitProgressChange *out){
+    if(!valid(s)||!cost||!out||!s->active||run!=s->active_run||!sequence||sequence<=s->last_event)return false;
+    MwPursuitProgress next=*s;MwPursuitProgressChange change={0};
+    uint32_t sum=(uint32_t)s->pending_normal+(uint32_t)s->pending_cop;int32_t pending;memcpy(&pending,&sum,4);
+    if(!track(&next,0xfd989a3a,(float)mw_pursuit_cost_to_state(cost),world,&change)||
+       !track(&next,0xdcfc0710,(float)lifetime,world,&change)||
+       !track(&next,0x2377e50d,(float)pending,world,&change))return false;
+    next.last_event=sequence;*s=next;*out=change;return true;
 }
 bool mw_pursuit_progress_track(MwPursuitProgress *s,uint64_t run,uint64_t sequence,uint32_t key,float value,bool world,MwPursuitProgressChange *out){
     if(!valid(s)||!out||!sequence||sequence<=s->last_event||!isfinite(value))return false;

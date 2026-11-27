@@ -35,6 +35,12 @@ typedef struct {
     uintptr_t actor;
     float model_source[16],body_source[16];
 } MwOpeningNisVehiclePose;
+typedef struct {
+    MwNisVehicleConsumer consumers[MW_OPENING_NIS_ACTORS];
+    MwOriginalRigidBody bodies[MW_OPENING_NIS_ACTORS];
+    MwVehicleBodyInitialization initialization[MW_OPENING_NIS_ACTORS];
+    MwOpeningNisVehiclePose poses[MW_OPENING_NIS_ACTORS];
+} MwOpeningNisVehicleScratch;
 typedef void (*MwOpeningNisCommand)(void *context,const char *source_system,
     const MwNisActionCommand *command);
 typedef struct {
@@ -56,6 +62,7 @@ typedef struct {
     MwOpeningNisVehiclePose resolved_vehicles[MW_OPENING_NIS_ACTORS];
     uintptr_t local_player_actor;
     bool vehicles_bound;
+    MwOpeningNisVehicleScratch *vehicle_scratch; /* allocated only on open */
 } MwOpeningCinema;
 /* Initialize zero; close before reuse. Performs bounded cached file loads;
  * begin/step/camera do not allocate or access files. */

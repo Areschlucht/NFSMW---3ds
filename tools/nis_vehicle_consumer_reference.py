@@ -14,6 +14,8 @@ class State(C.Structure):
  _fields_=[('previous_nis',C.c_float*16),('constraint_angle_degrees',C.c_float),('has_position',C.c_bool),('constrained_orientation',C.c_float*16)]
 class Init(C.Structure):
  _fields_=[('dimension',C.c_float*3),('radius',C.c_float),('ground_normal',C.c_float*4),('status_previous',C.c_uint16),('levers',C.c_uint8)]
+Reset=C.CFUNCTYPE(C.c_bool,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),C.POINTER(Body),C.POINTER(Init))
+class Hooks(C.Structure):_fields_=[('reset',Reset),('context',C.c_void_p)]
 def floats(x):return struct.pack('>'+str(len(x))+'f',*x)
 def matrix(yaw,pitch=0,roll=0):
  # Stable orthonormal source fixtures, in Bond row-matrix convention.
@@ -70,7 +72,20 @@ def run(a):
      errors=[(j,v,w) for j,(v,w) in enumerate(zip(native,struct.unpack('>'+str(len(native))+'f',outputs[pc]))) if floats([v])!=floats([w])]
      mismatches.append({'case':i,'setter':hex(pc),'differences':errors[:3]})
    if floats(state.previous_nis)!=prior:raise AssertionError('Original retained matrix differs')
-  report=dict(cases=a.cases,original_instructions=instructions,mismatches=len(mismatches),first=mismatches[:8],boundary='Complete unchanged SetNISPosition; real external body getter/setter/reset interfaces supplied as explicit fixtures; live suspension task remains separate')
+  # Original first-pose external Reset is an explicit interface fixture here;
+  # compare its exact position/forward contract plus numeric zero/reset path.
+  reset_calls=[]
+  @Reset
+  def reset_fixture(ctx,p,f,b,init):
+   reset_calls.append((floats(p[:3]),floats(f[:3])));return True
+  hooks=Hooks(reset_fixture,None)
+  for i in range(32):
+   state=State();state.constraint_angle_degrees=60;body=Body();body.orientation[:]=matrix(0);body.velocity[:]=[1,2,3];body.angular_velocity[:]=[4,5,6]
+   incoming=(C.c_float*16)(*matrix(i*.1));incoming[12:15]=[i*3.,i*2.,-i*4.]
+   outputs,prior=ref.call(state,body,incoming,.016,True);instructions+=ref.instructions
+   if not fn(C.byref(state),C.byref(body),C.byref(Init()),incoming,True,.016,C.byref(hooks)):raise AssertionError('Native first pose rejected fixture')
+   if reset_calls[-1]!=ref.reset or floats(body.velocity)!=outputs[0x6000f040] or floats(body.angular_velocity)!=outputs[0x6000f050] or floats(state.previous_nis)!=prior:raise AssertionError('Original first pose consumer differs')
+  report=dict(cases=a.cases,first_pose_cases=32,original_instructions=instructions,mismatches=len(mismatches),first=mismatches[:8],boundary='Complete unchanged SetNISPosition; real external body getter/setter/reset interfaces supplied as explicit fixtures; live suspension task remains separate')
   a.output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report));return bool(mismatches)
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dol',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--cases',type=int,default=4096);raise SystemExit(run(p.parse_args()))

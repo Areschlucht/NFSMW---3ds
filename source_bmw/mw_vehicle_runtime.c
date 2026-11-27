@@ -90,12 +90,13 @@ static bool query(void *ctx,unsigned i,const MwPhysicsContactVector *p,const MwP
 /* ConvertWorldToLocal -> VU0_MATRIX3x4_vect3mult: rounded X product,
    then fused Y and fused Z. This differs from the separate source Dot leaf. */
 static float local(const float *m,const float *v,unsigned axis){return fmaf(m[axis+2],v[2],fmaf(m[axis+1],v[1],f32(m[axis]*v[0])));}
-bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRuntimeInput *raw,MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out,const MwVehicleRuntimeHooks *h){
+static bool runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRuntimeInput *raw,MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out,const MwVehicleRuntimeHooks *h,bool simulate_body){
     if(!p||!raw||!state||!out||!h||!h->produce||!h->before_body_tick||!h->after_body_tick||!h->query||state->physical_key!=p->wheels.physical_key||!p->body_bound||!isfinite(raw->seconds)||raw->seconds<=0||!isfinite(raw->source_time)||!isfinite(raw->steering)||!isfinite(raw->throttle)||!isfinite(raw->brake)||!isfinite(raw->handbrake))return false;
     MwVehicleRuntimeState s=*state;MwVehicleRuntimeOutput o={0};MwVehicleRuntimeProduced v={0};
     /* Source SimStart integrates previous interval, then world collision phase.
        Producer is called after that phase, as source Physics task is later. */
     if(!h->after_physics_tick)return false;
+    if(simulate_body){
     if(!h->before_body_tick(h->context,&s.body,raw->seconds))return false;
     MwOriginalRigidBody previous=s.body;
     /* Original OnBeginFrame80234A44 skips DoIntegration for state2. The
@@ -103,6 +104,7 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
        unconditionally changes an immobile body's retained source state. */
     if(s.body.status!=2&&!mw_original_rigid_body_integrate(&s.body,raw->seconds))return false;
     if(!h->after_body_tick(h->context,&previous,&s.body,raw->seconds))return false;
+    }
     if(!h->produce(h->context,p,&s,raw,&v)||(v.present&MW_RUNTIME_REQUIRED_PRODUCERS)!=MW_RUNTIME_REQUIRED_PRODUCERS||!v.body_before_engine||!v.engine_before_suspension)return false;
     if(v.local_cg_present){
         for(unsigned i=0;i<3;i++)if(!isfinite(v.local_cg[i]))return false;
@@ -171,6 +173,15 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     if(!h->after_physics_tick(h->context,p,raw,&v,&s,&o))return false;
     s.seconds_elapsed=f32(s.seconds_elapsed+raw->seconds);if(!isfinite(s.seconds_elapsed))return false;
     *state=s;*out=o;return true;
+}
+
+bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRuntimeInput *raw,
+    MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out,const MwVehicleRuntimeHooks *h){
+    return runtime_step(p,raw,state,out,h,true);
+}
+bool mw_vehicle_runtime_physics_step(const MwVehicleRuntimeParams *p,const MwVehicleRuntimeInput *raw,
+    MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out,const MwVehicleRuntimeHooks *h){
+    return runtime_step(p,raw,state,out,h,false);
 }
 
 bool mw_vehicle_runtime_chassis_commands(const MwVehicleRuntimeChassisInput *in,const MwVehicleDynamicsOutput *w,MwVehicleRuntimeChassisOutput *out){
