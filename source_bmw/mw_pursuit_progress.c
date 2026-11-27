@@ -44,8 +44,9 @@ int32_t mw_pursuit_cost_to_state(const MwPursuitCostCounters *c){
         (uint32_t)c->support_deployed*450u+(uint32_t)c->property_damage_value;
     int32_t signed_total;memcpy(&signed_total,&total,4);return signed_total;
 }
-bool mw_pursuit_cop_score(MwPursuitCopScore *s,int32_t points,float window,bool credit){
+bool mw_pursuit_cop_score(MwPursuitCopScore *s,int32_t points,float window,bool stats,bool credit){
     if(!s||!isfinite(s->bonus_timer)||!isfinite(window)||window<0||points<0||s->pending<0||s->multiplier>3||s->destroyed==INT32_MAX)return false;
+    if(!stats)return true;
     MwPursuitCopScore next=*s;
     if(next.bonus_timer>0){if(next.multiplier<=2)next.multiplier++;}else {next.bonus_timer=0;next.multiplier=1;}
     uint64_t award=(uint64_t)(uint32_t)points*next.multiplier;
@@ -53,9 +54,9 @@ bool mw_pursuit_cop_score(MwPursuitCopScore *s,int32_t points,float window,bool 
     next.bonus_timer=window;if(credit)next.pending+=(int32_t)award;next.destroyed++;
     *s=next;return true;
 }
-bool mw_pursuit_clock_score(MwPursuitClockScore *s,float seconds,uint32_t status,int32_t rep,bool credit){
+bool mw_pursuit_clock_score(MwPursuitClockScore *s,float seconds,uint32_t status,int32_t rep,bool stats,bool credit){
     if(!s||!isfinite(s->duration)||s->duration<0||!isfinite(s->bonus_timer)||!isfinite(seconds)||seconds<=0||status>4||rep<0||s->pending<0)return false;
-    float duration=status==2?s->duration:f32(s->duration+seconds),timer=f32(s->bonus_timer-seconds);
+    float duration=status==2||!stats?s->duration:f32(s->duration+seconds),timer=f32(s->bonus_timer-seconds);
     float before=f32(s->duration*.10000000149011612f),after=f32(duration*.10000000149011612f);
     if(!isfinite(duration)||!isfinite(timer)||before>=2147483648.0f||after>=2147483648.0f)return false;
     uint32_t award=(uint32_t)before!=(uint32_t)after&&credit?(uint32_t)rep:0;
@@ -185,17 +186,17 @@ static bool track(MwPursuitProgress *s,uint32_t key,float value,bool world,MwPur
 static const unsigned char *record_find(const MwPursuitProgressPack *p,uint32_t at,unsigned count,unsigned stride,uint32_t key){
     for(unsigned i=0;i<count;i++){const unsigned char *r=p->data+at+(size_t)i*stride;if(word(r)==key)return r;}return NULL;
 }
-bool mw_pursuit_progress_tick(MwPursuitProgress *s,const MwPursuitProgressPack *p,uint64_t run,uint64_t sequence,float seconds,uint32_t level,uint32_t status,bool world,int32_t race_type,MwPursuitProgressChange *out){
+bool mw_pursuit_progress_tick(MwPursuitProgress *s,const MwPursuitProgressPack *p,uint64_t run,uint64_t sequence,float seconds,uint32_t level,uint32_t status,bool stats,bool world,int32_t race_type,MwPursuitProgressChange *out){
     if(!valid(s)||!p||!p->data||p->crc!=s->pack_crc||!out||!s->active||run!=s->active_run||!sequence||sequence<=s->last_event||!isfinite(seconds)||seconds<=0||status>4)return false;
     const unsigned char *row=record_find(p,p->level_at,p->levels,16,level);if(!row)return false;
     MwPursuitClockScore score={s->duration,s->cop_bonus_timer,s->pending_normal};
-    if(!mw_pursuit_clock_score(&score,seconds,status,(int32_t)word(row+8),world||race_type==8))return false;
+    if(!mw_pursuit_clock_score(&score,seconds,status,(int32_t)word(row+8),stats,world||race_type==8))return false;
     MwPursuitProgress next=*s;MwPursuitProgressChange change={0};
-    if(status!=2&&!track(&next,0x033fa23a,score.duration,world,&change))return false;
+    if(stats&&status!=2&&!track(&next,0x033fa23a,score.duration,world,&change))return false;
     next.duration=score.duration;next.cop_bonus_timer=score.bonus_timer;next.pending_normal=score.pending;next.last_event=sequence;
     *s=next;*out=change;return true;
 }
-bool mw_pursuit_progress_cop_destroyed(MwPursuitProgress *s,const MwPursuitProgressPack *p,uint64_t run,uint64_t sequence,uint64_t identity,uint32_t profile,unsigned heat,uint32_t level,bool world,int32_t race_type,MwPursuitProgressChange *out){
+bool mw_pursuit_progress_cop_destroyed(MwPursuitProgress *s,const MwPursuitProgressPack *p,uint64_t run,uint64_t sequence,uint64_t identity,uint32_t profile,unsigned heat,uint32_t level,bool stats,bool world,int32_t race_type,MwPursuitProgressChange *out){
     if(!valid(s)||!p||!p->data||p->crc!=s->pack_crc||!out||!s->active||run!=s->active_run||
        !identity||!sequence||sequence<=s->last_event||s->destroyed_count>=MW_PURSUIT_DESTROYED||s->cops_destroyed==INT32_MAX)return false;
     for(unsigned i=0;i<s->destroyed_count;i++)if(s->destroyed[i]==identity)return false;
@@ -203,19 +204,23 @@ bool mw_pursuit_progress_cop_destroyed(MwPursuitProgress *s,const MwPursuitProgr
     if(!cop||!lev||heat>=word(cop+4))return false;
     MwPursuitProgress next=*s;MwPursuitProgressChange change={0};
     MwPursuitCopScore score={next.cop_bonus_timer,next.cop_bonus_multiplier,next.cops_destroyed,next.pending_cop};
-    if(!mw_pursuit_cop_score(&score,(int32_t)word(cop+8+heat*4),real(lev+4),world||race_type==8))return false;
+    if(!mw_pursuit_cop_score(&score,(int32_t)word(cop+8+heat*4),real(lev+4),stats,world||race_type==8))return false;
     next.cop_bonus_timer=score.bonus_timer;next.cop_bonus_multiplier=score.multiplier;next.cops_destroyed=score.destroyed;next.pending_cop=score.pending;
-    next.destroyed[next.destroyed_count++]=identity;
-    if(!track(&next,0x3fd1884d,(float)next.cops_destroyed,world,&change))return false;
+    if(stats){
+        next.destroyed[next.destroyed_count++]=identity;
+        if(!track(&next,0x3fd1884d,(float)next.cops_destroyed,world,&change))return false;
+    }
     next.last_event=sequence;*s=next;*out=change;return true;
 }
-bool mw_pursuit_progress_cop_damaged(MwPursuitProgress *s,uint64_t run,uint64_t sequence,uint64_t identity,bool world,MwPursuitProgressChange *out){
+bool mw_pursuit_progress_cop_damaged(MwPursuitProgress *s,uint64_t run,uint64_t sequence,uint64_t identity,bool stats,bool world,MwPursuitProgressChange *out){
     if(!valid(s)||!out||!s->active||run!=s->active_run||!identity||!sequence||sequence<=s->last_event||s->damaged_count>=MW_PURSUIT_DESTROYED)return false;
     for(unsigned i=0;i<s->damaged_count;i++)if(s->damaged[i]==identity)return false;
     MwPursuitProgress next=*s;MwPursuitProgressChange change={0};int at=type_index(&next,0x850a64bc);if(at<0)return false;
     float value=next.types[at].current==-1?1:f32(next.types[at].current+1);
-    if(!track(&next,0x850a64bc,value,world,&change))return false;
-    next.damaged[next.damaged_count++]=identity;next.last_event=sequence;*s=next;*out=change;return true;
+    if(stats){
+        if(!track(&next,0x850a64bc,value,world,&change))return false;
+        next.damaged[next.damaged_count++]=identity;
+    }next.last_event=sequence;*s=next;*out=change;return true;
 }
 bool mw_pursuit_progress_observe(MwPursuitProgress *s,uint64_t run,uint64_t sequence,const MwPursuitCostCounters *cost,int32_t lifetime,bool world,MwPursuitProgressChange *out){
     if(!valid(s)||!cost||!out||!s->active||run!=s->active_run||!sequence||sequence<=s->last_event)return false;

@@ -117,16 +117,16 @@ class Original(OriginalContactReference):
         for table,offset,target in ((0x60003100,0x160,0x6000f000),(0x60004100,0x130,0x6000f010),(0x60003100,0xa0,0x6000f020),(0x60004200,0x288,0x6000f030),(0x6000e000,0x78,0x6000f040),(0x6000b100,0x80,0x6000f050)):
             u.mem_write(table+offset,struct.pack('>h2xI',0,target))
         u.mem_write(self.OWNER+0x9c,struct.pack('>I',0x6000a000));u.mem_write(0x6000a018,struct.pack('>I',0x6000b000));u.mem_write(0x6000b000,struct.pack('>I',0x6000c000))
-    def cop(self,x,points,window,world,race):
+    def cop(self,x,points,window,world,race,stats):
         self.mode='cop';self.points=points;self.window=window;self.reports=[];u=self.u
         u.mem_write(self.OWNER,bytes(0x300));u.mem_write(self.PERP,bytes(0x800));self.interfaces(world,race)
-        u.mem_write(self.OWNER+0xd0,struct.pack('>I',1));u.mem_write(self.OWNER+0x11c,struct.pack('>fI',x.bonus_timer,x.multiplier));u.mem_write(self.OWNER+0x16c,struct.pack('>I',x.destroyed));u.mem_write(self.PERP+0x798,struct.pack('>i',x.pending))
+        u.mem_write(self.OWNER+0xd0,struct.pack('>I',int(stats)));u.mem_write(self.OWNER+0x11c,struct.pack('>fI',x.bonus_timer,x.multiplier));u.mem_write(self.OWNER+0x16c,struct.pack('>I',x.destroyed));u.mem_write(self.PERP+0x798,struct.pack('>i',x.pending))
         self.call(0x80030a8c,r4=0x60003000)
         return Cop(*struct.unpack('>fI',bytes(u.mem_read(self.OWNER+0x11c,8))),struct.unpack('>I',bytes(u.mem_read(self.OWNER+0x16c,4)))[0],struct.unpack('>i',bytes(u.mem_read(self.PERP+0x798,4)))[0])
-    def clock(self,x,dt,status,rep,world,race):
+    def clock(self,x,dt,status,rep,world,race,stats):
         self.mode='clock';self.reports=[];u=self.u;r=self.reg
         u.mem_write(self.OWNER,bytes(0x300));u.mem_write(self.PERP,bytes(0x800));self.interfaces(world,race)
-        u.mem_write(self.OWNER+0xd0,struct.pack('>I',1));u.mem_write(self.OWNER+0xdc,bits(x.duration));u.mem_write(self.OWNER+0x11c,bits(x.bonus_timer));u.mem_write(self.OWNER+0x164,struct.pack('>i',rep));u.mem_write(self.PERP+0x794,struct.pack('>i',x.pending))
+        u.mem_write(self.OWNER+0xd0,struct.pack('>I',int(stats)));u.mem_write(self.OWNER+0xdc,bits(x.duration));u.mem_write(self.OWNER+0x11c,bits(x.bonus_timer));u.mem_write(self.OWNER+0x164,struct.pack('>i',rep));u.mem_write(self.PERP+0x794,struct.pack('>i',x.pending))
         u.reg_write(r.UC_PPC_REG_28,self.OWNER);u.reg_write(r.UC_PPC_REG_25,0x6000b000);self.putfloating(24,x.duration);self.putfloating(29,dt)
         if status!=2:self.call(0x800344cc,end=0x800344fc)
         self.call(0x8003473c,end=0x80034798);self.call(0x800350e0,end=0x80035134)
@@ -156,7 +156,7 @@ def verify(dol,output,cases):
         lib=C.CDLL(str(so))
         signatures={'milestone_goal':([C.POINTER(Milestone),C.c_float,C.POINTER(C.c_bool)],C.c_bool),'milestone_progress':([C.POINTER(Milestone),C.c_float,C.POINTER(C.c_bool)],C.c_bool),'milestone_end':([C.POINTER(Milestone),C.c_bool,C.c_float,C.POINTER(C.c_bool)],C.c_bool),
             'type_track':([C.POINTER(Type),C.c_float,C.POINTER(C.c_bool)],C.c_bool),'speedtrap_notify':([C.POINTER(Trap),C.c_float,C.POINTER(C.c_bool)],C.c_bool),'cost_to_state':([C.POINTER(Cost)],C.c_int32),
-            'cop_score':([C.POINTER(Cop),C.c_int32,C.c_float,C.c_bool],C.c_bool),'clock_score':([C.POINTER(Clock),C.c_float,C.c_uint32,C.c_int32,C.c_bool],C.c_bool),'profile_commit':([C.POINTER(Profile),C.c_uint32,C.c_bool],C.c_bool)}
+            'cop_score':([C.POINTER(Cop),C.c_int32,C.c_float,C.c_bool,C.c_bool],C.c_bool),'clock_score':([C.POINTER(Clock),C.c_float,C.c_uint32,C.c_int32,C.c_bool,C.c_bool],C.c_bool),'profile_commit':([C.POINTER(Profile),C.c_uint32,C.c_bool],C.c_bool)}
         for name,(args,result) in signatures.items():fn=getattr(lib,'mw_pursuit_'+name);fn.argtypes=args;fn.restype=result
         for i in range(cases):
             m=Milestone(0x850a64bc,0x462e0490,i%5,i%4,15,rng.choice([2,120,240]),rng.uniform(0,300));value=C.c_float(rng.choice([m.required,m.required-1,m.required+1,rng.uniform(0,500)])).value
@@ -171,9 +171,9 @@ def verify(dol,output,cases):
             assert bytes(actual)==bytes(expected) and bytes(actual_m)==bytes(expected_m) and reached==report,(i,'track')
             trap=Trap(i%8,15,0xa3d3f573,0,36.11,0);expected=ref.trap(trap,value);assert lib.mw_pursuit_speedtrap_notify(C.byref(trap),value,C.byref(got));assert bytes(trap)==bytes(expected),(i,'trap')
             score=Cop(C.c_float(rng.uniform(-1,120)).value,i%4,rng.randrange(1000),rng.randrange(100000));points=rng.choice([250,500,2500,5000,20000,100000]);window=C.c_float(rng.choice([10,120])).value;race=8 if i%7==0 else 0;credit=world or race==8
-            expected=ref.cop(score,points,window,world,race);assert lib.mw_pursuit_cop_score(C.byref(score),points,window,credit);assert bytes(score)==bytes(expected),(i,'cop',bytes(score).hex(),bytes(expected).hex())
+            stats=i%5!=0;expected=ref.cop(score,points,window,world,race,stats);assert lib.mw_pursuit_cop_score(C.byref(score),points,window,stats,credit);assert bytes(score)==bytes(expected),(i,'cop',bytes(score).hex(),bytes(expected).hex())
             clock=Clock(C.c_float(rng.choice([9.99,10,59.99,120,rng.uniform(0,10000)])).value,C.c_float(rng.uniform(-1,120)).value,rng.randrange(100000));dt=C.c_float(rng.choice([.001,.0166666675,.1,31])).value;status=i%5;rep=rng.choice([0,5,10,100,25000])
-            expected=ref.clock(clock,dt,status,rep,world,race);assert lib.mw_pursuit_clock_score(C.byref(clock),dt,status,rep,credit);assert bytes(clock)==bytes(expected),(i,'clock',bytes(clock).hex(),bytes(expected).hex())
+            expected=ref.clock(clock,dt,status,rep,world,race,stats);assert lib.mw_pursuit_clock_score(C.byref(clock),dt,status,rep,stats,credit);assert bytes(clock)==bytes(expected),(i,'clock',bytes(clock).hex(),bytes(expected).hex())
             cost=Cost(*[C.c_int32(rng.getrandbits(32)).value for _ in range(10)]);assert lib.mw_pursuit_cost_to_state(C.byref(cost))==ref.cost(cost),(i,'cost')
             lifetime=C.c_int32(rng.getrandbits(32)).value;normal=rng.randrange(10000000);cop_pending=rng.randrange(10000000);cost_value=lib.mw_pursuit_cost_to_state(C.byref(cost))
             reports=ref.observe(cost_value,lifetime,normal,cop_pending,i%5)

@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 static MwDrivingBytes read_file(const char *p){FILE *f=fopen(p,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>0);rewind(f);void *b=malloc((size_t)n);assert(b&&fread(b,1,(size_t)n,f)==(size_t)n);fclose(f);return (MwDrivingBytes){b,(size_t)n};}
+static unsigned effect_callbacks,blown_effects;
+static float blown_time;
+static void effects(void *context,const MwDrivingAppEffects *effect){
+    (void)context;effect_callbacks++;
+    if(effect->engine_blown_event){assert(effect->story.blown&&effect->story.deadline==0);blown_effects++;blown_time=effect->source_time;}
+}
 static unsigned callbacks;static uint64_t events;static float last_time;
 static void publish(void *context,const MwBodyWorldEvent *e,size_t count,float time){(void)context;assert(!count||e);assert(isfinite(time)&&time>last_time);last_time=time;callbacks++;events+=count;}
 int main(int argc,char **argv){
@@ -19,7 +25,7 @@ int main(int argc,char **argv){
     assert(!world_collision_runtime_activate(collision,sections,collision->association_count,NULL));
     MwDrivingAppConfig config={.asset_root=argv[1],.profile=argv[4],.bounds=argv[5],
         .physical_key=(uint32_t)strtoul(argv[6],NULL,16),.model_key=(uint32_t)strtoul(argv[7],NULL,16),
-        .entity_id=1,.collision=collision,.activation=&activation,.limits={16384,1024,4096,16384,256},.events=publish};
+        .entity_id=1,.collision=collision,.activation=&activation,.limits={16384,1024,4096,16384,256},.events=publish,.effects=effects};
     MwDrivingApp *app=NULL;char error[192];
     /* Runtime resolves the exact physical profile through the staged catalog. */
     config.profile=NULL;config.bounds=NULL;config.model_key=0;
@@ -51,6 +57,20 @@ int main(int argc,char **argv){
     float local[3]={0},point[3];assert(mw_driving_app_model_point(app,local,point));
     assert(point[0]==after.render_matrix_original[12]&&point[1]==after.render_matrix_original[14]&&point[2]==-after.render_matrix_original[13]);
     assert(mw_driving_app_refresh_world(app));
-    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true}\n",(unsigned long long)after.ticks,(unsigned long long)events,last_time,(unsigned long long)after.world.wall_contacts);
+    assert(effect_callbacks==1500&&!blown_effects);
+    MwDrivingStoryCommand command={MW_DRIVING_STORY_SABOTAGE,.1f};MwDrivingStoryReceipt receipt;
+    assert(mw_driving_app_story_command(app,&command,&receipt)&&receipt.applied&&receipt.source_time==after.source_time);
+    float deadline=receipt.deadline;
+    assert(mw_driving_app_story_command(app,&command,&receipt)&&!receipt.applied&&receipt.deadline==deadline);
+    command.delay_seconds=NAN;assert(!mw_driving_app_story_command(app,&command,&receipt));
+    MwVehicleRuntimeInput gas={.throttle=1};
+    for(unsigned i=0;i<60;i++){
+        MwDrivingAdvance step=mw_driving_app_advance(app,&gas,mw_driving_backend_step_seconds(),1);
+        assert(step.status==MW_DRIVING_OK&&step.completed_ticks==1);
+    }
+    MwDrivingAppView blown;assert(mw_driving_app_view(app,&blown));
+    assert(blown.story.blown&&blown.story.deadline==0&&blown.engine_throttle==0&&blown.engine_blown_events==1);
+    assert(blown_effects==1&&blown_time>=deadline&&effect_callbacks==1560);
+    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true,\"engine_blown_once\":true}\n",(unsigned long long)blown.ticks,(unsigned long long)events,last_time,(unsigned long long)blown.world.wall_contacts);
     mw_driving_app_close(app);world_collision_runtime_close(collision);free(collision);free(arena);free((void*)nre.data);free((void*)nws.data);return 0;
 }

@@ -202,3 +202,46 @@ They preserveworkingfiles, do NOT re-redo sourceexports/tests.
   field interpolation. BL2 SLR engine preset3 has actualmax1, not index3.
   No upgraded packets were written from the rejected initial exporter and the
   unfinished root exporter was removed. Need exact producer before activation.
+
+
+## Emulator integration verification after a3f773c
+
+- a3f773c is backed up publicly as84f574e. Later work still needs checkpoint.
+- Actual player source physics verified in Azahar isolated QA: explicit START
+  skip of QA-only intro,4secondsA throttle: car moved fromlocalX1360.337 to
+  1420.370, HUD105km/h. Continued across actual graded road to1498.683 with
+  sourceheight changes. NoARM unmapped access after stack correction.
+- Root diagnosed real32KiB stack overflow: first unmappedwrite0x07FFE504,
+  PC0014E42C=mw_world_grid_instances(mw_world_cache.c86). Removed local
+  uint16 selected[16384] with no-allocation two-pass count/publish; ARM reported
+  2272byte frame. Source256PPCcases/7531CIs/5510admissions all identical.
+  Proof port-research/driving-session/stack-safe-world-cache-reference.json.
+  Physics agent now adding persistent sortedIDlookup to avoid repeatedlinear
+  candidate searches while retainingexactfirstmatchingindex+traversal order.
+- NIS two-phase readiness fixed: enteringNIS onlyarms pending scene; world
+  bootstraploadsfirst; actualbody/reset/bind happens afterward. No clock advance
+  before valid execution. SourceBody.Reset normalmiss returnsfalsebut STILL
+  commits suppliedpose/heading and zero velocities. That was wrongly discarded.
+  Consumer now splits executionfailure(-1), sourcefalse(0), sourcetrue(1),
+  commits actualfallbackstate, and retries firstpose untiloriginalcounterready.
+  Full originalfirstresetfalse cases +outerretry counters verified by NISagent.
+- New NIS complete naturaltransition VERIFIED after those fixes: trace
+  screen7/phase2/nis1 advances actualshots ~1km fromrace start withrealmap,
+  then screen1/phase3/blocked0/errorblank, playergroundedsourceheight.
+  Privatebinary SHA faf72cff83b0af877391cedf45a713bcba2558bc16e78f6fb60f6455228565d4
+  andmatchingELF archived in port-research/native-qa/<SHA>/internal-qa.*.
+  Source snapshot includes pending changes beyonda3f773c; not a release.
+- IsolatedQA hostroot unchanged nfsmw-qa-070ffb5-tyxjfkc_; captures:
+  source-physics-throttle.png, source-nis-fallback-working.png,
+  source-nis-completion-check.png. No realuser save changed.
+- Debugger enabled ONLY isolatedqtconfig use_gdbstub=true port24689. Private
+  /tmp/nfsmw-qa-gdb.py caninterrupt/queryregisters/detach via containerlocalTCP.
+  It resumes ondetach. No sourceexternaldebugserver shipped.
+- stage script now also includes31actualcollisionreactionNRX +NRBgoalbindings
+  atphysics/reactions/ andcareer-series.nch. Private staged4214files1.382GB.
+- Newlysource-recovered career-series module has277records/29source links and
+  2216Lua/native comparisons, but actualruntimepending-activity ownership still
+  needed; do NOT claim bosschain complete. NISverticalSpline stillmissing.
+- New specializedchase_camera_fidelity agent recoveringremaining realplacement,
+  FOV/cubic scheduler and sourceWorldConn pose; existing provisionalplacement
+  not yet claimed original. Otheragents continueAI/nav/pursuit/bodybatch.

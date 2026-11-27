@@ -188,7 +188,7 @@ bool mw_driving_session_callbacks(MwDrivingSession *s,MwDrivingCallbacks *out){
 MwDrivingAdvance mw_driving_session_advance(MwDrivingSession *s,
     const MwVehicleRuntimeInput *input,float elapsed,unsigned maximum){
     MwDrivingCallbacks callbacks;
-    if(!s||!mw_driving_session_callbacks(s,&callbacks))
+    if(!s||s->batch_bound||!mw_driving_session_callbacks(s,&callbacks))
         return (MwDrivingAdvance){.status=MW_DRIVING_NOT_READY};
     return mw_driving_backend_advance(s->backend,input,elapsed,maximum,&callbacks);
 }

@@ -11,6 +11,7 @@ typedef struct {
     uint32_t unknown_surface_key;
     MwWheelWorldPosition placement_position;
     bool placement_started;
+    const MwWorldCacheLookup *lookup; /* optional immutable activation index */
 } MwWorldPositionGlobal;
 /* Source803080AC/803082D4. Returns0 cached face reused,1 lookup executed,
    negative malformed/unsupported/budget. A completed lookup may miss; inspect

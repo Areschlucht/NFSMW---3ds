@@ -27,4 +27,10 @@ bool mw_nis_vehicle_body_load(MwNisVehicleBodyProfile *,const char *asset_root,
 bool mw_nis_vehicle_body_reset(const MwNisVehicleBodyProfile *,
     const MwVehicleGroundPlacementHooks *,const float native_position[3],
     const float native_forward[3],MwOriginalRigidBody *,MwVehicleBodyInitialization *);
+/* Complete normal-miss contract: executiontrue commits the actual source
+   fallback pose too; *source_ready carries original SetVehicleOnGround bool.
+   Missing queries/invalid data fail execution without modifying outputs. */
+bool mw_nis_vehicle_body_reset_result(const MwNisVehicleBodyProfile *,
+    const MwVehicleGroundPlacementHooks *,const float native_position[3],
+    const float native_forward[3],MwOriginalRigidBody *,MwVehicleBodyInitialization *,bool *source_ready);
 #endif

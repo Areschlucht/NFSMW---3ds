@@ -21,8 +21,14 @@ bool mw_chase_asset_open(MwChaseAsset *out,const void *data,size_t bytes)
 {
     if(!out||!data||bytes<128||bytes>128*1024)return false;
     const unsigned char *p=data;uint32_t count=word(p+16),profiles=word(p+28),tunings=word(p+32);
-    if(memcmp(p,"NCP1",4)||word(p+4)!=1||word(p+8)!=bytes||word(p+12)!=crc(p+16,bytes-16)||!count||count>128||word(p+20)!=128||word(p+24)!=48||profiles!=128+count*48||tunings!=profiles+count*7*56||word(p+36)!=56||word(p+40)!=7||word(p+44)!=176||bytes!=(uint64_t)tunings+7*352)return false;
-    for(unsigned i=48;i<64;i++)if(p[i])return false;
+    bool extended=!memcmp(p,"NCP2",4)&&word(p+4)==2;
+    if((!extended&&(memcmp(p,"NCP1",4)||word(p+4)!=1))||word(p+8)!=bytes||word(p+12)!=crc(p+16,bytes-16)||!count||count>128||word(p+20)!=128||word(p+24)!=48||profiles!=128+count*48||tunings!=profiles+count*7*56||word(p+36)!=56||word(p+40)!=7||word(p+44)!=176||bytes!=(uint64_t)tunings+7*352+(extended?514:0))return false;
+    if(extended){
+        if(word(p+48)!=tunings+7*352||word(p+52)!=257)return false;
+        unsigned previous_angle=0;
+        for(unsigned i=0;i<257;i++){const unsigned char *a=p+word(p+48)+i*2;unsigned angle=a[0]|(unsigned)a[1]<<8;if(angle<previous_angle||angle>8192||(i==0&&angle)||(i==256&&angle!=8192))return false;previous_angle=angle;}
+    }
+    for(unsigned i=extended?56:48;i<64;i++)if(p[i])return false;
     static const unsigned char dol_sha[32]={0x33,0xc5,0xea,0xe6,0x99,0xf8,0x71,0xbe,0xac,0x05,0x9b,0x69,0x32,0x47,0x5c,0xad,0x5e,0x9f,0x61,0x0b,0xb2,0xb2,0x29,0x8e,0x04,0x6d,0x04,0x37,0x57,0xb9,0x41,0x66};
     static const unsigned char attr_sha[32]={0x5b,0x69,0xc4,0x4f,0xfc,0xfc,0x70,0x13,0xa3,0xf2,0x49,0x00,0xb3,0x36,0x17,0x00,0x2b,0x1f,0x68,0xf2,0x48,0x4a,0x91,0x08,0xda,0xa5,0xbf,0xe5,0xd7,0x2a,0xd2,0x0c};
     if(memcmp(p+64,dol_sha,32)||memcmp(p+96,attr_sha,32))return false;
@@ -41,7 +47,7 @@ bool mw_chase_asset_open(MwChaseAsset *out,const void *data,size_t bytes)
     for(unsigned i=0;i<7*88;i++)if(!isfinite(real(p+tunings+i*4)))return false;
     for(unsigned mode=0;mode<7;mode++)for(unsigned sample=0;sample<2;sample++)for(unsigned a=0;a<3;a++)
         if(real(p+tunings+mode*352+sample*176+160+a*4)<0)return false;
-    *out=(MwChaseAsset){.data=p,.bytes=bytes,.vehicles=count,.profiles_at=profiles,.tuning_at=tunings};return true;
+    *out=(MwChaseAsset){.data=p,.bytes=bytes,.vehicles=count,.profiles_at=profiles,.tuning_at=tunings,.atan_at=extended?word(p+48):0};return true;
 }
 bool mw_chase_asset_vehicle(const MwChaseAsset *asset,uint32_t ecar,unsigned mode,int view,float scale,MwChaseSourceConfig *out)
 {
@@ -51,7 +57,7 @@ bool mw_chase_asset_vehicle(const MwChaseAsset *asset,uint32_t ecar,unsigned mod
     if(lo>=asset->vehicles||word(asset->data+128+lo*48)!=ecar)return false;
     MwChaseSourceConfig c={.ecar_key=ecar,.mode=mode};profile(asset->data+asset->profiles_at+(lo*7+mode)*56,&c.profile);
     if(!mw_original_camera_profile_cache(&c.profile,view,scale,&c.cache))return false;
-    tuning(asset->data+asset->tuning_at+mode*352,&c.lower);tuning(asset->data+asset->tuning_at+mode*352+176,&c.upper);*out=c;return true;
+    tuning(asset->data+asset->tuning_at+mode*352,&c.lower);tuning(asset->data+asset->tuning_at+mode*352+176,&c.upper);c.atan_table=asset->atan_at?asset->data+asset->atan_at:NULL;*out=c;return true;
 }
 static bool blended(const MwChaseSourceConfig *c,float speed,MwOriginalCameraTuning *out)
 {

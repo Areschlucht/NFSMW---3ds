@@ -8,6 +8,7 @@
 #include <string.h>
 static MwDrivingBytes load(const char *path){FILE *f=fopen(path,"rb");assert(f&&!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>0);rewind(f);void *p=malloc((size_t)n);assert(p&&fread(p,1,(size_t)n,f)==(size_t)n);fclose(f);return (MwDrivingBytes){p,(size_t)n};}
 static uint32_t word(const unsigned char *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static bool normal_miss(void *context,const float point[3],bool rigorous,bool source_bool,bool *hit,float *height){(void)context;(void)point;(void)rigorous;(void)source_bool;(void)height;*hit=false;return true;}
 int main(int argc,char **argv){
     assert(argc==4);char path[1024],error[192];
     snprintf(path,sizeof(path),"%s/physics/body-bindings.ndb",argv[1]);MwDrivingBytes bindings=load(path),state=load(argv[3]);
@@ -33,6 +34,11 @@ int main(int argc,char **argv){
         assert(body.position[1]>100&&body.inverse_mass==profile.body.inverse_mass&&init.dimension[1]==profile.body.halfextent[1]);
         for(unsigned j=0;j<3;j++)assert(isfinite(profile.model_offset[j])&&body.velocity[j]==0);
     }
+    MwNisVehicleBodyProfile retry_profile;assert(mw_nis_vehicle_body_load(&retry_profile,argv[1],0x39dae0f8,error,sizeof(error)));
+    MwOriginalRigidBody fallback;MwVehicleBodyInitialization fallback_init;bool source_ready=true;
+    MwVehicleGroundPlacementHooks miss={normal_miss,NULL};
+    assert(mw_nis_vehicle_body_reset_result(&retry_profile,&miss,point,forward,&fallback,&fallback_init,&source_ready));
+    assert(!source_ready&&!memcmp(fallback.position,point,sizeof(point))&&fallback.velocity[0]==0&&fallback.velocity[1]==0&&fallback.velocity[2]==0);
     snprintf(path,sizeof(path),"%s/opening-nis-vehicles.nvb",argv[1]);MwDrivingBytes plan_bytes=load(path);MwNisVehiclePlan plan;assert(mw_nis_vehicle_plan_open(&plan,plan_bytes.data,plan_bytes.bytes));
     int32_t mode;unsigned special;assert(mw_nis_vehicle_plan_scene(&plan,0x0d0e5a9d,&mode,&special)&&mode==8&&special==8);
     MwNisVehiclePlanActor first,last;assert(mw_nis_vehicle_plan_actor(&plan,0x0d0e5a9d,0,&first)&&first.physical_key==0x5d6e3e54&&!strcmp(first.model,"COPMIDSIZE"));

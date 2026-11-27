@@ -34,7 +34,41 @@ int main(int argc,char **argv)
     MwChaseSourceMotion unchanged=m;assert(!mw_chase_source_step(&m,&c,reverse,forward,20,NAN));assert(!mw_chase_source_step(&m,&c,reverse,forward,20,.2f));assert(!mw_chase_source_step(&m,&c,reverse,forward,-1,.01f));assert(!memcmp(&m,&unchanged,sizeof m));
     DriveState car={.speed=20,.lateral_speed=10};ChaseCamera camera;assert(chase_reset(&camera,&car,0));assert(chase_bind_source(&camera,&a,cars[0],3,0));
     for(unsigned i=0;i<300;i++){car.z+=20.f/60;car.x+=10.f/60;assert(chase_step(&camera,&car,0,1.f/60));}
-    assert(fabsf(camera.heading-atan2f(10,20))<.0001f&&isfinite(camera.eye[0])&&camera.target[2]>car.z);
+    assert(fabsf(camera.heading-atan2f(10,20))<.0001f&&isfinite(camera.eye[0])&&camera.target[2]==car.z);
+    /* Unchanged original half-angle/sine/atan consumers re-encode16384 as
+       16382, rather than retaining an exactly90-degree idealized lens. */
+    assert(camera.fov==16382.f*0.0054931640625f&&camera.source_placement.initialized);
+    assert(fabsf(camera.source_placement.eye[0].value-c.cache.lag)<.00001f);
+    assert(fabsf(camera.eye[1]-c.cache.height)<.00001f);
+    /* Explicit source pose must move the camera vertically and preserve the
+       source-to-viewer(X,Z,-Y) conversion, without planar reconstruction. */
+    const float world[16]={1,0,0,0,0,1,0,0,0,0,1,0,120,-80,15,1};
+    const float origin[3]={100,10,70};
+    assert(chase_reset(&camera,&car,0));assert(chase_bind_source(&camera,&a,cars[0],3,0));
+    assert(chase_step_source(&camera,world,still,origin,1.f/60));
+    assert(fabsf(camera.eye[0]-(20+c.cache.lag))<.00001f&&fabsf(camera.eye[1]-(5+c.cache.height))<.00001f&&camera.eye[2]==10);
+    assert(camera.target[0]==20&&camera.target[2]==10);
+    ChaseCamera saved=camera;float invalid[16];memcpy(invalid,world,sizeof invalid);invalid[8]=NAN;
+    assert(!chase_step_source(&camera,invalid,still,origin,1.f/60)&&!memcmp(&camera,&saved,sizeof saved));
+    /* Actual source providers drive timer/NOS targets and source acceleration;
+       a new target must not alter the current value until the next step. */
+    float native[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    ChaseSourceProviders providers={.world_timer=40000,.top_speed=70,.touching_ground=true};
+    assert(chase_reset(&camera,&car,0)&&chase_bind_source(&camera,&a,cars[0],3,0));
+    assert(chase_step_source_body_live(&camera,native,still,still,1.f/60,&providers));
+    assert(camera.source_driver.last_grounded==40000&&camera.source_anchor.speed==0);
+    float initial_eye=camera.source_driver.eye[0].value;const float moving[3]={0,0,10};
+    providers.world_timer+=67;providers.nos_engaged=true;native[14]=10.f/60;
+    assert(chase_step_source_body_live(&camera,native,moving,still,1.f/60,&providers));
+    assert(camera.source_anchor.acceleration[0]>500&&camera.source_driver.acceleration_count==1);
+    assert(camera.source_driver.average_acceleration[0]==30&&camera.source_driver.eye[0].value==initial_eye);
+    assert(camera.source_driver.eye[0].target!=initial_eye&&camera.source_driver.fov.target==(float)(c.cache.fov_turns+1638));
+    assert(camera.source_driver.fov.value==(float)c.cache.fov_turns&&camera.up[1]==1);
+    MwDriveCamera old_driver=camera.source_driver;
+    assert(chase_bind_source(&camera,&a,cars[0],2,0));
+    assert(!memcmp(&old_driver,&camera.source_driver,sizeof old_driver));
+    saved=camera;providers.dutch[1]=NAN;
+    assert(!chase_step_source_body_live(&camera,native,moving,still,1.f/60,&providers)&&!memcmp(&camera,&saved,sizeof saved));
     ChaseCamera before=camera;assert(!chase_bind_source(&camera,&a,0xdeadbeef,3,0));assert(!chase_bind_source(&camera,&a,cars[0],7,0));assert(!memcmp(&camera,&before,sizeof camera));
     assert(chase_reset(&camera,&car,0)&&!camera.source_bound);
     memcpy(bad,data,(size_t)n);bad[n-1]^=1;MwChaseAsset untouched=a;assert(!mw_chase_asset_open(&a,bad,(size_t)n));assert(!memcmp(&a,&untouched,sizeof a));

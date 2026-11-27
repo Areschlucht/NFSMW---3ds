@@ -55,11 +55,14 @@ typedef struct {
 } WorldFrame;
 struct MwDrivingWorld {
     MwDrivingWorldConfig config;
+    bool defer_publication;
     unsigned char *grid_bytes;
     uint32_t *grid_offsets;
     MwWorldGrid grid;
     MwWorldPositionGlobal global;
     MwWorldCacheEntry *instances,*scratch;
+    MwWorldCacheLookupSlot *lookup_slots;
+    MwWorldCacheLookup lookup;
     size_t instance_count;
     WorldCache cache[2];
     MwBodyWorldEvent *events[2];
@@ -114,7 +117,7 @@ static bool rebuild(MwDrivingWorld *w,WorldFrame *frame,const float position[3])
         WorldCache *cache=w->cache+bank;MwWorldCacheList list={0};
         uint32_t exclude=mw_body_world_collision_mask(w->trial_session?
             w->trial_session->source.driver_class:0);
-        int result=mw_world_grid_instances(&w->grid,w->instances,w->instance_count,
+        int result=mw_world_grid_instances_indexed(&w->grid,&w->lookup,
             next.region_position,next.region_radius,exclude,cache->instances,
             w->config.limits.cached_instances,&list);
         if(result<0)return fail(w,result==WORLD_COLLISION_BUDGET?MW_DRIVING_WORLD_BUDGET:MW_DRIVING_WORLD_INVALID);
@@ -186,7 +189,7 @@ static bool barriers(MwDrivingWorld *w,WorldFrame *frame,MwVehicleWorldActor *ac
             const MwDrivingWorldSurface *s=surface(w,contact.material_key);
             if(!s)return fail(w,MW_DRIVING_WORLD_NOT_READY);
             contact.material_key=s->wheel.key;MwBodyWorldEvent event;
-            int reacted=mw_body_world_wall(body,w->config.backend->params.body.mass,spec,true,
+            int reacted=mw_body_world_wall(body,w->config.backend->params.body.mass,spec,w->trial_session->source.player_present,
                 body->orientation+8,&contact,s->world_friction,w->config.entity_id,shape->material_key,&event);
             if(reacted<0)return fail(w,MW_DRIVING_WORLD_INVALID);
             frame->stats.wall_contacts++;
@@ -201,15 +204,20 @@ static bool barriers(MwDrivingWorld *w,WorldFrame *frame,MwVehicleWorldActor *ac
     }
     return true;
 }
+static bool supported_owner(const MwVehicleSourceContext *source){
+    if(source->physics_mode!=MW_VEHICLE_PHYSICS_SIMULATED||source->destroyed)return false;
+    if(source->driver_class==0)return source->player_present;
+    /* Alive racers/cop cars use the recovered base collision policies and
+       reset DeadOnWheels to0. Traffic's source throttle counter and destroyed
+       nonplayer timer are separate required producers, not guessed here. */
+    return !source->player_present&&(source->driver_class==2||source->driver_class==3);
+}
 static bool begin(void *context,MwVehicleWorldActor *actor,const MwVehicleRuntimeState *state,
     MwDrivingSessionFrame *session){
     MwDrivingWorld *w=context;
     if(!w||!w->ready||!w->seeded||w->in_trial||!actor||!state||!session)return false;
     if(!activation_matches(w))return fail(w,MW_DRIVING_WORLD_NOT_READY);
-    /* Normal actual player policies are recovered. Traffic throttling, NPC
-       wreck sleep and emulated-body interfaces need their own source paths. */
-    if(session->source.driver_class!=0||!session->source.player_present||
-       session->source.physics_mode!=MW_VEHICLE_PHYSICS_SIMULATED)return fail(w,MW_DRIVING_WORLD_UNSUPPORTED);
+    if(!supported_owner(&session->source))return fail(w,MW_DRIVING_WORLD_UNSUPPORTED);
     w->trial=w->committed;w->trial.event_bank=1u-w->committed.event_bank;
     w->trial.event_count=0;w->trial_actor=actor;w->trial_session=session;w->in_trial=true;
     w->status=MW_DRIVING_WORLD_OK;wheel_view(w,&w->trial,session);return true;
@@ -231,10 +239,16 @@ static bool end_body(void *context,MwVehicleWorldActor *actor,const MwOriginalRi
         if(mw_wheel_world_position_update(&f->position,f->ground_plane,cache->triangles,
             cache->triangle_count,body->position,true,true,w->unknown_key)<0)return fail(w,MW_DRIVING_WORLD_INVALID);
         body->flags&=~4u;f->body_contacts=0;
-        /* Actual player's CanCollideWithWorld override returns true. Static
-           OBB list is genuinely empty in the admitted domain; barriers follow. */
-        if(!barriers(w,f,actor,body,dt,spec))return false;
-        if(cache->instance_count&&!spec->no_ground_collisions){
+        /* Recovered RBVehicle virtual policies. Player bypasses base world
+           flags/spec; live racer/cop follows base. Sleeping status1 takes the
+           separate outer path; status2 never reaches this block. */
+        bool player=session->source.player_present;
+        bool collide_world=player||((body->flags&0x40u)&&!spec->no_world_collisions&&w->geometry.primitive_count!=0);
+        if(collide_world&&!barriers(w,f,actor,body,dt,spec))return false;
+        unsigned wheel_contacts=w->config.backend->state.previous_contact_count;
+        bool collide_ground=!spec->no_ground_collisions&&
+            (player||wheel_contacts!=4||(body->flags&8u));
+        if(cache->instance_count&&collide_ground){
             if(spec->instance_collisions_3d)return fail(w,MW_DRIVING_WORLD_UNSUPPORTED);
             MwBodyGround2dInput input={.primitives=w->geometry.primitives,
                 .primitive_count=w->geometry.primitive_count,.meshes=w->geometry.meshes,
@@ -284,7 +298,7 @@ static void commit(void *context,const MwVehicleRuntimeState *state,
     if(!w||!w->in_trial||!session||!state||!output)return;
     w->trial.stats.ticks++;w->committed=w->trial;w->in_trial=false;
     w->trial_actor=NULL;w->trial_session=NULL;w->status=MW_DRIVING_WORLD_OK;
-    w->config.publish(w->config.publish_context,w->events[w->committed.event_bank],
+    if(!w->defer_publication)w->config.publish(w->config.publish_context,w->events[w->committed.event_bank],
         w->committed.event_count,state,output);
 }
 static void abort_tick(void *context){
@@ -304,16 +318,18 @@ int mw_driving_world_refresh(MwDrivingWorld *w){
     }else if(w->config.activation)return w->status=MW_DRIVING_WORLD_INVALID;
     int result=mw_world_cache_instances(c,w->instances,w->config.limits.instances,&w->instance_count);
     if(result<0)return w->status=result==WORLD_COLLISION_BUDGET?MW_DRIVING_WORLD_BUDGET:MW_DRIVING_WORLD_INVALID;
+    if(mw_world_cache_lookup_build(w->instances,w->instance_count,w->lookup_slots,
+        w->config.limits.instances,&w->lookup)<0)return w->status=MW_DRIVING_WORLD_INVALID;
     w->loaded_count=c->active_count;w->loaded_bytes=c->arena_used;
     memcpy(w->loaded,c->active,c->active_count*sizeof(c->active[0]));
     w->global=(MwWorldPositionGlobal){.grid=&w->grid,.candidates=w->instances,
         .candidate_count=w->instance_count,.scratch=w->scratch,
-        .scratch_capacity=w->config.limits.instances,.unknown_surface_key=w->unknown_key};
+        .scratch_capacity=w->config.limits.instances,.unknown_surface_key=w->unknown_key,.lookup=&w->lookup};
     w->committed.region.initialized=false;w->ready=true;return w->status=MW_DRIVING_WORLD_OK;
 }
 void mw_driving_world_close(MwDrivingWorld *w){
     if(!w)return;
-    free(w->grid_bytes);free(w->grid_offsets);free(w->instances);free(w->scratch);
+    free(w->grid_bytes);free(w->grid_offsets);free(w->instances);free(w->scratch);free(w->lookup_slots);
     for(unsigned i=0;i<2;i++){
         free(w->cache[i].instances);free(w->cache[i].barriers);free(w->cache[i].triangles);free(w->events[i]);
     }
@@ -336,7 +352,8 @@ int mw_driving_world_open(MwDrivingWorld **out,const MwDrivingWorldConfig *confi
     w->grid_bytes=malloc(config->grid.bytes);w->grid_offsets=malloc(65536*sizeof(w->grid_offsets[0]));
     w->instances=calloc(config->limits.instances,sizeof(w->instances[0]));
     w->scratch=calloc(config->limits.instances,sizeof(w->scratch[0]));
-    if(!w->grid_bytes||!w->grid_offsets||!w->instances||!w->scratch)goto error;
+    w->lookup_slots=calloc(config->limits.instances,sizeof(w->lookup_slots[0]));
+    if(!w->grid_bytes||!w->grid_offsets||!w->instances||!w->scratch||!w->lookup_slots)goto error;
     memcpy(w->grid_bytes,config->grid.data,config->grid.bytes);
     if(mw_world_grid_open(w->grid_bytes,config->grid.bytes,w->grid_offsets,65536,&w->grid)<0){result=MW_DRIVING_WORLD_INVALID;goto error;}
     for(size_t i=0;i<(size_t)w->grid.rows*w->grid.columns;i++){
@@ -364,8 +381,7 @@ int mw_driving_world_seed(MwDrivingWorld *w,const MwVehicleBodyInitialization *i
     if(!w||!w->ready||w->in_trial||!w->config.backend->started||!initial||!source||!out||
        !finite_n(initial->dimension,3)||!finite_n(initial->ground_normal,4)||
        !activation_matches(w))return MW_DRIVING_WORLD_NOT_READY;
-    if(source->driver_class!=0||!source->player_present||source->physics_mode!=MW_VEHICLE_PHYSICS_SIMULATED)
-        return MW_DRIVING_WORLD_UNSUPPORTED;
+    if(!supported_owner(source))return MW_DRIVING_WORLD_UNSUPPORTED;
     const MwDrivingBackend *b=w->config.backend;MwDrivingSessionFrame frame={.source=*source,.body=*initial};
     frame.wheels.surfaces=w->wheel_surfaces;frame.wheels.surface_count=w->surface_count;
     frame.wheels.unknown_surface_key=w->unknown_key;frame.wheels.use_cache=true;
@@ -426,4 +442,10 @@ bool mw_driving_world_height(MwDrivingWorld *w,const float point[3],bool rigorou
     float normal[3],h;int rc=mw_world_position_global_height(&w->global,point,rigorous,&h,normal);
     if(rc<0)return false;
     *hit=rc!=0;if(rc)*height=h;return true;
+}
+
+const MwBodyGroundGeometry *mw_driving_world_body_geometry(const MwDrivingWorld *w){return w&&w->ready?&w->geometry:NULL;}
+bool mw_driving_world_defer_publication(MwDrivingWorld *w,bool defer){
+    if(!w||!w->ready||w->in_trial||(defer&&w->defer_publication))return false;
+    w->defer_publication=defer;return true;
 }

@@ -53,9 +53,9 @@ bool mw_nis_vehicle_body_load(MwNisVehicleBodyProfile *out,const char *root,uint
     if(ok)*out=next;else if(error&&capacity)snprintf(error,capacity,"Missing/mismatched NIS body profile %08lx",(unsigned long)key);
     free(binding);for(unsigned i=0;i<5;i++)free(data[i]);return ok;
 }
-bool mw_nis_vehicle_body_reset(const MwNisVehicleBodyProfile *p,const MwVehicleGroundPlacementHooks *hooks,
-    const float position[3],const float forward[3],MwOriginalRigidBody *out,MwVehicleBodyInitialization *initialization){
-    if(!p||!hooks||!position||!forward||!out||!initialization)return false;
+bool mw_nis_vehicle_body_reset_result(const MwNisVehicleBodyProfile *p,const MwVehicleGroundPlacementHooks *hooks,
+    const float position[3],const float forward[3],MwOriginalRigidBody *out,MwVehicleBodyInitialization *initialization,bool *ready){
+    if(!p||!hooks||!position||!forward||!out||!initialization||!ready)return false;
     MwVehicleGroundPlacementInput input={.halfextent_y=p->body.halfextent[1],.gravity=p->spec.gravity,.mass=p->body.mass,.has_suspension=true};
     memcpy(input.position,position,12);memcpy(input.forward,forward,12);
     MwPhysicsContactVector mounts[4];mw_physics_contact_mounts(&p->wheels.dimensions,p->wheels.track_width,p->wheels.front_axle,p->wheels.wheel_base,input.halfextent_y,mounts);
@@ -65,6 +65,13 @@ bool mw_nis_vehicle_body_reset(const MwNisVehicleBodyProfile *p,const MwVehicleG
     memcpy(construction.local_cg,p->spec.local_cg,12);memcpy(construction.drag,p->spec.drag,12);memcpy(construction.angular_drag,p->spec.angular_drag,12);memcpy(construction.position,position,12);
     MwOriginalRigidBody body;MwVehicleBodyInitialization init;MwVehicleGroundPlacement pose;
     bool ok=mw_vehicle_spawn_matrix(forward,NULL,construction.matrix)&&mw_vehicle_body_construct(&construction,&body,&init)&&
-        mw_vehicle_ground_placement(&input,hooks,&pose)&&pose.grounded&&mw_vehicle_body_place(&body,&init,1,pose.matrix,pose.position);
-    if(ok){*out=body;*initialization=init;}return ok;
+        mw_vehicle_ground_placement(&input,hooks,&pose)&&mw_vehicle_body_place(&body,&init,1,pose.matrix,pose.position);
+    if(ok){*out=body;*initialization=init;*ready=pose.grounded;}return ok;
+}
+bool mw_nis_vehicle_body_reset(const MwNisVehicleBodyProfile *p,const MwVehicleGroundPlacementHooks *hooks,
+    const float position[3],const float forward[3],MwOriginalRigidBody *out,MwVehicleBodyInitialization *initialization){
+    if(!out||!initialization)return false;
+    MwOriginalRigidBody b;MwVehicleBodyInitialization init;bool ready;
+    if(!mw_nis_vehicle_body_reset_result(p,hooks,position,forward,&b,&init,&ready)||!ready)return false;
+    *out=b;*initialization=init;return true;
 }

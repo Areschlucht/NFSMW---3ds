@@ -70,3 +70,20 @@ global-ground getters do not require a driving session. `clone_reset` creates
 an independently owned numeric body/init using original terrain placement,
 without moving the player. The source NIS suspension task remains distinct
 from the normal human driving task.
+
+## Actual sabotage command and EngineBlown bridge
+
+`mw_driving_app_story_command` stages/validates an actual source Sabotage call
+at the last committed Sim time, then atomically updates backend story state
+and the EngineRacer modulation deadline. Repeated Sabotage while active is the
+source no-op and does not postpone the deadline. The normal numerical engine
+executes the original RPM ripple and Blow branch; it emits its real one-shot
+EngineBlown output at the deadline. The app records that committed event serial
+and exposes gear/wake/engine effects at the post-Physics publication boundary.
+
+Main mirrors the actual engine state/time and consumes that EngineBlown serial
+for career progression. Its streamed path no longer runs an independent
+frame-clock engine timer or removes raw throttle after the script blows: the
+original engine itself suppresses applied throttle. A60-tick continuation test
+issues Sabotage, verifies duplicate/no-op and rejected invalid commands, and
+checks exactly one event and zero actual engine throttle despite held gas.

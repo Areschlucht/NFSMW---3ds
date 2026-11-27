@@ -59,6 +59,10 @@ bool mw_drive_camera_placement(MwDriveCamera*,const MwDriveCameraAnchor*,
 /* Reconstructs the mathematical atan lookup (round(atan(i/256)*65536/2pi));
  * all257 entries match original. Prepare once, outside the draw/update loop. */
 void mw_drive_camera_lens_table(uint16_t table[257]);
+/* AdvanceWorldTime8020A128..8020A178 reads Sim::GetTime, rounds the source
+ * float with fmadds(time,4000,.5), then truncates to WorldTimer ticks.
+ * Supply the last committed source Sim time, never a render-frame counter. */
+bool mw_drive_camera_world_timer(float source_sim_time,uint32_t *world_timer);
 /* Source Update half-angle integer quantization, bSin/bCos ratio and integer
  * atan lookup interpolation. Result remains original full-turn units. */
 bool mw_drive_camera_fov_turns(float interpolated,const uint16_t table[257],uint16_t*);

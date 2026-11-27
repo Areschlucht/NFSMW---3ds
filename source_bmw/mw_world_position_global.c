@@ -21,7 +21,11 @@ static bool identity(const MwWorldCacheEntry *e){
 }
 static int list_for_point(MwWorldPositionGlobal *g,const float p[3],MwWorldCacheList *list){
  if(!g||!g->grid||!g->candidates||(!g->scratch&&g->scratch_capacity)||!g->unknown_surface_key)return -1;
- int rc=mw_world_grid_instances(g->grid,g->candidates,g->candidate_count,p,0,0,g->scratch,g->scratch_capacity,list);
+ int rc;
+ if(g->lookup){
+  if(g->lookup->candidates!=g->candidates||g->lookup->candidate_count!=g->candidate_count)return -1;
+  rc=mw_world_grid_instances_indexed(g->grid,g->lookup,p,0,0,g->scratch,g->scratch_capacity,list);
+ }else rc=mw_world_grid_instances(g->grid,g->candidates,g->candidate_count,p,0,0,g->scratch,g->scratch_capacity,list);
  return rc<0?rc:0;
 }
 static int point_in_instance(const MwWorldCacheEntry *e,const float p[3],MwWheelWorldTriangle *face,float *gap){

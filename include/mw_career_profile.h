@@ -3,10 +3,12 @@
 #include "mw_career_garage.h"
 #include "mw_career_ledger.h"
 #include "mw_career_rivals.h"
+#include "mw_career_series.h"
 enum {MW_CAREER_PROFILE_SAVE_BYTES=22528};
 typedef struct {
     MwCareerGarageSources garage;
     const MwCareerProgressionPack *progression;
+    const MwCareerSeriesPack *series; /* optional for pre-chain native saves */
     const MwCareerRivalsPack *rivals; /* optional for pre-inbox native saves */
 } MwCareerProfileSources;
 typedef struct {
@@ -17,6 +19,8 @@ typedef struct {
     uint32_t source_prng;
     bool rewards_present;
     uint32_t rivals_crc,challenge_inbox,challenge_read;
+    uint32_t series_crc,pending_event,pending_activity,pending_context,finished_placing;
+    uint64_t pending_run;
 } MwCareerProfile;
 /* Construct only after actual first purchase, with source flags/RNG snapshot.
    All old opening/ledger/reward files remain untouched. Runtime rendering and
@@ -27,6 +31,14 @@ bool mw_career_profile_start(MwCareerProfile *,const MwCareerProfileSources *,co
    atomically then publish it. No external acceptance callback is substituted
    for logical garage ownership, inventory or cash mutations. */
 bool mw_career_profile_begin_race(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t event,MwCareerProfile *trial,uint64_t *run);
+/* Persist original RaceDone context and exact source Activity.Run target before
+   reversible world commands. No next asset admission happens in these APIs.
+   A queued target is cleared only by begin_race for that exact admitted target,
+   or acknowledge_roam for a SET_ROAMING command after actual world restoration.
+   Failed admission/reload leaves source event/run/prize intact and queued. */
+bool mw_career_profile_queue_done(const MwCareerProfile *,const MwCareerProfileSources *,bool career_context,bool abandoned,bool running_postrace,MwCareerProfile *trial);
+bool mw_career_profile_pending_transition(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerSeriesTransition *);
+bool mw_career_profile_acknowledge_roam(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
 bool mw_career_profile_cancel_race(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
 bool mw_career_profile_finish_race(const MwCareerProfile *,const MwCareerProfileSources *,uint64_t run,uint32_t event,unsigned placing,unsigned controller,unsigned mode,MwCareerProfile *trial,MwCareerLedgerResult *);
 /* Actual source-owner notifications only; these helpers do not manufacture

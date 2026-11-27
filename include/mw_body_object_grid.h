@@ -13,6 +13,13 @@ typedef struct {uint8_t source_index;MwBodyObjectOwner *owner;const MwBodyObject
 typedef struct {uint8_t a,b;} MwBodyObjectGridPair;
 typedef struct {size_t pairs;unsigned x_cost,z_cost;bool x_axis;} MwBodyObjectGridResult;
 void mw_body_object_grid_init(MwBodyObjectGrid *);
+/* Actual constructor802330B4..E0 registration: source initial position and
+   sqrt(dot(RBComplexParams.fdimension,fdimension)), before child geometry is
+   created. Later UpdateGrid uses the complete primitive-list radius instead.
+   Source AssignSlot index must be stable and unique. */
+int mw_body_object_grid_register(MwBodyObjectGrid *,uint8_t source_index,
+ MwBodyObjectOwner *,const MwBodyObjectActor *,const float source_position[3],
+ float source_initial_radius);
 /* Original RBGrid.Add/Remove and RigidBody.UpdateGrid/Update pair traversal.
    bodies is the COMPLETE actual source RigidBody list order for this tick,
    AFTER every owner OnBeginFrame, BEFORE any object pair/OnEndFrame. Stable

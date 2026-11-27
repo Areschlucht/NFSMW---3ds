@@ -226,3 +226,17 @@ scheduler, actual police pursuit lifecycle producers, all unrelated SMS/story
 scheduling, full preset rendering and physics, and the final bin1 ending flow.
 The source generic boss placement handler counts notifications; the runtime
 must not replace its missing linked-series producer with guessed counters.
+
+## Chain transaction update
+
+The profile's optional `series` source binding admits the original NCH packet.
+`queue_done` persists the original context and its exact queued source target;
+`pending_transition` reconstructs its four original commands. Generic cancel
+refuses an unconsumed queued command. `acknowledge_roam` clears only a genuine
+SET_ROAMING plan after its caller has restored the actual source world. For
+Activity.Run, `begin_race` accepts only the exact queued target, cancels the
+finished old nonce in its trial, creates the next nonce and clears the queue in
+that same trial. Main persists that trial only after actual next-race admission.
+The caller must never publish a trial before its whole-envelope save succeeds.
+See `career-series-source.md` for context provenance, save layout and runtime
+failure/reload behavior.

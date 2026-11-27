@@ -50,8 +50,8 @@ bool mw_pursuit_milestone_end(MwPursuitMilestone *,bool escaped,float actual_cur
 bool mw_pursuit_type_track(MwPursuitTypeProgress *,float actual_value,bool *new_best);
 bool mw_pursuit_speedtrap_notify(MwPursuitSpeedTrap *,float actual_speed_mps,bool *triggered);
 int32_t mw_pursuit_cost_to_state(const MwPursuitCostCounters *);
-bool mw_pursuit_cop_score(MwPursuitCopScore *,int32_t actual_rep_points,float actual_bonus_window,bool credit_allowed);
-bool mw_pursuit_clock_score(MwPursuitClockScore *,float actual_seconds,uint32_t source_status,int32_t actual_bucket_rep,bool credit_allowed);
+bool mw_pursuit_cop_score(MwPursuitCopScore *,int32_t actual_rep_points,float actual_bonus_window,bool actual_stats_admitted,bool credit_allowed);
+bool mw_pursuit_clock_score(MwPursuitClockScore *,float actual_seconds,uint32_t source_status,int32_t actual_bucket_rep,bool actual_stats_admitted,bool credit_allowed);
 bool mw_pursuit_profile_commit(MwPursuitProfileScore *,uint32_t actual_pending,bool escaped);
 /* Immutable source-bound NPM1. No runtime allocation or executable emulation. */
 bool mw_pursuit_progress_pack_open(MwPursuitProgressPack *,const void *,size_t);
@@ -68,10 +68,12 @@ bool mw_pursuit_progress_enable_bin(MwPursuitProgress *,unsigned bin);
 bool mw_pursuit_progress_begin(MwPursuitProgress *,uint64_t *run);
 /* Original source task duration/bonus-timer decrement and ten-second-boundary rep
    award, from the ACTUAL selected pursuitlevels collection. No catch-up prize
-   multiplication or guessed heat table. Does not synthesize evasion/damage. */
+   multiplication or guessed heat table. actual_stats_admitted is original
+   mAllowStatsToAccumulate (freeworld OR GetIsPursuitRace field2B1F54F6),
+   distinct from pending bounty admission (freeworld OR actual race type8). Does not synthesize evasion/damage. */
 bool mw_pursuit_progress_tick(MwPursuitProgress *,const MwPursuitProgressPack *,
     uint64_t run,uint64_t sequence,float actual_seconds,uint32_t source_level,
-    uint32_t source_pursuit_status,bool free_world,int32_t original_race_type,
+    uint32_t source_pursuit_status,bool actual_stats_admitted,bool free_world,int32_t original_race_type,
     MwPursuitProgressChange *);
 /* Real admitted destroyed cop incarnation only. Uses original aivehicle rep
    array at actual source heat index and selected pursuitlevel bonus timer.
@@ -80,12 +82,12 @@ bool mw_pursuit_progress_tick(MwPursuitProgress *,const MwPursuitProgressPack *,
 bool mw_pursuit_progress_cop_destroyed(MwPursuitProgress *,const MwPursuitProgressPack *,
     uint64_t run,uint64_t sequence,uint64_t destroyed_incarnation,
     uint32_t source_cop_profile,unsigned source_heat_index,uint32_t source_level,
-    bool free_world,int32_t original_race_type,MwPursuitProgressChange *);
+    bool actual_stats_admitted,bool free_world,int32_t original_race_type,MwPursuitProgressChange *);
 /* Original player-caused cop-damage notification, after the actual damage
    owner admits it. Incarnation latch mirrors the caller's damaged-by-perp
    guard; repeated contact/proximity cannot count as another damaged cop. */
 bool mw_pursuit_progress_cop_damaged(MwPursuitProgress *,uint64_t run,
-    uint64_t sequence,uint64_t damaged_incarnation,bool free_world,MwPursuitProgressChange *);
+    uint64_t sequence,uint64_t damaged_incarnation,bool actual_stats_admitted,bool free_world,MwPursuitProgressChange *);
 /* Original GManager.UpdatePursuit observation order: actual current pursuit
    cost, actual lifetime perpetrator cost, then normal+cop pending bounty.
    Cost counters and lifetime cost must come from the actual admitted pursuit /

@@ -30,6 +30,9 @@ typedef struct {
     MwPlayerAssistState assists;
     MwPlayerCollisionState collision;
     float seconds_elapsed;
+    /* Actual mSteering.Maximum+130; constructor45, updated by DoAISteering.
+       Human steering updates distinct LastMaximum+134 and retains this. */
+    float maximum_steering_degrees;
 } MwVehicleRuntimeState;
 typedef struct {float throttle,brake,handbrake,steering,seconds,source_time;bool nos_requested,gear_requested;unsigned requested_gear_slot;} MwVehicleRuntimeInput;
 enum {
@@ -43,6 +46,7 @@ typedef struct {
     /* Physics-task Chassis::SetCOG, after SimStart and before ComputeState. */
     bool local_cg_present;
     float local_cg[3];
+    bool steering_owner_present,suspension_human_ai_present,human_ai_is_player_steering;
     /* Original Input task has already normalized/reversed/coast-braked pad
        controls. Only this explicit producer can request source auto-reverse. */
     bool processed_controls_present,source_gear_requested;
@@ -92,6 +96,7 @@ struct MwVehicleRuntimeOutput {
     MwPlayerAssistOutput assists; /* ChargeGameBreaker command commits after success. */
     MwPhysicsTransmissionGearEvent gear_event;
     float steering_turns;
+    float ai_maximum_steering_degrees;
     unsigned body_force_calls;
     bool wake_event,engine_blown_event;
 };

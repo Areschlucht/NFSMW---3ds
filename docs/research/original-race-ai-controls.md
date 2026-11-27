@@ -143,3 +143,38 @@ It also checks an accepted reverse command followed by a late driver rejection,
 and verifies that the outer transaction retains responsibility for the external
 trial gearbox. Host ASan/UBSan and a devkitARM ARMv6K strict-warning object
 compile pass for the composed source module.
+
+### Original road bounds and AI suspension owner branch (2026-11-27)
+
+`mw_original_road_nav` now ports complete numeric SetBoundPos80302910,
+SetControlPos80302330, RebuildSplines802FD644, EvaluateSplines802FD6CC and
+UpdateLaneChange803040F8. Original 22-byte segments,32-byte nodes and64-byte
+lane profiles are used directly. SetBoundPos retains original drivable-zone
+masks, direction-dependent lane ordering, half-width padding and edge clamping.
+Control handles retain original compressed vector scaling and the **.01 metre**
+minimum chord length (not a fitted road-length estimate).
+
+Unchanged-source comparison on every6538 actual road segments passes13076
+SetBoundPos calls,13076 SetControlPos calls,6538 rebuilds,6538 evaluations
+and6538 lane changes with zero float-bit/state differences.691 distinct actual
+profiles are exercised. Private reports are
+`/workspace/port-research/race-ai/road-nav-bounds-verification.json` and
+`road-nav-geometry-verification.json`. These stages do not yet provide full
+route choice, cookie-trail evolution, occlusion or a connected race AI owner.
+
+The current runtime also has the actual SuspensionRacer steering-owner branch:
+DoSteering80248A78 uses human steering only when mHumanAI is non-null and its
+IsPlayerSteering virtual result is true. Otherwise DoAISteering80248A34 stores
+45 degrees for drag style1, or rounded(45*TIRES.STEERING), then returns the
+separately rounded products maximum*rawSteering*(1/360).4096 complete original
+calls match all output/stored bits. Ackermann, wall steering and subsequent
+wheel routing remain common source stages. Private report:
+`/workspace/port-research/race-ai/ai-suspension-steering-verification.json`.
+
+MwVehicleSourceContext explicitly owns actual InputPlayer behavior and
+IHumanAI interface state; NPC class alone never selects this branch. When
+InputPlayer is absent, ai_controls_present must admit already-produced source
+AI controls; pad snapping, auto-reverse and coast braking are skipped. The
+local-player initializer retains its actual human behavior/interface state.
+This prepares the shared physics consumer; it does not activate NPCs before
+original navigation/driver producers and multi-body scheduling are ready.

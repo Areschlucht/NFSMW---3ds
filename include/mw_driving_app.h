@@ -4,6 +4,15 @@
 #include "mw_event_catalog.h"
 
 typedef struct MwDrivingApp MwDrivingApp;
+typedef struct {
+    float source_time;
+    MwStoryEngine story;
+    MwPhysicsTransmissionGearEvent gear;
+    bool engine_blown_event,wake_event;
+} MwDrivingAppEffects;
+typedef enum { MW_DRIVING_STORY_SABOTAGE=1 } MwDrivingStoryCommandType;
+typedef struct {MwDrivingStoryCommandType type;float delay_seconds;} MwDrivingStoryCommand;
+typedef struct {float source_time,deadline;bool applied;} MwDrivingStoryReceipt;
 typedef enum { MW_DRIVING_APP_OK=0,MW_DRIVING_APP_INVALID=-1,
     MW_DRIVING_APP_IO=-2,MW_DRIVING_APP_ASSET=-3,MW_DRIVING_APP_WORLD=-4,
     MW_DRIVING_APP_BUDGET=-5,MW_DRIVING_APP_UNSUPPORTED=-6 } MwDrivingAppStatus;
@@ -23,12 +32,21 @@ typedef struct {
        The callback may queue actions; do not close/reenter this adapter. */
     void (*events)(void *,const MwBodyWorldEvent *,size_t,float source_time);
     void *event_context;
+    /* Actual committed EngineBlown/gear/wake outputs, after source Physics.
+       Other game event listeners consume them at this queue-drain boundary. */
+    void (*effects)(void *,const MwDrivingAppEffects *);
+    void *effects_context;
 } MwDrivingAppConfig;
 typedef struct {
     MwDrivingView motion;
     float render_matrix_original[16],model_offset[3];
+    float native_velocity[3],native_angular_velocity[3];
+    MwStoryEngine story;
+    float maximum_speedometer; /* actual GetMaxSpeedometer, not an art speed */
+    bool camera_grounded,nos_engaged,gear_changing;
+    uint64_t engine_blown_events;
     float wheel_angular_speed[4],wheel_compression[4];
-    float signed_speed,absolute_speed,rpm,source_time,steering_turns;
+    float signed_speed,absolute_speed,rpm,engine_throttle,source_time,steering_turns,maximum_steering_degrees; /* source_time: last committed Sim::Time */
     unsigned gear_slot,contacts;
     uint64_t ticks,collision_events;
     MwDrivingWorldStats world;
@@ -64,7 +82,8 @@ bool mw_driving_app_view(const MwDrivingApp *,MwDrivingAppView *);
 bool mw_driving_app_model_point(const MwDrivingApp *,const float local[3],float viewer[3]);
 /* Loading-phase original reset for independent NIS actor numeric state.
    Allocates temporary query ownership, leaves the admitted player untouched.
-   This matches MwNisVehicleReset.reset; it does not run NIS suspension tasks. */
+   Strict grounded reset only: NIS original-false fallback needs its separate
+   tri-state body reset adapter. Does not run NIS suspension tasks. */
 bool mw_driving_app_clone_reset(void *,const float position[3],const float forward[3],
     MwOriginalRigidBody *,MwVehicleBodyInitialization *);
 bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
@@ -75,8 +94,18 @@ bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
 bool mw_driving_app_placement_hooks(MwDrivingApp *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_app_model_offset(const MwDrivingApp *,float offset[3]);
 bool mw_driving_app_ground_native(MwDrivingApp *,const float point[3],bool rigorous,bool *hit,float *height);
+/* Loading phase transfer of scheduler ownership. Bind only newly constructed
+   source actors with tick/debt0. Normal app advance/respawn then refuses;
+   close the shared batch and unbind before resuming individual scheduling.
+   Borrowed session/world stay at their stable addresses until unbound. */
+/* Source gameplay-event phase, outside an active tick: validates/stages the
+   command atomically, then writes actual EngineRacer sabotage state. Uses last
+   committed Sim::Time, never wall time or the backend's NEXT task clock.
+   Repeated source sabotage is a valid no-op (receipt.applied=false). */
+bool mw_driving_app_story_command(MwDrivingApp *,const MwDrivingStoryCommand *,MwDrivingStoryReceipt *);
+bool mw_driving_app_batch_bind(MwDrivingApp *,bool,MwDrivingSession **,MwDrivingWorld **);
 const char *mw_driving_app_error(const MwDrivingApp *);
-/* Current implementation admits the single source player/static-world domain.
+/* Individual implementation admits source human/live racer/cop against static world.
    Moving pairs require source batch SimStart before ANY vehicle Physics task;
    visual NPCs are not treated as admitted physical bodies by this adapter. */
 #endif

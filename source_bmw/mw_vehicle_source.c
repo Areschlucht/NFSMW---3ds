@@ -67,6 +67,7 @@ bool mw_vehicle_source_context_init(MwVehicleSourceContext *out,const MwVehicleS
        PlayerSettings::Default8015F808 supplies transmission0/handling1.
        LocalPlayer's earlier constructor-only state has no bound settings. */
     MwVehicleSourceContext c={0};c.chassis=*p;c.player_present=true;c.settings_present=true;c.handling_enabled=true;
+    c.input_player_behavior_present=true;c.suspension_human_ai_present=true;c.human_ai_is_player_steering=true;
     /* PVehicle constructor80211E7C..80211F24: zero local velocity, slip angle,
        signed/absolute speed and PHYSICS_MODE_SIMULATED(1). These cache values
        are real source constructor outputs, not a refresh-timing assumption. */
@@ -119,6 +120,8 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
     for(unsigned i=0;i<7;i++)if(!isfinite(c->tunings[i]))return false;
     if(!isfinite(c->perfect_launch)||!isfinite(c->boost_interface_scalar)||!isfinite(c->drag_shift_boost))return false;
     MwVehicleRuntimeProduced v={0};
+    v.steering_owner_present=true;v.suspension_human_ai_present=c->suspension_human_ai_present;
+    v.human_ai_is_player_steering=c->human_ai_is_player_steering;
     MwVehicleSourceCogInput cg={p->wheels.front_axle,p->wheels.wheel_base,c->chassis.front_weight_bias,c->chassis.roll_center_inches,p->wheels.axles[0].ride_height_inches,p->wheels.axles[1].ride_height_inches,c->tunings_present?c->tunings[3]:0,p->body.halfextent[1],s->previous_contact_count};
     if(!mw_vehicle_source_cog(&cg,v.local_cg))return false;
     v.local_cg_present=true;
@@ -127,10 +130,11 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
        longitudinal component; its scheduling/cache producer remains explicit. */
     float forward=c->signed_speed_cache;
     float gas=clamp(raw->throttle,0,1),brake=clamp(raw->brake,0,1);
+    unsigned resulting_gear=s->engine.mechanical.gear_slot,requested;
+    if(c->input_player_behavior_present){
     /* FetchInput8041F020 snap deadzone, applied before reverse/auto brake. */
     if(gas>=f32(1-.05000000074505806f))gas=1;else if(gas<=.05000000074505806f)gas=0;
     if(brake>=f32(1-.05000000074505806f))brake=1;else if(brake<=.05000000074505806f)brake=0;
-    unsigned resulting_gear=s->engine.mechanical.gear_slot,requested;
     if(mw_vehicle_source_reverse_request(forward,gas,brake,resulting_gear,&requested)){
         /* ITransmission::Shift80269ED8 ->EngineRacer8025617C ->source commit.
            The source request wrapper performs bounds/commit then sets these
@@ -142,6 +146,13 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
     }
     v.source_handbrake=clamp(raw->handbrake,0,1);v.source_steering=clamp(raw->steering,-1,1);
     if(!mw_vehicle_source_controls(forward,gas,brake,v.source_handbrake,resulting_gear,&v.source_throttle,&v.source_brake))return false;
+    }else{
+        if(!c->ai_controls_present)return false;
+        /* IInput values already produced by actual AI OnDriving. The human
+           pad deadzone, reverse request and coast braking do not run here. */
+        v.source_throttle=raw->throttle;v.source_brake=raw->brake;
+        v.source_handbrake=raw->handbrake;v.source_steering=raw->steering;
+    }
     v.processed_controls_present=true;
     bool gamebreaker=c->player_present&&c->gamebreaker;
     v.engine.input_present=1;v.engine.automatic_enabled=c->human_ai_automatic||(!(c->player_present&&c->settings_present&&c->manual_transmission)&&c->driver_style!=1);v.engine.rev_block=c->rev_block;

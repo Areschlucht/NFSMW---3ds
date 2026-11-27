@@ -2,17 +2,17 @@
 """Original global WWorldPos/height queries using real WGrid/NWC admission."""
 import argparse,ctypes as C,json,random,struct,subprocess,tempfile
 from pathlib import Path
-from vehicle_world_cache_reference import Entry,Grid,List,Ref as GridRef
+from vehicle_world_cache_reference import Entry,Grid,List,Lookup,LookupSlot,Ref as GridRef
 from verify_source_wheel_world import Position,Face,face_raw,pos_raw
 from source_wheel_world_reference import OriginalWheelWorldReference
 from vehicle_dolphin_frsqrte import DolphinFrsqrteReference
 from vehicle_world_cache_reference import chunks
 ROOT=Path(__file__).resolve().parents[1]
 class Global(C.Structure):
- _fields_=[('grid',C.POINTER(Grid)),('candidates',C.POINTER(Entry)),('count',C.c_size_t),('scratch',C.POINTER(Entry)),('capacity',C.c_size_t),('unknown',C.c_uint32),('placement',Position),('started',C.c_bool)]
+ _fields_=[('grid',C.POINTER(Grid)),('candidates',C.POINTER(Entry)),('count',C.c_size_t),('scratch',C.POINTER(Entry)),('capacity',C.c_size_t),('unknown',C.c_uint32),('placement',Position),('started',C.c_bool),('lookup',C.POINTER(Lookup))]
 class Ref(GridRef):
  def __init__(self,raw,carp,entries,estimate):
-  super().__init__(raw,carp,entries);self.sqrt_reference=estimate;self.extra_allowed+=((0x80308044,0x80308560),(0x80308b8c,0x80308f48),(0x802f0db4,0x802f1800),(0x80308a2c,0x80308b8c),(0x80307d1c,0x80308044),(0x802f0818,0x802f0db4),(0x802efb7c,0x802f0364),(0x8019304c,0x80193498),(0x801917d0,0x80191810),(0x80314950,0x80314a3c),(0x802f241c,0x802f2a60),(0x802f5ff8,0x802f6d78))
+  super().__init__(raw,carp,entries);self.sqrt_reference=estimate;self.extra_allowed+=((0x80308044,0x80308560),(0x80308b8c,0x80308f48),(0x802f0db4,0x802f1800),(0x80308a2c,0x80308b8c),(0x80307d1c,0x80308044),(0x802f0818,0x802f0db4),(0x802efb7c,0x802f0364),(0x8019304c,0x80193498),(0x801917d0,0x80191810),(0x80314950,0x80314a3c),(0x802f241c,0x802f2a60),(0x802f5ff8,0x802f6d78),(0x8031da0c,0x8031dd94))
   self.u.mem_map(0x63000000,0x100000);self.u.mem_map(0x64000000,0x1000000)
   byid={e.collision<<16|e.index:e for e in entries};asset_at=0x64000000;assets={};self.idptr={v:k for k,v in self.ptrids.items()}
   for ptr,key in self.ptrids.items():
@@ -22,6 +22,10 @@ class Ref(GridRef):
    self.u.mem_write(ptr+28,struct.pack('>I',assets[e.asset]))
  def _hook(self,u,pc,size,data):
   r=self.reg
+  # Original segment overflow clears its temporary node vector before the
+  # unchanged point fallback; only allocator ownership release is external.
+  if pc in (0x802f6924,0x802f6b04,0x802f6ce4):
+   u.reg_write(r.UC_PPC_REG_PC,{0x802f6924:0x802f694c,0x802f6b04:0x802f6b2c,0x802f6ce4:0x802f6d0c}[pc]);return
   if pc==0x802f1004:self.used_fallback=True
   if pc in (0x802f1420,0x802f17c4):u.reg_write(r.UC_PPC_REG_PC,pc+4);return
   if pc in (0x80308248,0x802f1314):
@@ -34,10 +38,10 @@ class Ref(GridRef):
    v=u.reg_read(r.UC_PPC_REG_4);start=0x63000000;u.mem_write(start,struct.pack('>'+str(len(self.ids))+'I',*[self.idptr[x]for x in self.ids]));u.mem_write(v,struct.pack('>4I',start,start+4*len(self.ids),0,start+0x10000));u.reg_write(r.UC_PPC_REG_PC,pc+4);return
   if pc==0x803082b0:u.reg_write(r.UC_PPC_REG_PC,pc+4);return
   return super()._hook(u,pc,size,data)
- def segment(self,point):
-  self.instructions=0;self.pair1={};u=self.u;r=self.reg
-  start=list((C.c_float*3)(point[0],C.c_float(point[1]-2).value,point[2]));end=list((C.c_float*3)(point[0],C.c_float(point[1]+1000).value,point[2]))
-  u.mem_write(0x60000000,struct.pack('>II',0,1));u.mem_write(0x60000100,struct.pack('>8f',*start,1,*end,1));u.mem_write(0x60000200,struct.pack('>4I',0x60001000,512,0,0));u.mem_write(0x60000300,struct.pack('>3I',0x60002000,0x60002000,0x6000e000))
+ def segment(self,point,to=None,mask=0,mode=3):
+  self.instructions=0;self.pair1={};u=self.u;r=self.reg;u.reg_write(r.UC_PPC_REG_13,0x80506dc0);u.reg_write(r.UC_PPC_REG_2,0x80516dc0)
+  start=list((C.c_float*3)(*point[:3])) if to is not None else list((C.c_float*3)(point[0],C.c_float(point[1]-2).value,point[2]));end=list((C.c_float*3)(*to[:3])) if to is not None else list((C.c_float*3)(point[0],C.c_float(point[1]+1000).value,point[2]))
+  u.mem_write(0x60000000,struct.pack('>II',mask,mode));u.mem_write(0x60000100,struct.pack('>8f',*start,1,*end,1));u.mem_write(0x60000200,struct.pack('>4I',0x60001000,512,0,0));u.mem_write(0x60000300,struct.pack('>3I',0x60002000,0x60002000,0x6000e000))
   for n,v in [(1,0x7000ff00),(3,0x61200000),(4,0x60000100),(5,0x60000200)]:u.reg_write(r.UC_PPC_REG_0+n,v)
   u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(0x802f5ff8,0x6000fff0,count=300000,timeout=2000000)
   if u.reg_read(r.UC_PPC_REG_PC)!=0x6000fff0:raise ValueError('Original segment nodes budget')
@@ -69,7 +73,8 @@ def main():
   lib.world_collision_runtime_open.argtypes=[C.c_void_p,C.c_char_p,C.c_void_p,C.c_size_t];assert lib.world_collision_runtime_open(world,bytes(a.world),arena,len(arena))==0;nwc=a.world.read_bytes();at,count=struct.unpack_from('<I',nwc,20)[0],struct.unpack_from('<I',nwc,12)[0];ids=(C.c_uint16*count)(*[struct.unpack_from('<I',nwc,at+i*12)[0]for i in range(count)]);lib.world_collision_runtime_activate.argtypes=[C.c_void_p,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.world_collision_runtime_activate(world,ids,count,None)==0
   entries=(Entry*16384)();n=C.c_size_t();lib.mw_world_cache_instances.argtypes=[C.c_void_p,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.mw_world_cache_instances(world,entries,len(entries),C.byref(n))==0
   raw=a.l2ra.read_bytes();carp=next(raw[(s+15)&~15:e]for k,s,e in chunks(raw)if k==0x3b800);data=C.create_string_buffer(carp);offsets=(C.c_uint32*65536)();grid=Grid();lib.mw_world_grid_open.argtypes=[C.c_void_p,C.c_size_t,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.mw_world_grid_open(data,len(carp),offsets,len(offsets),C.byref(grid))==0
-  scratch=(Entry*16384)();ctx=Global(C.pointer(grid),entries,n.value,scratch,len(scratch),0x5a0a54bd);lib.mw_world_position_global_find.argtypes=[C.POINTER(Global),C.POINTER(Position),C.c_void_p,C.c_bool];lib.mw_world_position_global_update.argtypes=[C.POINTER(Global),C.POINTER(Position),C.c_void_p,C.c_void_p,C.c_bool,C.c_bool];lib.mw_world_position_global_height.argtypes=[C.POINTER(Global),C.c_void_p,C.c_bool,C.c_void_p,C.c_void_p]
+  lookup_slots=(LookupSlot*16384)();lookup=Lookup();lib.mw_world_cache_lookup_build.argtypes=[C.c_void_p,C.c_size_t,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.mw_world_cache_lookup_build(entries,n.value,lookup_slots,len(lookup_slots),C.byref(lookup))==0
+  scratch=(Entry*16384)();ctx=Global(C.pointer(grid),entries,n.value,scratch,len(scratch),0x5a0a54bd);ctx.lookup=C.pointer(lookup);lib.mw_world_position_global_find.argtypes=[C.POINTER(Global),C.POINTER(Position),C.c_void_p,C.c_bool];lib.mw_world_position_global_update.argtypes=[C.POINTER(Global),C.POINTER(Position),C.c_void_p,C.c_void_p,C.c_bool,C.c_bool];lib.mw_world_position_global_height.argtypes=[C.POINTER(Global),C.c_void_p,C.c_bool,C.c_void_p,C.c_void_p]
   ref=Ref(a.dol.read_bytes(),carp,entries[:n.value],estimate);rng=random.Random(0x308080);errors=[];hits=0;query_cases=0;height_cases=0;fallback_cases=0;fallback_hits=0;state=Position();plane=(C.c_float*4)(0,1,0,0);raw_state=bytes(60);raw_plane=struct.pack('>4f',*plane)
   for case in range(a.cases):
    e=entries[(case*137)%n.value];ci=C.string_at(e.instance,64);p=[-x for x in struct.unpack_from('>3f',ci,48)];p[0]+=rng.uniform(-20,20);p[2]+=rng.uniform(-20,20);p[1]+=rng.uniform(-200,300)

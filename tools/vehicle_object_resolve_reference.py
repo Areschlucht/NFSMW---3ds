@@ -28,13 +28,20 @@ class TailReference(Ref):
    owner=0x60004000+k*0x1000;handle=owner+0x200;rawbody=owner+0x400
    raw=bytearray(0x120);struct.pack_into('>I',raw,0x88,handle);struct.pack_into('>I',raw,0x118,typ);struct.pack_into('>I',raw,0x50,0x60008000)
    u.mem_write(owner,bytes(raw));u.mem_write(handle,struct.pack('>I',rawbody))
-   data=bytearray(0xc0);struct.pack_into('>3f',data,0x10,*body.position);struct.pack_into('>H',data,0x1c,body.flags|8);struct.pack_into('>3ff',data,0x20,*body.velocity,mass);struct.pack_into('>3f',data,0x30,*body.angular_velocity);data[0x5d]=body.status;struct.pack_into('>16f',data,0x70,*body.orientation);u.mem_write(rawbody,bytes(data))
+   data=bytearray(0xc0);struct.pack_into('>3f',data,0x10,*body.position);struct.pack_into('>H',data,0x1c,body.flags|(8 if getattr(self,'entry',0x80237044)==0x80237044 else 0));struct.pack_into('>3ff',data,0x20,*body.velocity,mass);struct.pack_into('>3f',data,0x30,*body.angular_velocity);data[0x5d]=body.status;struct.pack_into('>16f',data,0x70,*body.orientation);u.mem_write(rawbody,bytes(data))
    u.mem_write(0x60007000+k*0x100,struct.pack('>3I',0,0x60008100,0xabc001+k))
    u.mem_write(0x60008200+k*0x100+0x48,struct.pack('>I',0xf00d01+k));u.mem_write(sp+0x440+k*4,struct.pack('>I',0x60008200+k*0x100))
   vt=bytearray(0x100);struct.pack_into('>II',vt,0x10,0xffb40000,0x6000a000);u.mem_write(0x60008000,bytes(vt));vt=bytearray(0x100);struct.pack_into('>II',vt,0xf0,0,0x6000a100);u.mem_write(0x60008100,bytes(vt))
   u.mem_write(sp+8,original(moma));u.mem_write(sp+0x120,original(momb));u.mem_write(sp+0x238,struct.pack('>8f',*p.point,*p.normal,*p.friction));u.mem_write(0x60006200,struct.pack('>3f',*p.normal));u.mem_write(0x60006300,struct.pack('>3f',*p.point));u.mem_write(sp+0x4ac,struct.pack('>I',0x6000fff0))
+  if hasattr(self,'setup_full'):self.setup_full()
   for n,v in {1:sp,14:penetrates,15:sp+8,16:0,18:0x60005470,19:0x60004470,21:0x60006300,22:0x60006200,23:0x60005000,24:sp+0x238,25:0x60004000,26:0,27:0x60005400,28:0x60004400,31:sp+0x244}.items():u.reg_write(r.UC_PPC_REG_0+n,v)
-  self.putfloating(29,depth);self.putfloating(30,0);u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(0x80237044,0x6000fff0,count=400000,timeout=4000000)
+  self.putfloating(29,depth);self.putfloating(30,0);entry=getattr(self,'entry',0x80237044)
+  if entry==0x80236d10:
+   for n,v in {3:0x60004000,4:0x60005000,5:0x60008200,6:0x60008300,7:0x60006200,8:0x60006300,9:penetrates}.items():u.reg_write(r.UC_PPC_REG_0+n,v)
+   self.putfloating(1,depth)
+  elif entry==0x802380f4:
+   u.reg_write(r.UC_PPC_REG_3,0x60004000);u.reg_write(r.UC_PPC_REG_4,0x60005000)
+  u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(entry,0x6000fff0,count=400000,timeout=4000000)
   if u.reg_read(r.UC_PPC_REG_PC)!=0x6000fff0:raise ValueError('Original resolve tail budget')
   out=[]
   for at in [0x60004400,0x60005400]:

@@ -32,12 +32,16 @@ def build(attributes,dol,output):
         if not all(math.isfinite(x) for x in values):raise ValueError('Nonfinite original tuning')
         tunings.extend(struct.pack('<88f',*values));samples.append({'mode':mode,'address':f'{at:08x}','source_sha256':hashlib.sha256(data).hexdigest()})
     for i,(key,name,data) in enumerate(rows):cars.append(struct.pack('<4I32s',key,profile_at+i*7*56,7,0,name.encode('ascii')))
-    data=bytearray(128)+b''.join(cars)+profiles+tunings;struct.pack_into('<4s11I',data,0,b'NCP1',1,len(data),0,len(rows),128,48,profile_at,tuning_at,56,7,176)
+    atan_at=tuning_at+len(tunings);atan_source=im.read(0x80415fe4,514)
+    angles=struct.unpack('>257H',atan_source)
+    if angles[0]!=0 or angles[-1]!=8192 or list(angles)!=sorted(angles):raise ValueError('Bad original atan table')
+    data=bytearray(128)+b''.join(cars)+profiles+tunings+struct.pack('<257H',*angles);struct.pack_into('<4s11I',data,0,b'NCP2',2,len(data),0,len(rows),128,48,profile_at,tuning_at,56,7,176)
+    struct.pack_into('<2I',data,48,atan_at,257)
     data[64:96]=bytes.fromhex(DOL_SHA256);data[96:128]=bytes.fromhex(ATTR_SHA);struct.pack_into('<I',data,12,zlib.crc32(data[16:]))
     output.mkdir(parents=True,exist_ok=True);target=output/'camera.ncp'
     if target.exists() and target.read_bytes()!=data:raise ValueError('Existing output differs')
     if not target.exists():target.write_bytes(data)
-    report={'format':'NCP1','vehicles':len(rows),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'source_sha256':{'attributes':ATTR_SHA,'dol':DOL_SHA256},'profiles':provenance,'tuning':samples,'limits':['Original numerical components; not complete original chase camera','Native flat controller supplies speed/velocity/basis; original controller producers, timer attenuation, camera collision and complete placement remain separate','No source asset bytes embedded in authored C']}
+    report={'format':'NCP2','vehicles':len(rows),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'source_sha256':{'attributes':ATTR_SHA,'dol':DOL_SHA256},'profiles':provenance,'tuning':samples,'atan_table':{'address':'80415fe4','count':257,'source_sha256':hashlib.sha256(atan_source).hexdigest()},'limits':['Original numerical components; not complete original chase camera','Original controller producers, timer attenuation, camera collision and output noise remain separate','No source asset bytes embedded in authored C']}
     (output/'manifest.json').write_text(json.dumps(report,indent=2)+'\n');return report
 
 if __name__=='__main__':

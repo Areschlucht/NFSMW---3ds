@@ -14,7 +14,7 @@ NAMES=('GenericStart','IntroNis04','IntroNis05','IntroNis10','IntroNisDD','Endin
 ROOT_SHA='4164d8be4fd215d682b803202055abc10ffcb28a56942645e6554b3e7dac57fc'
 class OriginalVehicles(OriginalContactReference):
  def __init__(self,dol):
-  super().__init__(dol,None);self.extra_allowed=((0x80284564,0x80284bf4),(0x80042a38,0x80042a9c),(0x801956e8,0x80195744),(0x80314d48,0x80314db4))
+  super().__init__(dol,None);self.extra_allowed=((0x80284564,0x80284bf4),(0x80042a38,0x80042a9c),(0x80195400,0x80195744),(0x80314d48,0x80314db4))
  def _hook(self,u,pc,size,data):
   if pc==0x6000fff0:u.emu_stop();return
   if pc==0x80314950:
@@ -62,7 +62,7 @@ def build(a):
   elif mode==11:raise ValueError('Cross preset branch needs actual preset binding; absent from six opening scenes')
   else:raise ValueError('Unsupported original special-car selector')
   created,registered,instructions=reference.prepare(mode);original_instructions+=instructions
-  if [x['physical_key'] for x in created]!=physical or any(x['driver_class']!=5 or x['driver_style']!=2 for x in created) or registered!=[bhash('cop'+str(i+1)) for i in range(len(physical))]:raise AssertionError(('Complete original PrepareVehicles differs',name,created,registered))
+  if [x['physical_key'] for x in created]!=physical or any(x['driver_class']!=5 or x['driver_style']!=2 for x in created) or registered!=[vlt_hash('cop'+str(i+1)) for i in range(len(physical))]:raise AssertionError(('Complete original PrepareVehicles differs',name,created,registered))
   actors=[];first=len(records)
   for slot,physical_key in enumerate(physical):
    row=db.find('pvehicle',physical_key);field=db.field_value(row,'MODEL');model=field['value']['text'];model_key=db.find('ecar',model.lower())['key']

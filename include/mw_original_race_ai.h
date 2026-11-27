@@ -3,6 +3,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "mw_ai_adaptive_pid.h"
+/* Complete SuspensionRacer::DoAISteering80248A34. This branch is selected
+ * when IHumanAI is absent or its actual IsPlayerSteering result is false. */
+bool mw_original_race_ai_suspension_steering(uint32_t driver_style,float tire_steering,
+    float raw_steering,float *maximum_degrees,float *turns);
+/* Actual racer AIPerpVehicle::GetShortcutSkill80043110: owner fBaseSkill and
+ * fGlueOutput, not the distinct fGlueSkill input or a race difficulty index. */
+bool mw_original_race_ai_shortcut_skill(float base_skill,float glue_output,float *);
 enum {MW_ORIGINAL_AI_GAS=0,MW_ORIGINAL_AI_BRAKE=1,MW_ORIGINAL_AI_HANDBRAKE=2,
     MW_ORIGINAL_AI_STEERING_VERTICAL=3,MW_ORIGINAL_AI_SHIFT=4,MW_ORIGINAL_AI_STEERING=5,MW_ORIGINAL_AI_MAX_COMMANDS=7};
 typedef struct {

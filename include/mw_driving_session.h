@@ -71,7 +71,7 @@ typedef struct {
     MwDrivingSessionFrame committed,trial;
     MwDrivingSessionHooks hooks;
     MwVehicleWorldActor *trial_actor; /* valid only within an admitted tick */
-    bool opened,trial_active,physics_finished,body_integrated;
+    bool opened,trial_active,physics_finished,body_integrated,batch_bound;
 } MwDrivingSession;
 
 /* Zero-initialize the session first. Caller supplies actual constructed/placed

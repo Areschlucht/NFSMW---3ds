@@ -15,6 +15,10 @@ class Grid(C.Structure):
  _fields_=[('data',C.c_void_p),('bytes',C.c_size_t),('offsets',C.POINTER(C.c_uint32)),('rows',C.c_uint32),('columns',C.c_uint32),('x',C.c_float),('z',C.c_float),('inverse',C.c_float)]
 class List(C.Structure):
  _fields_=[('entries',C.POINTER(Entry)),('count',C.c_size_t),('original_order',C.c_bool)]
+class LookupSlot(C.Structure):
+ _fields_=[('source_id',C.c_uint32),('candidate_index',C.c_uint32)]
+class Lookup(C.Structure):
+ _fields_=[('candidates',C.POINTER(Entry)),('candidate_count',C.c_size_t),('slots',C.POINTER(LookupSlot)),('slot_count',C.c_size_t)]
 class Ref(OriginalContactReference):
  def __init__(self,raw,carp,entries):
   super().__init__(raw,None)
@@ -42,7 +46,7 @@ class Ref(OriginalContactReference):
   self.putfloating(1,radius);u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(0x802f5c9c,0x6000fff0,count=200000,timeout=300000)
   if u.reg_read(r.UC_PPC_REG_PC)!=0x6000fff0:raise ValueError('node budget')
   for i,v in [(1,0x7000ff00),(3,0x60000000),(4,0x60000200),(5,0x60000300),(6,0x60000100),(7,0)]:u.reg_write(r.UC_PPC_REG_0+i,v)
-  self.putfloating(1,radius);u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(0x802f1db0,0x6000fff0,count=300000,timeout=500000)
+  self.putfloating(1,radius);u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);u.emu_start(0x802f1db0,0x6000fff0,count=2000000,timeout=3000000)
   if u.reg_read(r.UC_PPC_REG_PC)!=0x6000fff0:raise ValueError('instance budget')
   begin,end,_=struct.unpack('>3I',u.mem_read(0x60000300,12));return [self.ptrids[x[0]] for x in struct.iter_unpack('>I',u.mem_read(begin,end-begin))]
 def main():
@@ -57,6 +61,10 @@ def main():
   entries=(Entry*16384)();n=C.c_size_t();lib.mw_world_cache_instances.argtypes=[C.c_void_p,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.mw_world_cache_instances(world,entries,len(entries),C.byref(n))==0
   data=C.create_string_buffer(carp);offsets=(C.c_uint32*65536)();g=Grid();lib.mw_world_grid_open.argtypes=[C.c_void_p,C.c_size_t,C.c_void_p,C.c_size_t,C.c_void_p];assert lib.mw_world_grid_open(data,len(carp),offsets,len(offsets),C.byref(g))==0
   lib.mw_world_grid_instances.argtypes=[C.c_void_p,C.c_void_p,C.c_size_t,C.c_void_p,C.c_float,C.c_uint32,C.c_void_p,C.c_size_t,C.c_void_p]
+  lookup_slots=(LookupSlot*16384)();lookup=Lookup()
+  lib.mw_world_cache_lookup_build.argtypes=[C.c_void_p,C.c_size_t,C.c_void_p,C.c_size_t,C.c_void_p]
+  assert lib.mw_world_cache_lookup_build(entries,n.value,lookup_slots,len(lookup_slots),C.byref(lookup))==0
+  lib.mw_world_grid_instances_indexed.argtypes=[C.c_void_p,C.c_void_p,C.c_void_p,C.c_float,C.c_uint32,C.c_void_p,C.c_size_t,C.c_void_p]
   ref=Ref(a.dol.read_bytes(),carp,entries[:n.value]);rng=random.Random(0x2f1db0);out=(Entry*16384)();errors=[];hits=0
   for i in range(a.cases):
    if i<4:c=[-4800-10000*i,0,-1664+10000*i];radius=[0,64,128,2048][i]
@@ -65,7 +73,10 @@ def main():
    point=(C.c_float*3)(*c);c=list(point);radius=C.c_float(radius).value;mask=rng.choice([0,0,2,0x40,0x80]);lst=List();rc=lib.mw_world_grid_instances(C.byref(g),entries,n.value,point,radius,mask,out,len(out),C.byref(lst));assert rc==0 and lst.original_order
    got=[out[j].collision<<16|out[j].index for j in range(lst.count)];expected=ref.run(c,radius,mask);hits+=len(got)
    if got!=expected:errors.append(dict(case=i,center=c,radius=radius,mask=mask,got=got,expected=expected))
-  report=dict(cases=a.cases,entries=n.value,admissions=hits,mismatches=len(errors),first=errors[:3],scope='Actual original static WGrid FindNodes + GetInstanceListGuts. Dynamic linked-list inserts not represented; explicit all-groups-active fixture, not career state. Bounded Gekko model excludes FPSCR/subnormal and exact FMA ties.')
+   indexed=List();rc=lib.mw_world_grid_instances_indexed(C.byref(g),C.byref(lookup),point,radius,mask,out,len(out),C.byref(indexed));assert rc==0 and indexed.original_order
+   indexed_got=[out[j].collision<<16|out[j].index for j in range(indexed.count)]
+   if indexed_got!=got:errors.append(dict(case=i,indexed=indexed_got,linear=got))
+  report=dict(cases=a.cases,indexed_cases=a.cases,entries=n.value,admissions=hits,mismatches=len(errors),first=errors[:3],scope='Actual original static WGrid FindNodes + GetInstanceListGuts. Dynamic linked-list inserts not represented; explicit all-groups-active fixture, not career state. Bounded Gekko model excludes FPSCR/subnormal and exact FMA ties.')
   a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report));lib.world_collision_runtime_close(world)
   if errors:raise SystemExit(1)
 if __name__=='__main__':main()

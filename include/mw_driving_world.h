@@ -31,7 +31,8 @@ typedef struct {
     MwVehicleBodySpec spec;
     MwDrivingWorldLimits limits;
     uint32_t entity_id;
-    /* Actual registered moving/OBB objects beyond this single owning car.
+    /* Actual registered WGrid managed dynamic collision instances/OBB objects.
+       Moving cars register with separate RBGrid, not this WGrid list.
        Current static provider refuses nonzero counts rather than omit pairs. */
     size_t dynamic_objects;
     /* Required event/effect consumer. Called only after the whole numerical
@@ -74,5 +75,9 @@ bool mw_driving_world_hooks(MwDrivingWorld *,MwDrivingSessionHooks *);
 bool mw_driving_world_stats(const MwDrivingWorld *,MwDrivingWorldStats *);
 /* Read-only original event queue while a transaction is active. Borrowed until
    commit/abort; consumers stage effects and publish only after commit. */
+const MwBodyGroundGeometry *mw_driving_world_body_geometry(const MwDrivingWorld *);
+/* Batch owner takes over the shared source event drain. Toggle only outside
+   a trial; suppresses per-world publish, never discards the copied queue. */
+bool mw_driving_world_defer_publication(MwDrivingWorld *,bool);
 bool mw_driving_world_trial_events(const MwDrivingWorld *,const MwBodyWorldEvent **,size_t *);
 #endif

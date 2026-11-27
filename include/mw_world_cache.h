@@ -42,6 +42,22 @@ int mw_world_grid_open(const void *,size_t,uint32_t *,size_t,MwWorldGrid *);
 int mw_world_grid_instances(const MwWorldGrid *,const MwWorldCacheEntry *,size_t,
     const float center[3],float radius,uint32_t exclusion_mask,
     MwWorldCacheEntry *,size_t,MwWorldCacheList *);
+/* Persistent source-ID lookup built during activation. Sorting only indexes:
+   candidates retain source order, and duplicate IDs resolve to their FIRST
+   original candidate exactly as the legacy linear resolver. Borrow immutable
+   candidates/storage until the next activation; no per-query allocation. */
+typedef struct {uint32_t source_id,candidate_index;} MwWorldCacheLookupSlot;
+typedef struct {
+    const MwWorldCacheEntry *candidates;
+    size_t candidate_count;
+    const MwWorldCacheLookupSlot *slots;
+    size_t slot_count;
+} MwWorldCacheLookup;
+int mw_world_cache_lookup_build(const MwWorldCacheEntry *,size_t,
+    MwWorldCacheLookupSlot *,size_t,MwWorldCacheLookup *);
+int mw_world_grid_instances_indexed(const MwWorldGrid *,const MwWorldCacheLookup *,
+    const float center[3],float radius,uint32_t exclusion_mask,
+    MwWorldCacheEntry *,size_t,MwWorldCacheList *);
 typedef struct {WorldCollisionBarrier barrier;float distance_squared;} MwWorldCacheBarrier;
 /* Original GetBarrierList802F423C admission and stable ascending distance.
    Requires source ordered CI cache. Currently admits the exact identity basis

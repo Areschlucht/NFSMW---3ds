@@ -46,18 +46,19 @@ static unsigned find(const MwCareerRewardState *s,unsigned type){for(unsigned i=
 static void fix_section(unsigned offset,unsigned bytes){put(bad+offset+12,crc(bad+offset+16,bytes-16));put(bad+12,crc(bad+16,sizeof(bad)-16));}
 static void reject(const MwCareerProfileSources *p){assert(!mw_career_profile_load(&sentinel,p,71,bad,sizeof(bad))&&!memcmp(&sentinel,&full,sizeof(full)));}
 int main(int argc,char **argv){
-    assert(argc==6);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes;
+    assert(argc==7);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes,nch_bytes;
+    void *nch=read_file(argv[6],&nch_bytes);MwCareerSeriesPack series;assert(mw_career_series_open(&series,nch,nch_bytes));
     void *ncb=read_file(argv[5],&ncb_bytes);MwCareerRivalsPack rivals;assert(mw_career_rivals_open(&rivals,ncb,ncb_bytes));
     void *nfc=read_file(argv[1],&nfc_bytes),*ncp=read_file(argv[2],&ncp_bytes),*nrp=read_file(argv[3],&nrp_bytes),*nvc=read_file(argv[4],&nvc_bytes);
     MwCareerPack opening_pack;MwCareerProgressionPack progression;MwCareerRewardsPack rewards;MwVehicleCatalog catalog;
     assert(mw_career_pack_open(&opening_pack,nfc,nfc_bytes)&&mw_career_progression_open(&progression,ncp,ncp_bytes)&&mw_career_rewards_pack_open(&rewards,nrp,nrp_bytes)&&mw_vehicle_catalog_open(&catalog,nvc,nvc_bytes));
-    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.rivals=&rivals};
+    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.series=&series,.rivals=&rivals};
     MwCareer opening=first_purchase(&opening_pack);unsigned char old_opening[128],unchanged_opening[128];assert(mw_career_save(&opening,&opening_pack,old_opening,sizeof(old_opening)));
     assert(mw_career_profile_start(&current,&sources,&opening,1,0x12345678));roundtrip(&current,&sources);
     assert(current.ledger.cash==4000&&current.ledger.current_bin==15&&current.garage.count==1&&current.garage.selected==0);
     /* Historical NPS1 zero-padding files remain readable without a new inbox
        source packet; they are not rewritten or reset during this check. */
-    MwCareerProfileSources legacy_sources=sources;legacy_sources.rivals=NULL;
+    MwCareerProfileSources legacy_sources=sources;legacy_sources.rivals=NULL;legacy_sources.series=NULL;
     assert(mw_career_profile_load(&loaded,&legacy_sources,71,encoded,sizeof(encoded))&&!loaded.challenge_inbox);
     MwCareerGarageCar car;uint32_t handle;
     assert(mw_career_garage_get(&current.garage,0,&car)&&car.kind==MW_GARAGE_FACTORY&&!strcmp(car.car.model,"COBALTSS")&&car.frontend_key==opening.owned_car&&car.filter_bits==0x000f0002);
@@ -80,7 +81,38 @@ int main(int argc,char **argv){
     assert(pages>0&&pages<8);
     assert(mw_career_profile_read_challenge(&current,&sources,15,&trial));publish(&sources);assert(current.challenge_read==current.challenge_inbox);
     r=finish(&sources,0xdcb04c3e,1);assert(!r.bin_done&&!current.rewards_present);
-    r=finish(&sources,0x5a736888,1);assert(r.bin_done&&current.rewards_present&&current.ledger.phase==MW_LEDGER_RIVAL_DONE&&current.ledger.cash==15000);
+    uint64_t completed_first=current.ledger.active_run;
+    assert(current.finished_placing==1&&mw_career_profile_queue_done(&current,&sources,true,false,false,&trial));publish(&sources);
+    assert(current.pending_event==0xdcb04c3e&&current.pending_activity==0x5a736888&&current.pending_run==completed_first&&current.ledger.cash==10000);
+    MwCareerSeriesTransition plan;assert(mw_career_profile_pending_transition(&current,&sources,&plan)&&plan.commands[3].action==MW_SERIES_RUN_ACTIVITY&&plan.running_postrace&&plan.running_postrace_written);
+    assert(!mw_career_profile_queue_done(&current,&sources,true,false,false,&trial));
+    roundtrip(&current,&sources);memset(&sentinel,0x5a,sizeof(sentinel));full=sentinel;
+    const unsigned chain_offsets[]={84,88,92,96,104,108};
+    const uint32_t chain_values[]={current.series_crc^1u,0x5a736888,0xdcb04c3e,(uint32_t)completed_first+1u,0,65};
+    for(unsigned i=0;i<6;i++){
+        memcpy(bad,encoded,sizeof(bad));put(bad+chain_offsets[i],chain_values[i]);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
+    }
+    /* Failed world/actor/provider admission never calls begin_race: reload the
+       saved queue and its source nonce/result/prize remain exactly intact. */
+    before=current;roundtrip(&current,&sources);current=loaded;
+    assert(!memcmp(&before,&current,sizeof(current))&&current.pending_activity==0x5a736888);
+    assert(!mw_career_profile_cancel_race(&current,&sources,&trial)&&!mw_career_profile_acknowledge_roam(&current,&sources,&trial));
+    uint64_t wrong_run;
+    assert(!mw_career_profile_begin_race(&current,&sources,0xdcb04c3e,&trial,&wrong_run));
+    /* A prospective successful source admission is not published until its
+       combined save succeeds. Simulated failed save keeps the OLD queue. */
+    assert(mw_career_profile_begin_race(&current,&sources,0x5a736888,&trial,&wrong_run));
+    assert(!trial.pending_event&&trial.ledger.active_event==0x5a736888&&trial.ledger.active_run>completed_first);
+    assert(!mw_career_profile_save(&trial,&sources,bad,sizeof(bad)-1));
+    roundtrip(&current,&sources);current=loaded;assert(current.pending_run==completed_first&&current.ledger.cash==10000);
+    assert(mw_career_profile_begin_race(&current,&sources,0x5a736888,&trial,&wrong_run));publish(&sources);
+    assert(!current.pending_event&&!current.finished_placing);
+    assert(mw_career_profile_finish_race(&current,&sources,wrong_run,0x5a736888,1,0,2,&trial,&r));publish(&sources);
+    assert(r.bin_done&&current.rewards_present&&current.ledger.phase==MW_LEDGER_RIVAL_DONE&&current.ledger.cash==15000);
+    assert(mw_career_profile_queue_done(&current,&sources,true,false,false,&trial));publish(&sources);
+    assert(!current.pending_activity&&mw_career_profile_pending_transition(&current,&sources,&plan)&&plan.commands[3].action==MW_SERIES_SET_ROAMING);
+    assert(mw_career_profile_acknowledge_roam(&current,&sources,&trial));publish(&sources);
+    assert(!current.pending_event&&!current.ledger.active_run&&!current.finished_placing);
     assert(current.rewards.defeated_bin==15&&!current.rewards.selected_mask&&current.source_prng==current.rewards.prng_after);
     assert(mw_career_profile_accept_rival_done(&current,&sources,&trial));publish(&sources);
     assert(current.ledger.current_bin==14&&current.ledger.phase==MW_LEDGER_MARKERS);offer_before=current;
@@ -109,6 +141,15 @@ int main(int argc,char **argv){
     MwCareerBin bin;MwCareerProgressionRace race;uint64_t run;
     assert(mw_career_progression_bin(&progression,14,&bin)&&mw_career_progression_race(&progression,14,2,0,&race));
     assert(mw_career_profile_begin_race(&current,&sources,race.key,&trial,&run));publish(&sources);
+    /* Actual unfinished quit supplies Abandoned, preserves old source context
+       write semantics and never chains or fabricates a result/win. */
+    before=current;
+    assert(mw_career_profile_queue_done(&current,&sources,true,true,true,&trial));publish(&sources);
+    assert(mw_career_profile_pending_transition(&current,&sources,&plan)&&!plan.running_postrace_written&&plan.running_postrace&&plan.commands[3].action==MW_SERIES_SET_ROAMING&&!current.pending_activity&&!current.ledger.result_finished);
+    roundtrip(&current,&sources);current=loaded;
+    assert(mw_career_profile_acknowledge_roam(&current,&sources,&trial));publish(&sources);
+    assert(current.ledger.cash==before.ledger.cash&&current.ledger.won_count==before.ledger.won_count);
+    assert(mw_career_profile_begin_race(&current,&sources,race.key,&trial,&run));publish(&sources);
     assert(!mw_career_profile_select_car(&current,&sources,0,&trial));
     assert(mw_career_profile_cancel_race(&current,&sources,&trial));publish(&sources);
     assert(mw_career_profile_select_car(&current,&sources,0,&trial));publish(&sources);
@@ -134,6 +175,6 @@ int main(int argc,char **argv){
        accepted. Reloading its old file contains neither half of a new claim. */
     assert(mw_career_profile_save(&offer_before,&sources,bad,sizeof(bad))&&mw_career_profile_load(&loaded,&sources,71,bad,sizeof(bad)));
     assert(loaded.garage.count==1&&loaded.ledger.cash==15000&&!loaded.rewards.selected_mask);
-    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);
+    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);free(nch);
     puts("career profile: opening purchase, source race/reward flow, full preset ownership+cash once, combined Alias save, capacity and cross-component rollback PASS");return 0;
 }

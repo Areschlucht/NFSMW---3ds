@@ -3,6 +3,19 @@
 #include <math.h>
 #include <string.h>
 static float f32(float x){volatile float v=x;return v;}
+bool mw_original_race_ai_suspension_steering(uint32_t style,float tires,float raw,float *maximum,float *turns){
+    if(!maximum||!turns||!isfinite(tires)||!isfinite(raw))return false;
+    float m=style==1?45:f32(45*tires);
+    float t=f32(f32(m*raw)*.0027777778450399637f);
+    if(!isfinite(m)||!isfinite(t))return false;
+    *maximum=m;*turns=t;return true;
+}
+bool mw_original_race_ai_shortcut_skill(float base,float glue,float *out){
+    if(!out||!isfinite(base)||!isfinite(glue))return false;
+    float value=f32(base+glue);if(value<0)value=0;if(value>1)value=1;
+    if(!isfinite(value))return false;
+    *out=value;return true;
+}
 static void command(MwOriginalRaceAIGasBrakeOutput *o,uint32_t kind,float value,uint32_t gear){
     o->commands[o->count++]=(MwOriginalRaceAICommand){kind,gear,value};
 }

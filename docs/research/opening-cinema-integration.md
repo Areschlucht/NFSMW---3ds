@@ -69,12 +69,12 @@ later at802535E0..802535F4. The separate SuspensionSpline simulation then comput
 wheel/ground forces. Therefore rendering the incoming ground+5 pose directly
 would bypass a genuine suspension consumer and can visibly float the car.
 
-This module exposes unmodified source-world/Bond animation matrices and does
-**not** apply the ground+5 helper to a display pose. Rendering those raw source
-poses is an explicit native preview policy until the complete spline-suspension
-consumer is connected; it is not represented as the final original chassis
-matrix. The separate verified helper remains available for implementing the
-actual INISCarControl boundary.
+This module retains unmodified source-world/Bond animation matrices as separate
+outputs. The application now binds the verified vehicle destination described
+below and renders body/model-origin output rather than raw animation. The
+independent spline-suspension vertical task is still required for full live
+height/force fidelity; retaining the correctly initialized body's Y is not a
+replacement for that task.
 
 ## Validation
 

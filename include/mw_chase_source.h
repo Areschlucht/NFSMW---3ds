@@ -5,13 +5,14 @@
 #include "mw_original_camera_tuning.h"
 #include <stddef.h>
 #include <stdint.h>
-typedef struct { const unsigned char *data;size_t bytes;uint32_t vehicles,profiles_at,tuning_at; } MwChaseAsset;
+typedef struct { const unsigned char *data;size_t bytes;uint32_t vehicles,profiles_at,tuning_at,atan_at; } MwChaseAsset;
 typedef struct {
     MwOriginalCameraProfile profile;
     MwOriginalCameraProfileCache cache;
     MwOriginalCameraTuning lower,upper;
     uint32_t ecar_key;
     unsigned mode;
+    const unsigned char *atan_table;
 } MwChaseSourceConfig;
 typedef struct { MwOriginalCameraCubic channel[3];float direction[3];bool initialized; } MwChaseSourceMotion;
 /* Source-only profile/tuning data. Mutable camera state never points into media

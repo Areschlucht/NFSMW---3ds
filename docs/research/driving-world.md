@@ -25,3 +25,18 @@ Static source category2 OBB candidates, registered dynamic objects, emulated
 bodies and unsupported3D collision branches reject explicitly. The current
 provider is an actual source normal-player/static-world domain; it does not
 claim dynamic pairs, breakable objects or complete original-game parity.
+
+## Source-ID lookup ownership
+
+Each activation builds a persistent sorted source-ID to original candidate
+index table. Only indexes are sorted; the actual candidate snapshot and WGrid
+traversal retain their exact order. Duplicate IDs resolve to the first original
+candidate, including when that candidate is excluded or has no loaded asset.
+Collider-cache admission and all global point/rigorous height lookups share
+this immutable activation index. Queries still use the two-pass source
+traversal for atomic capacity failure, with a2KiB seen bitmap rather than a
+32KiB stack array. No allocation occurs in a query or simulation tick.
+
+This removes repeated linear scans across every active CI for every grid ID.
+It does not change activation, source cache hysteresis, distance tests,
+triangle admission, NIS retry behavior or rendering budgets.

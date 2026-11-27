@@ -15,9 +15,9 @@ struct MwDrivingApp {
     MwDrivingSessionHooks world_hooks;
     MwVehicleBodyInitialization initialization;
     MwPlayerCollisionState pending_collision;
-    float offset[3],tick_time;
-    uint64_t collision_events;
-    bool pending,in_advance;
+    float offset[3],tick_time,committed_time;
+    uint64_t collision_events,engine_blown_events;
+    bool pending,in_advance,batch_bound;
     char error[192];
 };
 static bool error(MwDrivingApp *a,const char *message){snprintf(a->error,sizeof(a->error),"%s",message);return false;}
@@ -73,9 +73,14 @@ static void publish(void *context,const MwBodyWorldEvent *events,size_t count,
     if(a->pending)a->backend.state.collision=a->pending_collision;
     a->collision_events+=count;a->pending=false;
     if(a->config.events)a->config.events(a->config.event_context,events,count,a->tick_time);
+    if(a->config.effects){
+        MwDrivingAppEffects effects={.source_time=a->tick_time,.story=a->backend.state.story_engine,
+            .gear=output->gear_event,.engine_blown_event=output->engine_blown_event,.wake_event=output->wake_event};
+        a->config.effects(a->config.effects_context,&effects);
+    }
 }
 static void commit(void *context,const MwVehicleRuntimeState *state,const MwVehicleRuntimeOutput *output,
-    const MwDrivingSessionFrame *frame){MwDrivingApp *a=context;a->world_hooks.commit(a->world_hooks.context,state,output,frame);}
+    const MwDrivingSessionFrame *frame){MwDrivingApp *a=context;a->committed_time=a->tick_time;a->engine_blown_events+=output->engine_blown_event;a->world_hooks.commit(a->world_hooks.context,state,output,frame);}
 static void abort_tick(void *context){MwDrivingApp *a=context;a->pending=false;a->world_hooks.abort(a->world_hooks.context);}
 static MwDrivingSessionHooks hooks(MwDrivingApp *a){
     return (MwDrivingSessionHooks){.begin=begin,.end_body=end_body,.tail_world=tail_world,
@@ -133,7 +138,10 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
         if(config->owner->chassis.physical_key!=owner.physical_key||config->owner->chassis.chassis_key!=owner.chassis_key){error(a,"Owner does not match selected profile");goto failed;}
         a->owner=*config->owner;
     }
-    if(a->owner.driver_class||!a->owner.player_present){error(a,"Adapter requires actual local human owner");status=MW_DRIVING_APP_UNSUPPORTED;goto failed;}
+    bool local_human=a->owner.driver_class==0&&a->owner.player_present&&a->owner.input_player_behavior_present;
+    bool source_ai=(a->owner.driver_class==2||a->owner.driver_class==3)&&!a->owner.player_present&&
+        !a->owner.input_player_behavior_present&&a->owner.ai_controls_present;
+    if((!local_human&&!source_ai)||a->owner.destroyed){error(a,"Unsupported source owner/behavior assignment");status=MW_DRIVING_APP_UNSUPPORTED;goto failed;}
     char directory[1024];int n=snprintf(directory,sizeof(directory),"%s/physics",config->asset_root);
     if(n<=0||(size_t)n>=sizeof(directory)||!mw_driving_backend_open_files(&a->backend,directory,config->profile,config->bounds,config->model_key,a->spec.collision_box_pad)){
         error(a,"Missing or mismatched staged source vehicle assets");goto failed;
@@ -152,7 +160,7 @@ failed:
     free((void*)nbs.data);free((void*)nvp.data);mw_driving_app_close(a);return status;
 }
 void mw_driving_app_close(MwDrivingApp *a){
-    if(!a||a->in_advance)return;
+    if(!a||a->in_advance||a->batch_bound)return;
     if(a->session){mw_driving_session_close(a->session);free(a->session);}
     mw_driving_world_close(a->world);mw_driving_backend_close(&a->backend);
     free((void*)a->grid.data);free((void*)a->surfaces.data);free(a);
@@ -179,7 +187,7 @@ static bool reset_body(MwDrivingApp *a,MwDrivingWorld *world,const float positio
         mw_vehicle_body_place(body,initialization,1,pose.matrix,pose.position);
 }
 bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const float forward[3],float time){
-    if(!a||a->in_advance||!position||!forward||!isfinite(time)||time<0)return false;
+    if(!a||a->in_advance||a->batch_bound||!position||!forward||!isfinite(time)||time<0)return false;
     MwDrivingWorld *world=NULL;
     MwDrivingWorldConfig config={.collision=a->config.collision,.activation=a->config.activation,
         .grid=a->grid,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
@@ -206,7 +214,7 @@ bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const f
     }
     if(a->session){mw_driving_session_close(a->session);free(a->session);}mw_driving_world_close(a->world);
     a->world=world;a->session=session;a->world_hooks=world_hooks;a->initialization=initialization;
-    a->collision_events=0;a->pending=false;a->error[0]=0;return true;
+    a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;return true;
 }
 bool mw_driving_app_spawn_source(MwDrivingApp *a,const MwEventNode *node,float time){
     if(!a||!node||(node->present&3)!=3)return false;
@@ -222,7 +230,7 @@ bool mw_driving_app_spawn_event(MwDrivingApp *a,const MwEventCatalog *catalog,ui
 bool mw_driving_app_refresh_world(MwDrivingApp *a){return a&&!a->in_advance&&a->world&&
     (mw_driving_world_refresh(a->world)==0||error(a,"Source world refresh refused"));}
 MwDrivingAdvance mw_driving_app_advance(MwDrivingApp *a,const MwVehicleRuntimeInput *input,float elapsed,unsigned maximum){
-    MwDrivingAdvance result={.status=MW_DRIVING_NOT_READY};if(!a||!a->session||a->in_advance)return result;
+    MwDrivingAdvance result={.status=MW_DRIVING_NOT_READY};if(!a||!a->session||a->in_advance||a->batch_bound)return result;
     a->in_advance=true;result=mw_driving_session_advance(a->session,input,elapsed,maximum);a->in_advance=false;
     if(result.status!=MW_DRIVING_OK)error(a,"Source physics tick refused; retained scheduler debt");
     return result;
@@ -234,11 +242,21 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
        !mw_vehicle_render_matrix(v.motion.body_matrix_native,a->offset,v.render_matrix_original)||
        !mw_driving_world_stats(a->world,&v.world))return false;
     memcpy(v.model_offset,a->offset,12);
+    memcpy(v.native_velocity,a->backend.state.body.velocity,12);
+    memcpy(v.native_angular_velocity,a->backend.state.body.angular_velocity,12);
+    v.story=a->backend.state.story_engine;v.engine_blown_events=a->engine_blown_events;
+    v.maximum_speedometer=mw_vehicle_source_max_speed(&a->backend.params);
+    /* IsNOSEngaged80269CDC compares activity+104>=1; IsGearChanging80269EBC
+       compares actual transmission shift-delay+8C>0. Neither is a request. */
+    v.nos_engaged=a->backend.state.engine.nos.activity>=1;
+    v.gear_changing=a->backend.state.engine.mechanical.shift_delay>0;
+    v.camera_grounded=a->backend.state.previous_contact_count>0;
     for(unsigned i=0;i<4;i++){v.wheel_angular_speed[i]=a->backend.state.wheels.wheels[i].tire.brake.angular_speed;
         v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;}
     v.signed_speed=a->session->committed.source.signed_speed_cache;v.absolute_speed=a->session->committed.source.absolute_speed_cache;
-    v.rpm=a->backend.state.engine.mechanical.reported_rpm;v.source_time=a->backend.source_clock;
+    v.rpm=a->backend.state.engine.mechanical.reported_rpm;v.engine_throttle=a->backend.state.engine.mechanical.applied_throttle;v.source_time=a->committed_time;
     v.steering_turns=a->backend.state.steering.angle_degrees/360;
+    v.maximum_steering_degrees=a->backend.state.maximum_steering_degrees;
     v.gear_slot=a->backend.state.engine.mechanical.gear_slot;v.contacts=a->backend.state.previous_contact_count;
     v.ticks=a->backend.ticks;v.collision_events=a->collision_events;*out=v;return true;
 }
@@ -288,4 +306,22 @@ bool mw_driving_app_ground_native(MwDrivingApp *a,const float point[3],bool rigo
 }
 bool mw_driving_app_placement_hooks(MwDrivingApp *a,float halfheight,MwVehicleGroundPlacementHooks *out){
     return ensure_world(a)&&mw_driving_world_placement_with_height(a->world,halfheight,out);
+}
+
+bool mw_driving_app_batch_bind(MwDrivingApp *a,bool bound,MwDrivingSession **session,MwDrivingWorld **world){
+    if(!a||a->in_advance||!a->session||!session||!world)return false;
+    if(bound&&(a->batch_bound||a->backend.ticks||a->backend.debt_seconds))return false;
+    a->batch_bound=bound;a->pending=false;*session=a->session;*world=a->world;return true;
+}
+
+bool mw_driving_app_story_command(MwDrivingApp *a,const MwDrivingStoryCommand *command,MwDrivingStoryReceipt *receipt){
+    if(!a||!a->session||a->in_advance||a->session->trial_active||!command||!receipt||
+       command->type!=MW_DRIVING_STORY_SABOTAGE||!isfinite(command->delay_seconds)||
+       !isfinite(a->committed_time))return false;
+    MwStoryEngine trial=a->backend.state.story_engine;
+    int changed=mw_story_engine_sabotage(&trial,a->committed_time,command->delay_seconds);
+    if(!isfinite(trial.deadline))return false;
+    a->backend.state.story_engine=trial;
+    a->backend.state.engine.mechanical.rev_modulation_deadline=trial.deadline;
+    *receipt=(MwDrivingStoryReceipt){a->committed_time,trial.deadline,changed!=0};return true;
 }

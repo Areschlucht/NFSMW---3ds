@@ -11,6 +11,10 @@ typedef struct {
     MwVehicleSourceParams chassis;
     uint32_t driver_class,driver_style,steering_device;
     bool player_present,settings_present,manual_transmission,handling_enabled;
+    /* Actual admitted behavior/interface ownership, not driver-class inference.
+       Without InputPlayer, controls must be the completed source AI output. */
+    bool input_player_behavior_present,ai_controls_present;
+    bool suspension_human_ai_present,human_ai_is_player_steering;
     bool staging,destroyed,animating,force_stop,gamebreaker,recharge_inhibited,rev_block;
     bool human_ai_automatic,boost_interface_present,unlimited_nos,drag_transmission_present;
     float perfect_launch,boost_interface_scalar,drag_shift_boost;

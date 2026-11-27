@@ -45,7 +45,10 @@ bool mw_nis_vehicle_consume(MwNisVehicleConsumer *s,MwOriginalRigidBody *body,
        !isfinite(s->constraint_angle_degrees)||s->constraint_angle_degrees<0||s->constraint_angle_degrees>80)return false;
     MwNisVehicleConsumer next=*s;MwOriginalRigidBody b=*body;MwVehicleBodyInitialization bi=*init;
     if(first){
-        if(!reset||!reset->reset||!reset->reset(reset->context,incoming+12,incoming+8,&b,&bi))return false;
+        if(!reset||!reset->reset)return false;
+        int result=reset->reset(reset->context,incoming+12,incoming+8,&b,&bi);
+        if(result<0||result>1)return false;
+        next.has_position=result!=0;
         if(!finite_values(b.position,3)||!finite_values(b.orientation,16))return false;
         memset(b.velocity,0,sizeof(b.velocity));memset(b.angular_velocity,0,sizeof(b.angular_velocity));
     }else{
@@ -80,7 +83,7 @@ bool mw_nis_vehicle_consume(MwNisVehicleConsumer *s,MwOriginalRigidBody *body,
         memcpy(next.constrained_orientation,out,sizeof(out));
         if(!mw_original_rigid_body_set_orientation(&b,out))return false;
     }
-    memcpy(next.previous_nis,incoming,sizeof(next.previous_nis));next.has_position=true;
+    memcpy(next.previous_nis,incoming,sizeof(next.previous_nis));if(!first)next.has_position=true;
     *s=next;*body=b;*init=bi;return true;
 }
 bool mw_nis_vehicle_render(const MwOriginalRigidBody *body,const float offset[3],float model[16],float source[16]){
@@ -115,20 +118,23 @@ bool mw_opening_cinema_apply_vehicles(MwOpeningCinema *c,float dt,MwOpeningNisVe
     MwVehicleBodyInitialization *init=c->vehicle_scratch->initialization;
     MwOpeningNisVehiclePose *out=c->vehicle_scratch->poses;
     memset(out,0,sizeof(c->vehicle_scratch->poses));
+    c->vehicle_failure_slot=UINT32_MAX;c->vehicle_failure_stage=0;
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++){
         MwOpeningNisVehicleBinding *binding=c->vehicles+i;
         if(!c->actors[i].present||!binding->actor)continue;
         consumers[i]=*binding->consumer;bodies[i]=*binding->body;init[i]=*binding->initialization;
         float bond[16];memcpy(bond,c->actors[i].bond,sizeof(bond));bool hit=false;float height=0;
-        if(!ground(context,bond+12,&hit,&height)||!mw_nis_pose_ground_height(bond,hit,height)||
-           !mw_nis_vehicle_consume(consumers+i,bodies+i,init+i,bond,!consumers[i].has_position,dt,&binding->reset)||
-           !mw_nis_vehicle_render(bodies+i,binding->model_offset,out[i].model_source,out[i].body_source))return false;
+        c->vehicle_failure_slot=i;memcpy(c->vehicle_failure_point,bond+12,12);
+        c->vehicle_failure_stage=1;if(!ground(context,bond+12,&hit,&height))return false;
+        c->vehicle_failure_stage=2;if(!mw_nis_pose_ground_height(bond,hit,height))return false;
+        c->vehicle_failure_stage=3;if(!mw_nis_vehicle_consume(consumers+i,bodies+i,init+i,bond,!consumers[i].has_position,dt,&binding->reset))return false;
+        c->vehicle_failure_stage=4;if(!mw_nis_vehicle_render(bodies+i,binding->model_offset,out[i].model_source,out[i].body_source))return false;
         out[i].present=true;out[i].actor=binding->actor;
     }
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++)if(out[i].present){
         *c->vehicles[i].consumer=consumers[i];*c->vehicles[i].body=bodies[i];*c->vehicles[i].initialization=init[i];
     }
-    memcpy(c->resolved_vehicles,out,sizeof(c->resolved_vehicles));return true;
+    memcpy(c->resolved_vehicles,out,sizeof(c->resolved_vehicles));c->vehicle_failure_slot=UINT32_MAX;c->vehicle_failure_stage=0;return true;
 }
 bool mw_opening_cinema_bound_camera(MwOpeningCinema *c,MwOpeningNisLocalPlayer player,void *context,MwNisCamera *out){
     float source[16];return c&&c->vehicles_bound&&c->local_player_actor&&player&&

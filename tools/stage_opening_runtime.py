@@ -161,7 +161,7 @@ def stage(base, research, destination, attributes=None):
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
-        'camera.ncp': 'menu-reference/source-camera-v1/camera.ncp',
+        'camera.ncp': 'menu-reference/source-camera-v2/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
         'exploration.nws': 'free-roam-activation/exploration.nws',
         'career-bin15.nws': 'free-roam-activation/career-bin15.nws',
@@ -174,6 +174,7 @@ def stage(base, research, destination, attributes=None):
         'ai-race-potentials.nap': 'ai-source/potentials-native-v2/ai-race-potentials.nap',
         'career-rewards.nrp': 'career-rewards/native-v1/career-rewards.nrp',
         'career-rivals.ncb': 'career-rivals/native-v1/career-rivals.ncb',
+        'career-series.nch': 'career-series/native-v1/career-series.nch',
         'pursuit-progress.npm': 'pursuit-progress/progress-v2.npm',
         'pursuit.npp': 'opening-pursuit/native-v1/opening-pursuit.npp',
         'breakables.nbp': 'breakable-instances/native-v1/breakables.nbp',
@@ -183,6 +184,8 @@ def stage(base, research, destination, attributes=None):
         add(research/source, target)
     tree(research/'career-movies/native-v1', 'movies', '*.nvm')
     tree(research/'career-worlds/native-v1', 'career-worlds', '*.nws')
+    tree(research/'vehicle-world/reactions-native-v1', 'physics/reactions', '*.nrx')
+    tree(research/'vehicle-world/reactions-native-v1', 'physics/reactions', '*.nrb')
     for tier in range(1, 17):
         tree(research/'race-activation/native-all-tiers'/('bin%d' % tier),
              'race-state/bin%d' % tier, '*.nws')

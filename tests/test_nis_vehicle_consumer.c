@@ -8,13 +8,14 @@ static MwNisVehicleConsumer consumers[16],old_consumers[16];
 static MwOriginalRigidBody bodies[16],old_bodies[16];
 static MwVehicleBodyInitialization initialization[16];
 static unsigned resets,queries,fail_query;
-static bool reset(void *ctx,const float p[3],const float forward[3],MwOriginalRigidBody *b,MwVehicleBodyInitialization *init){
+static int reset_ready=1;
+static int reset(void *ctx,const float p[3],const float forward[3],MwOriginalRigidBody *b,MwVehicleBodyInitialization *init){
     (void)ctx;(void)init;resets++;
     /* Explicit test interface fixture: ordinary source reset placement's
        matrix producer and body setter. No production ground behavior claimed. */
-    float matrix[16];if(!mw_vehicle_spawn_matrix(forward,NULL,matrix))return false;
+    float matrix[16];if(!mw_vehicle_spawn_matrix(forward,NULL,matrix))return -1;
     memcpy(b->position,p,12);b->position[1]=2;
-    return mw_original_rigid_body_set_orientation(b,matrix);
+    return mw_original_rigid_body_set_orientation(b,matrix)?reset_ready:-1;
 }
 static bool ground(void *ctx,const float p[3],float *h){(void)ctx;(void)p;*h=0;return true;}
 static bool rigorous(void *ctx,const float p[3],bool *hit,float *height){
@@ -76,7 +77,14 @@ int main(int argc,char **argv){
     float bad_matrix[16];memcpy(bad_matrix,previous.previous_nis,sizeof(bad_matrix));bad_matrix[5]=NAN;
     assert(!mw_nis_vehicle_consume(consumers,bodies,initialization,bad_matrix,false,1.f/60,NULL));
     assert(!memcmp(&previous,consumers,sizeof(previous))&&!memcmp(&old_body,bodies,sizeof(old_body))&&!memcmp(&old_init,initialization,sizeof(old_init)));
-    assert(resets==animated&&cameras==frames);mw_opening_cinema_close(&cinema);
+    assert(resets==animated&&cameras==frames);
+    MwNisVehicleConsumer retry;assert(mw_nis_vehicle_consumer_init(&retry,60));
+    MwNisVehicleReset reset_hooks={reset,NULL};
+    float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,1,5,2,1};
+    reset_ready=0;assert(mw_nis_vehicle_consume(&retry,bodies,initialization,identity,true,0,&reset_hooks));
+    assert(!retry.has_position&&!memcmp(retry.previous_nis,identity,sizeof(identity))&&bodies[0].velocity[1]==0);
+    reset_ready=1;assert(mw_nis_vehicle_consume(&retry,bodies,initialization,identity,!retry.has_position,0,&reset_hooks));assert(retry.has_position);
+    mw_opening_cinema_close(&cinema);
     printf("NIS consumer: six source scenes, %u bound actors, %u physical-frame/local-player camera updates, ground+5 separated from retained body height, actual model origin and whole-registry failure rollback PASS\n",animated,frames);
     return 0;
 }

@@ -35,6 +35,23 @@ bool mw_body_object_modify_base(MwBodyObjectMoment *,const MwOriginalRigidBody *
 typedef struct {
  float elasticity,roll_height,weight_bias,mass_scale,stun_speed,stun_time;
 } MwBodyObjectReaction;
+typedef struct {uint32_t collection_key;MwBodyObjectReaction reactions[4];} MwBodyObjectReactions;
+/* Own NRX1 package exported from exact source collisionreactions layout. */
+bool mw_body_object_reactions_open(MwBodyObjectReactions *,const void *,size_t);
+enum {MW_BODY_OBJECT_REACTION_GOALS=8};
+typedef struct {uint32_t goal_key,reaction_key;} MwBodyObjectReactionGoal;
+typedef struct {
+ uint32_t ai_collection_key,default_reaction_key,count;
+ bool default_present;
+ MwBodyObjectReactionGoal goals[MW_BODY_OBJECT_REACTION_GOALS];
+} MwBodyObjectReactionBindings;
+bool mw_body_object_reaction_bindings_open(MwBodyObjectReactionBindings *,const void *,size_t);
+/* Actual AIVehicle.SetGoal8001D704 selection: no update on unchanged goal or
+   driver outside1..3; first matching goal wins, else actual fallback RefSpec.
+   Returns1 replace/clear original reactions (key0 clears),0 no owner update,
+   negative malformed. Caller must load the selected real NRX before publish. */
+int mw_body_object_select_reactions(const MwBodyObjectReactionBindings *,
+ uint32_t old_goal,uint32_t new_goal,uint32_t driver_class,uint32_t *reaction_key);
 typedef struct {
  /* Actual owner/interface values, never inferred from visible actor kind. */
  bool is_animating,is_player,suspension_present,other_suspension_present;
@@ -86,7 +103,8 @@ typedef struct {
 /* Complete numerical source ResolveObjectCollision, including both actual
    DoPenetration policies, constructor, friction/elasticity, class modifiers,
    separation and shared response/event. Source frame_time is Sim::Time().
-   BASE and VEHICLE must identify the actual source vtable policy; other classes
+   BASE and VEHICLE (also the proved RBCop forwarding wrapper) must
+   identify the actual source vtable policy; other classes
    require their real override. Caller owns ECollision queue/consumer dispatch.
    Primitive traversal/admission remains the separate OnObjectOverlap phase. */
 int mw_body_object_resolve(MwBodyObjectOwner *,MwBodyObjectOwner *,

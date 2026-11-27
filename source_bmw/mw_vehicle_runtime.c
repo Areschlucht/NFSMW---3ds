@@ -1,6 +1,7 @@
 #include "mw_vehicle_runtime.h"
 #include "mw_gekko_math.h"
 #include "mw_original_power.h"
+#include "mw_original_race_ai.h"
 #include <math.h>
 #include <string.h>
 static float f32(float x){volatile float r=x;return r;}
@@ -59,6 +60,7 @@ bool mw_vehicle_runtime_init(MwVehicleRuntimeState *out,const MwVehicleRuntimePa
     if(!mw_vehicle_dynamics_init(&s.wheels,&p->wheels)||!mw_player_steering_init(&s.steering))return false;
     s.story_engine.deadline=engine->mechanical.rev_modulation_deadline;
     s.assists.route.handbrake_history_1b8=1;s.assists.traction.scale=1;
+    s.maximum_steering_degrees=45;
     *out=s;return true;
 }
 typedef struct {const MwVehicleRuntimeParams *p;MwVehicleRuntimeState *s;MwVehicleRuntimeProduced *v;MwVehicleRuntimeOutput *o;const MwVehicleRuntimeHooks *h;} Bridge;
@@ -74,7 +76,15 @@ static bool mechanical(void *ctx,const MwVehicleDynamicsInput *in,MwPhysicsGroun
 }
 static bool route(void *ctx,const MwVehicleDynamicsInput *in,MwPhysicsGroundWheel wheels[4]){
     Bridge *b=ctx;(void)in;
-    if(!mw_player_steering_step(&b->s->steering,&b->v->steering,&b->o->steering_turns))return false;
+    if(!b->v->steering_owner_present)return false;
+    if(b->v->suspension_human_ai_present&&b->v->human_ai_is_player_steering){
+        if(!mw_player_steering_step(&b->s->steering,&b->v->steering,&b->o->steering_turns))return false;
+    }else{
+        if(!mw_original_race_ai_suspension_steering(b->v->assists.routing.mode_c8,
+            b->p->wheels.steering,b->v->steering.raw_steering,
+            &b->o->ai_maximum_steering_degrees,&b->o->steering_turns))return false;
+        b->s->maximum_steering_degrees=b->o->ai_maximum_steering_degrees;
+    }
     bool directions_ok=b->h->steer_directions?b->h->steer_directions(b->h->context,b->v->wheels.body_matrix,b->o->steering_turns,b->p->wheels.track_width[0],b->p->wheels.wheel_base,b->v->wheels.wheel_direction):mw_player_steer_directions(b->v->wheels.body_matrix,b->o->steering_turns,b->p->wheels.track_width[0],b->p->wheels.wheel_base,b->v->wheels.wheel_direction);
     if(!directions_ok)return false;
     MwPlayerWallSteeringInput wall={.steering=b->v->steering.raw_steering,.throttle=b->v->steering.throttle,.gear=b->s->engine.mechanical.gear_slot,.contact_count=b->s->previous_contact_count};

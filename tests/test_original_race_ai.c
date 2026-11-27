@@ -19,6 +19,9 @@ typedef struct {uint32_t gear,shifts;} Transmission;
 static bool shift_gear(void *p,uint32_t gear){Transmission *t=p;t->gear=gear;t->shifts++;return true;}
 static bool query_gear(void *p,bool *reverse,uint32_t *gear){Transmission *t=p;*gear=t->gear;*reverse=t->gear==0;return true;}
 int main(void){
+    float maximum,turns;
+    assert(mw_original_race_ai_suspension_steering(0,.5f,1,&maximum,&turns)&&maximum==22.5f&&turns==.0625f);
+    assert(mw_original_race_ai_suspension_steering(1,.6f,-1,&maximum,&turns)&&maximum==45&&turns==-.125f);
     MwOriginalRaceAISteeringState state;
     assert(mw_original_race_ai_steering_init(&state,false));
     MwOriginalRaceAISteeringInput input={.destination={10,0,100},.forward={0,0,1},

@@ -2,6 +2,7 @@
 #include <math.h>
 #include <string.h>
 #include <limits.h>
+#include <stdlib.h>
 #include "mw_gekko_math.h"
 static uint32_t le32(const unsigned char*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint16_t le16(const unsigned char*p){return (uint16_t)(p[0]|(unsigned)p[1]<<8);}
@@ -81,8 +82,30 @@ static uint32_t grid_index(float coordinate,float origin,float inverse,uint32_t 
     int32_t v=x>=2147483648.0f||x< -2147483648.0f?INT32_MIN:(int32_t)x;
     uint32_t u=(uint32_t)v;if(u>=count)u=u>0x7ffffffeu?0:count-1;return u;
 }
-int mw_world_grid_instances(const MwWorldGrid*g,const MwWorldCacheEntry*entries,size_t count,
-    const float c[3],float radius,uint32_t mask,MwWorldCacheEntry*out,size_t capacity,MwWorldCacheList*list){
+static int lookup_compare(const void *left,const void *right){
+    const MwWorldCacheLookupSlot *a=left,*b=right;
+    if(a->source_id!=b->source_id)return a->source_id<b->source_id?-1:1;
+    return a->candidate_index<b->candidate_index?-1:a->candidate_index!=b->candidate_index;
+}
+int mw_world_cache_lookup_build(const MwWorldCacheEntry *entries,size_t count,
+    MwWorldCacheLookupSlot *slots,size_t capacity,MwWorldCacheLookup *out){
+    if(!entries||!out||(!slots&&capacity))return WORLD_COLLISION_INVALID;
+    if(count>16384||count>capacity)return WORLD_COLLISION_BUDGET;
+    for(size_t i=0;i<count;i++)slots[i]=(MwWorldCacheLookupSlot){
+        (uint32_t)entries[i].collision_id<<16|entries[i].instance_index,(uint32_t)i};
+    if(count)qsort(slots,count,sizeof(*slots),lookup_compare);
+    *out=(MwWorldCacheLookup){entries,count,slots,count};return 0;
+}
+static size_t lookup_find(const MwWorldCacheLookup *lookup,uint32_t id){
+    size_t lo=0,hi=lookup->slot_count;
+    while(lo<hi){size_t mid=lo+(hi-lo)/2;
+        if(lookup->slots[mid].source_id<id)lo=mid+1;else hi=mid;
+    }
+    if(lo==lookup->slot_count||lookup->slots[lo].source_id!=id)return lookup->candidate_count;
+    return lookup->slots[lo].candidate_index;
+}
+static int grid_instances(const MwWorldGrid*g,const MwWorldCacheEntry*entries,size_t count,
+    const MwWorldCacheLookup *lookup,const float c[3],float radius,uint32_t mask,MwWorldCacheEntry*out,size_t capacity,MwWorldCacheList*list){
     if(!g||!g->data||!g->node_offsets||!entries||!c||!list||(!out&&capacity)||
        !isfinite(c[0])||!isfinite(c[1])||!isfinite(c[2])||!isfinite(radius)||radius<0)return WORLD_COLLISION_INVALID;
     if(count>16384)return WORLD_COLLISION_BUDGET;
@@ -93,14 +116,22 @@ int mw_world_grid_instances(const MwWorldGrid*g,const MwWorldCacheEntry*entries,
     if(x0>x1){uint32_t v=x0;x0=x1;x1=v;}if(z0>z1){uint32_t v=z0;z0=z1;z1=v;}
     if(x1-x0>20)x1=x0;
     if(z1-z0>20)z1=z0;
-    unsigned char seen[2048]={0};uint16_t selected[16384];size_t found=0;
+    /* Counting first keeps budget failure atomic without placing a32KiB index
+       array on the3DS stack. Immutable source traversal is repeated in the
+       same order to publish the admitted entries only after capacity succeeds. */
+    unsigned char seen[2048];size_t found=0;
+    for(unsigned pass=0;pass<2;pass++){
+    memset(seen,0,sizeof(seen));found=0;
     for(uint32_t x=x0;x<=x1;x++)for(uint32_t z=z0;z<=z1;z++){
         uint32_t off=g->node_offsets[z*g->columns+x];if(off==UINT32_MAX)continue;
         const unsigned char*q=g->data+off,*ids=q+20+be16(q+12);
         for(unsigned i=0;i<q[8];i++){
             uint32_t id=be32(ids+4*i);size_t j=0;
-            for(;j<count;j++)if(entries[j].collision_id==(id>>16)&&entries[j].instance_index==(id&65535u))break;
+            if(lookup)j=lookup_find(lookup,id);
+            else for(;j<count;j++)if(entries[j].collision_id==(id>>16)&&entries[j].instance_index==(id&65535u))break;
+            if(j>count)return WORLD_COLLISION_INVALID;
             if(j==count)continue;
+            if(lookup&&(((uint32_t)entries[j].collision_id<<16)|entries[j].instance_index)!=id)return WORLD_COLLISION_INVALID;
             const MwWorldCacheEntry*e=entries+j;const unsigned char*ci=e->instance;
             if((e->runtime_flags&mask)||!e->asset||(seen[j>>3]&(1u<<(j&7))))continue;
             seen[j>>3]|=(unsigned char)(1u<<(j&7));
@@ -112,12 +143,24 @@ int mw_world_grid_instances(const MwWorldGrid*g,const MwWorldCacheEntry*entries,
             float r=bf(ci+60);
             if(e->runtime_flags&3){r=fmaxf(r,bf(ci+44));r=fmaxf(r,bf(ci+20));r=fmaxf(r,bf(ci+12));}
             float dx=f32(c[0]-px),dz=f32(c[2]-pz),sum=f32(radius+r);
-            if(fmaf(dz,dz,f32(dx*dx))<f32(sum*sum))selected[found++]=(uint16_t)j;
+            if(fmaf(dz,dz,f32(dx*dx))<f32(sum*sum)){
+                if(pass)out[found]=entries[j];
+                found++;
+            }
         }
     }
-    if(found>capacity){list->count=found;list->original_order=false;return WORLD_COLLISION_BUDGET;}
-    for(size_t i=0;i<found;i++)out[i]=entries[selected[i]];
+    if(!pass&&found>capacity){list->count=found;list->original_order=false;return WORLD_COLLISION_BUDGET;}
+    }
     *list=(MwWorldCacheList){out,found,true};return 0;
+}
+int mw_world_grid_instances(const MwWorldGrid *g,const MwWorldCacheEntry *entries,size_t count,
+    const float c[3],float radius,uint32_t mask,MwWorldCacheEntry *out,size_t capacity,MwWorldCacheList *list){
+    return grid_instances(g,entries,count,NULL,c,radius,mask,out,capacity,list);
+}
+int mw_world_grid_instances_indexed(const MwWorldGrid *g,const MwWorldCacheLookup *lookup,
+    const float c[3],float radius,uint32_t mask,MwWorldCacheEntry *out,size_t capacity,MwWorldCacheList *list){
+    if(!lookup||lookup->slot_count!=lookup->candidate_count||(!lookup->slots&&lookup->slot_count))return WORLD_COLLISION_INVALID;
+    return grid_instances(g,lookup->candidates,lookup->candidate_count,lookup,c,radius,mask,out,capacity,list);
 }
 int mw_world_cache_barriers(const MwWorldCacheList*list,const float c[3],float radius,
     uint32_t mask,MwWorldCacheBarrier*out,size_t capacity,size_t*count){

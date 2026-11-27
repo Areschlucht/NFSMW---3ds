@@ -167,6 +167,12 @@ void mw_drive_camera_lens_table(uint16_t table[257]){
  if(!table)return;
  for(unsigned i=0;i<=256;i++)table[i]=(uint16_t)(atan((double)i/256.0)*10430.378350470453+.5);
 }
+bool mw_drive_camera_world_timer(float time,uint32_t*out){
+ if(!out||!isfinite(time)||time<0)return false;
+ float rounded=fmaf(time,4000.0f,.5f);
+ if(!isfinite(rounded)||rounded>=2147483648.0f)return false;
+ *out=(uint32_t)(int32_t)rounded;return true;
+}
 bool mw_drive_camera_fov_turns(float input,const uint16_t table[257],uint16_t*out){
  if(!table||!out||!isfinite(input)||input<=0||input>=32768)return false;
  uint16_t half=(uint16_t)((uint32_t)(int32_t)input>>1);

@@ -17,9 +17,9 @@ class Profile(ctypes.Structure):
 class Cache(ctypes.Structure):
     _fields_=[('angle',ctypes.c_uint16),('lag',ctypes.c_float),('height',ctypes.c_float),('lat',ctypes.c_float),('fov',ctypes.c_uint16),('stiffness',ctypes.c_float),('tilting',ctypes.c_uint16),('index',ctypes.c_uint)]
 class Config(ctypes.Structure):
-    _fields_=[('profile',Profile),('cache',Cache),('lower',Tuning),('upper',Tuning),('ecar',ctypes.c_uint32),('mode',ctypes.c_uint)]
+    _fields_=[('profile',Profile),('cache',Cache),('lower',Tuning),('upper',Tuning),('ecar',ctypes.c_uint32),('mode',ctypes.c_uint),('atan_table',ctypes.c_void_p)]
 class Asset(ctypes.Structure):
-    _fields_=[('data',ctypes.c_void_p),('bytes',ctypes.c_size_t),('count',ctypes.c_uint32),('profiles',ctypes.c_uint32),('tuning',ctypes.c_uint32)]
+    _fields_=[('data',ctypes.c_void_p),('bytes',ctypes.c_size_t),('count',ctypes.c_uint32),('profiles',ctypes.c_uint32),('tuning',ctypes.c_uint32),('atan',ctypes.c_uint32)]
 class Motion(ctypes.Structure):
     _fields_=[('channel',Cubic*3),('direction',ctypes.c_float*3),('initialized',ctypes.c_bool)]
 

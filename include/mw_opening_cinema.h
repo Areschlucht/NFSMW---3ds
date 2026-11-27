@@ -63,6 +63,8 @@ typedef struct {
     uintptr_t local_player_actor;
     bool vehicles_bound;
     MwOpeningNisVehicleScratch *vehicle_scratch; /* allocated only on open */
+    uint32_t vehicle_failure_slot,vehicle_failure_stage;
+    float vehicle_failure_point[3]; /* Bond; diagnostic only, not a fallback */
 } MwOpeningCinema;
 /* Initialize zero; close before reuse. Performs bounded cached file loads;
  * begin/step/camera do not allocate or access files. */

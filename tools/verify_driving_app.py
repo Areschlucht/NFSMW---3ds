@@ -17,7 +17,7 @@ def main():
     a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
     bindings=json.loads((a.root/'physics/vehicle-bindings.json').read_text())['profiles']
     row=bindings[a.profile]
-    modules=source_modules()+[ROOT/'source_bmw/mw_driving_app.c']
+    modules=source_modules()+[ROOT/'source_bmw/mw_driving_app.c',ROOT/'source_bmw/mw_story_services.c']
     tag='-sanitize' if a.sanitize else ''
     executable=a.output/('app'+tag)
     flags=['-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer'] if a.sanitize else ['-O2']

@@ -4,13 +4,15 @@
 typedef struct {
     float previous_nis[16];
     float constraint_angle_degrees;
-    bool has_position;
+    bool has_position; /* original registry counter!=0; false retries first */
     float constrained_orientation[16]; /* actual body SetOrientation command */
 } MwNisVehicleConsumer;
 typedef struct {
     /* Actual IVehicle::Reset(position,forward), including ground placement and
        body/behavior reset. Mutate only supplied staged state; no side effects. */
-    bool (*reset)(void *,const float position[3],const float forward[3],
+    /* -1 native execution failure;0 original Reset returnedfalse but supplied
+       its real fallback body;1 original Reset returnedtrue. Both0/1 commit. */
+    int (*reset)(void *,const float position[3],const float forward[3],
         MwOriginalRigidBody *,MwVehicleBodyInitialization *);
     void *context;
 } MwNisVehicleReset;

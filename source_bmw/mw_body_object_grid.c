@@ -31,6 +31,15 @@ static void add_node(MwBodyObjectGrid *g,int16_t n,unsigned axis,float value){
  while(at>=0&&g->nodes[at].value<value){previous=at;at=g->nodes[at].next;}
  insert_after(g,n,previous,axis);
 }
+int mw_body_object_grid_register(MwBodyObjectGrid *g,uint8_t index,
+ MwBodyObjectOwner *owner,const MwBodyObjectActor *actor,const float position[3],float radius){
+ if(!g||!g->initialized||index>=MW_BODY_OBJECT_GRID_CAPACITY||!owner||!actor||!position||
+ !isfinite(position[0])||!isfinite(position[2])||!isfinite(radius)||radius<0||g->slots[index].registered)return -1;
+ float values[4]={position[0]-radius,position[0]+radius,position[2]-radius,position[2]+radius};
+ for(unsigned k=0;k<4;k++)if(!isfinite(values[k]))return -1;
+ for(unsigned k=0;k<4;k++)add_node(g,(int16_t)(index*4+k),k/2,values[k]);
+ g->slots[index]=(MwBodyObjectGridSlot){owner,actor,owner->entity_id,true};return 0;
+}
 static void sort_axis(MwBodyObjectGrid *g,unsigned axis){
  int16_t at=g->heads[axis];
  while(at>=0){
@@ -64,7 +73,7 @@ int mw_body_object_grid_update(MwBodyObjectGrid *grid,const MwBodyObjectGridBody
  for(size_t k=0;k<count;k++){
   const MwBodyObjectGridBody *v=bodies+k;unsigned slot=v->source_index;MwBodyObjectGridSlot *s=trial.slots+slot;
   bool enabled=v->actor->geometry->primitive_count!=0&&!v->owner->spec->no_object_collisions&&v->owner->body->status!=2;
-  if(s->registered&&(s->entity!=v->owner->entity_id||s->owner!=v->owner))remove_slot(&trial,slot);
+  if(s->registered&&s->entity!=v->owner->entity_id)remove_slot(&trial,slot);
   if(!enabled){remove_slot(&trial,slot);continue;}
   float radius=v->actor->geometry->primitive_radius,x=v->owner->body->position[0],z=v->owner->body->position[2];
   float values[4]={x-radius,x+radius,z-radius,z+radius};
