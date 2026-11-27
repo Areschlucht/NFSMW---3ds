@@ -29,4 +29,28 @@ int mw_body_world_wall(MwOriginalRigidBody *,float source_mass,
     const MwVehicleBodySpec *,bool is_player,const float forward[3],
     const MwVehicleWorldContact *,float surface_world_friction,
     uint32_t entity_id,uint32_t primitive_surface_key,MwBodyWorldEvent *);
+/* Original CollisionPacket, 48-byte numerical layout. lever is the original
+   world-space offset from body position; arm is the producer's local arm.
+   penetration is carried unchanged: ResolveGroundCollision does not correct
+   position. Resolved GROUND_FRICTION remains an explicit surface input. */
+typedef struct {
+    float lever[3];uint32_t body_surface;
+    float normal[3],penetration,arm[3];uint32_t surface;
+} MwBodyGroundPacket;
+typedef struct {
+    MwBodyGroundPacket packet;
+    float surface_ground_friction;
+} MwBodyGroundContact;
+typedef struct {
+    MwBodyWorldEvent event;
+    size_t selected_packet; /* SIZE_MAX when all source packets separate */
+} MwBodyGroundResult;
+/* Full numeric ResolveGroundCollision80235AA8. Packets must be actual source
+   producer order. First reacting packet wins, rather than summing independent
+   impulses. Return1 reaction/event,0 none,-1 invalid; transactional on error.
+   No packet construction, primitive admission, penetration translation, OBB
+   response or dynamic-body collision is supplied by this helper. */
+int mw_body_world_ground(MwOriginalRigidBody *,float source_mass,
+    const MwVehicleBodySpec *,const MwBodyGroundContact *,size_t count,
+    uint32_t entity_id,MwBodyGroundResult *);
 #endif

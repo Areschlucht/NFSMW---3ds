@@ -65,3 +65,51 @@ int mw_body_world_wall(MwOriginalRigidBody*b,float mass,const MwVehicleBodySpec*
     }
     *b=body;*out=event;return result&&event.force>0?1:0;
 }
+
+_Static_assert(sizeof(MwBodyGroundPacket)==48,"source ground CollisionPacket layout");
+_Static_assert(offsetof(MwBodyGroundPacket,arm)==32,"source ground local arm offset");
+int mw_body_world_ground(MwOriginalRigidBody *b,float mass,const MwVehicleBodySpec *s,
+    const MwBodyGroundContact *contacts,size_t count,uint32_t entity,MwBodyGroundResult *out){
+    if(!b||!s||!out||(!contacts&&count)||count>32||!isfinite(mass)||mass<=0||
+       !finite_vector(b->position,3)||!finite_vector(b->velocity,3)||
+       !finite_vector(b->angular_velocity,3)||!finite_vector(b->orientation,16)||
+       !finite_vector(b->inertia,3)||!finite_vector(b->local_cg,3)||
+       !finite_vector(s->ground_elasticity,3)||!finite_vector(s->ground_moment_scale,3))return -1;
+    MwBodyGroundResult result={.selected_packet=SIZE_MAX};
+    /* Validate the whole bounded input before publishing a partial response. */
+    for(size_t i=0;i<count;i++){
+        const MwBodyGroundContact *c=contacts+i;const MwBodyGroundPacket *p=&c->packet;
+        if(!finite_vector(p->lever,3)||!finite_vector(p->normal,3)||
+           !finite_vector(p->arm,3)||!isfinite(p->penetration)||
+           !isfinite(c->surface_ground_friction)||c->surface_ground_friction<0)return -1;
+    }
+    for(size_t i=0;i<count;i++){
+        const MwBodyGroundContact *c=contacts+i;const MwBodyGroundPacket *p=&c->packet;
+        MwBodyCollisionState state={0};MwBodyCollisionInput input={.passes=16};
+        state.mass=mass;memcpy(state.inertia,b->inertia,12);memcpy(state.local_cg,b->local_cg,12);
+        memcpy(state.position,b->position,12);memcpy(state.orientation,b->orientation,64);
+        memcpy(state.velocity,b->velocity,12);memcpy(state.angular_velocity,b->angular_velocity,12);
+        memcpy(state.moment_scale,s->ground_moment_scale,12);
+        for(unsigned k=0;k<3;k++)input.point[k]=f32(p->lever[k]+b->position[k]);
+        memcpy(input.normal,p->normal,12);
+        if(mw_body_collision_world_friction(s->ground_friction,2,c->surface_ground_friction,input.friction)<0)return -1;
+        float local[3];for(unsigned k=0;k<3;k++)local[k]=f32(dot(p->normal,b->orientation+4*k)*s->ground_elasticity[k]);
+        state.extra_normal_accumulation=mw_gekko_sqrt_newton1(dot(local,local));
+        MwBodyCollisionResponse response;int hit=mw_body_collision_response(&state,&input,&response);if(hit<0)return -1;
+        if(!hit)continue;
+        MwBodyWorldEvent *e=&result.event;
+        memcpy(e->position,input.point,12);memcpy(e->normal,p->normal,12);
+        e->object_a_surface=p->body_surface;e->object_b_surface=p->surface;e->object_a=entity;
+        e->type_flags=0x60000000u|(response.friction_branch==2?0x01000000u:0);
+        e->force=mw_gekko_sqrt_newton1(dot(response.normal_impulse,response.normal_impulse));
+        if(!isfinite(e->force))return -1;
+        memcpy(e->object_a_velocity,b->velocity,12);memcpy(e->arm_a,p->arm,12);
+        memcpy(e->closing_velocity,response.initial_normal_velocity,12);
+        memcpy(e->sliding_velocity,response.initial_tangent_velocity,12);
+        e->impulse_a=f32(e->force*f32(1.0f/mass));
+        result.selected_packet=i;
+        memcpy(b->velocity,response.velocity,12);memcpy(b->angular_velocity,response.angular_velocity,12);
+        *out=result;return 1;
+    }
+    *out=result;return 0;
+}

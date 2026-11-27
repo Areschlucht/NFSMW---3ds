@@ -41,14 +41,23 @@ int main(int argc,char **argv)
     assert(mw_pursuit_pack_open(&police,data[1],n[1]));
     assert(mw_event_catalog_open(&catalog,data[2],n[2]));
     assert(mw_traffic_open(&roads,data[3],n[3]));
-    const uint32_t events[]={0x42938ce2,0xd348f2cd,0x6ddd8383,0x9f60a40e,0xf7e4440a};
+    const uint32_t events[]={0x42938ce2,0xd348f2cd,0x6ddd8383,0x9f60a40e,0xf7e4440a,0xdcb04c3e,0x5a736888};
     const float origin[]={-100,20,300};const uintptr_t actor=123;
-    unsigned ticks=0;
-    for(unsigned e=0;e<5;e++){
+    unsigned ticks=0,event_count=0;
+    for(unsigned e=0;e<sizeof events/sizeof *events;e++){
+        if(e>=5&&!mw_race_ai_has_event(&pack,events[e]))continue;
+        event_count++;
         float source[3]={0};
         assert(mw_opening_actors_begin(&actors,&pack,&police,&catalog,&roads,
             events[e],origin,actor,source));
         assert(actors.race.route.checkpoints==actors.race.checkpoints);
+        if(e>=5){
+            assert(actors.race.count==1);
+            assert(actors.race.actors[0].spec.key==0xc67423f1);
+            assert(!strcmp(actors.race.actors[0].spec.model,"GTI"));
+            assert(!strcmp(actors.race.actors[0].spec.preset,"BL15"));
+            assert(actors.race.actors[0].path_count>2&&!actors.race.actors[0].admitted);
+        }
         for(unsigned i=0;i<actors.race.count;i++)
             assert(actors.race.actors[i].progress.route.checkpoints==actors.race.checkpoints);
         unsigned rank=999;MwRaceProgress progress;
@@ -155,6 +164,7 @@ int main(int argc,char **argv)
         assert(!mw_opening_actors_rank(&actors,&progress,source,&rank));
     }
     for(unsigned i=0;i<4;i++)free(data[i]);
-    printf("Opening actors: five events, %u first admitted ticks, police model/trigger guards, bounded30Hz clocks, pause/relocation and failed-motion result rejection passed.\n",ticks);
+    assert(event_count==pack.event_count);
+    printf("Source actors: %u events, %u first admitted ticks, source identities, model/trigger guards, bounded30Hz clocks, pause/relocation and failed-motion result rejection passed.\n",event_count,ticks);
     return 0;
 }

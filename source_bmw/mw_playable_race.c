@@ -96,8 +96,45 @@ bool mw_playable_race_countdown(MwPlayableRace *r,uint64_t duration,const float 
     if(!r||r->phase!=MW_PLAYABLE_READY||!point_valid(position))return false;
     if(!duration&&!mw_race_session_start(r->session))return false;
     memcpy(r->previous_source,position,sizeof(r->previous_source));
+    r->source_countdown=false;
     r->countdown_us=duration;r->phase=duration?MW_PLAYABLE_COUNTDOWN:MW_PLAYABLE_RUNNING;
     return true;
+}
+bool mw_playable_race_source_countdown(MwPlayableRace *r,uint32_t tick,
+    const float position[3],MwRaceCountdownCommands *out)
+{
+    if(!r||!r->session||r->phase!=MW_PLAYABLE_READY||
+       r->session->phase!=MW_SESSION_READY||!point_valid(position)||!out)return false;
+    MwRaceCountdown state;mw_race_countdown_init(&state);
+    MwRaceCountdownCommands commands;
+    if(!mw_race_countdown_begin(&state,&commands))return false;
+    float seconds;if(!mw_race_countdown_seconds(&state,tick,&seconds))return false;
+    r->countdown=state;r->source_countdown=true;r->countdown_us=(uint64_t)(seconds*1000000.0f);
+    r->phase=MW_PLAYABLE_COUNTDOWN;memcpy(r->previous_source,position,sizeof(r->previous_source));
+    *out=commands;return true;
+}
+bool mw_playable_race_source_update(MwPlayableRace *r,uintptr_t actor,
+    const float position[3],uint64_t dt,uint32_t tick,bool frontend,MwPlayableRaceUpdate *out)
+{
+    if(!r||!r->session||!r->source_countdown||!out||!point_valid(position)||
+       !actor||actor!=r->session->player_actor||
+       (r->phase!=MW_PLAYABLE_COUNTDOWN&&r->phase!=MW_PLAYABLE_RUNNING))return false;
+    MwRaceCountdown next=r->countdown;MwRaceCountdownCommands commands;
+    if(!mw_race_countdown_update(&next,tick,frontend,&commands))return false;
+    MwPlayableRaceUpdate result={0};
+    if(r->phase==MW_PLAYABLE_COUNTDOWN){
+        if(r->session->phase!=MW_SESSION_READY)return false;
+        if(commands.countdown_done){
+            if(!mw_race_session_start(r->session))return false;
+            r->phase=MW_PLAYABLE_RUNNING;r->countdown_us=0;
+            memcpy(r->previous_source,position,sizeof(r->previous_source));result.started=true;
+        }else{
+            float seconds;mw_race_countdown_seconds(&next,tick,&seconds);
+            /* UI hint only; the source value/timer drives actual transitions. */
+            r->countdown_us=seconds>0?(uint64_t)((double)seconds*1000000.0):0;
+        }
+    }else if(!mw_playable_race_update(r,actor,position,dt,&result))return false;
+    r->countdown=next;result.countdown=commands;*out=result;return true;
 }
 bool mw_playable_race_next(const MwPlayableRace *r,MwEventNode *out)
 {
@@ -119,6 +156,7 @@ bool mw_playable_race_update(MwPlayableRace *r,uintptr_t actor,const float posit
 {
     if(!r||!r->session||!out||!point_valid(position)||!actor||actor!=r->session->player_actor||
        (r->phase!=MW_PLAYABLE_COUNTDOWN&&r->phase!=MW_PLAYABLE_RUNNING))return false;
+    if(r->source_countdown&&r->phase==MW_PLAYABLE_COUNTDOWN)return false;
     MwPlayableRaceUpdate result={0};
     if(r->phase==MW_PLAYABLE_COUNTDOWN){
         if(dt<r->countdown_us){r->countdown_us-=dt;*out=result;return true;}

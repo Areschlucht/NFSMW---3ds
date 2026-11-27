@@ -47,6 +47,7 @@ static bool produce(void *context,const MwVehicleRuntimeParams *p,
     MwVehicleRuntimeProduced *out){
     MwDrivingSession *s=context;
     if(!s||!s->trial_active||p!=&s->backend->params||!state||!input||
+       !s->hooks.source_owner(s->hooks.context,p,state,input,&s->trial.source)||
        !mw_vehicle_source_produce(&s->trial.source,p,state,input,out))return false;
     MwWheelWorld *w=&s->trial.wheels;
     w->seconds=input->seconds;w->body_height=p->body.halfextent[1]*2.0f;
@@ -61,14 +62,59 @@ static bool query(void *context,unsigned wheel,const MwPhysicsContactVector *poi
     MwDrivingSession *s=context;
     return s&&s->trial_active&&mw_wheel_world_query(&s->trial.wheels,wheel,point,velocity,out);
 }
+static float f32(float x){volatile float rounded=x;return rounded;}
+/* ComputeState calls ConvertWorldToLocal80234F0C: transpose orientation,
+   then VU0_MATRIX3x4_vect3mult801935A4 (x product, y FMA, z FMA). */
+static void common_local(const float matrix[16],const float world[3],float local[3]){
+    for(unsigned i=0;i<3;i++)local[i]=fmaf(matrix[i*4+2],world[2],
+        fmaf(matrix[i*4+1],world[1],f32(matrix[i*4]*world[0])));
+}
 static bool after_physics(void *context,const MwVehicleRuntimeParams *p,
     const MwVehicleRuntimeInput *input,const MwVehicleRuntimeProduced *produced,
     MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out){
     MwDrivingSession *s=context;
     if(!s||!s->trial_active||s->physics_finished||p!=&s->backend->params||
        !input||!produced||!state||!out)return false;
-    if(!mw_wheel_world_end_frame(&s->trial.wheels,input->seconds)||
-       !s->hooks.end_physics(s->hooks.context,p,input,produced,state,out,&s->trial))return false;
+    if(state->previous_contact_count>4||!mw_wheel_world_end_frame(&s->trial.wheels,input->seconds))return false;
+    /* Source chassis+1B0/+1B4 clear follows the four Wheel::UpdateTime calls,
+       before no-op Tire::EndFrame, heat, jump stabilizer and sleep. */
+    mw_player_collision_end(&state->collision);
+    MwDrivingSessionWorldTail world={0};
+    if(!s->hooks.tail_world(s->hooks.context,state,produced,&s->trial,&world)||
+       !finite_n(world.ground_plane,4))return false;
+    MwChassisSleepInput sleep={.wheel_count=4,.contact_count=state->previous_contact_count,
+        .speed=produced->wheels.speed_mps,.throttle=produced->steering.throttle,
+        .brake=produced->steering.brake,.handbrake=produced->steering.handbrake,
+        .common_flags=produced->assists.routing.flags_c4,.has_had_collision=world.has_had_collision};
+    memcpy(sleep.body_matrix,produced->wheels.body_matrix,sizeof(sleep.body_matrix));
+    float velocity[3]={produced->wheels.linear_velocity.x,produced->wheels.linear_velocity.y,
+        produced->wheels.linear_velocity.z};
+    float angular[3]={produced->wheels.angular_velocity.x,produced->wheels.angular_velocity.y,
+        produced->wheels.angular_velocity.z};
+    memcpy(sleep.angular_velocity_world,angular,sizeof(angular));
+    common_local(sleep.body_matrix,velocity,sleep.local_linear_velocity);
+    common_local(sleep.body_matrix,angular,sleep.local_angular_velocity);
+    MwChassisJumpInput jump={.mass=p->body.mass,.speed=sleep.speed,.seconds=input->seconds,
+        .contact_count=sleep.contact_count,.collision_body_present=world.collision_body_present,
+        .is_in_ground_contact=world.is_in_ground_contact};
+    memcpy(jump.body_matrix,sleep.body_matrix,sizeof(jump.body_matrix));
+    memcpy(jump.linear_velocity,velocity,sizeof(velocity));
+    memcpy(jump.local_angular_velocity,sleep.local_angular_velocity,sizeof(jump.local_angular_velocity));
+    memcpy(jump.inertia,p->body.inertia,sizeof(jump.inertia));
+    memcpy(jump.ground_plane,world.ground_plane,sizeof(jump.ground_plane));
+    float slips[4],speeds[4];
+    for(unsigned i=0;i<4;i++){
+        slips[i]=state->wheels.wheels[i].tire.longitudinal_slip;
+        speeds[i]=state->wheels.wheels[i].tire.brake.angular_speed;
+    }
+    MwChassisTailState tail={s->trial.jump,s->trial.tire_heat};MwChassisTailOutput result;
+    if(!mw_chassis_tail_apply(&tail,&jump,&sleep,slips,&state->body,speeds,&result))return false;
+    s->trial.jump=tail.jump;s->trial.tire_heat=tail.tire_heat;
+    for(unsigned i=0;i<4;i++)state->wheels.wheels[i].tire.brake.angular_speed=speeds[i];
+    out->wake_event|=result.wake_event;
+    if(result.jump.wrench_present)out->body_force_calls++;
+    if(result.sleep.wrench_present)out->body_force_calls++;
+    if(s->hooks.after_tail&&!s->hooks.after_tail(s->hooks.context,state,out,&s->trial,&result))return false;
     bind_surfaces(s,&s->trial);
     if(!isfinite(s->trial.tire_heat)||!geometry_ready(&s->trial))return false;
     s->physics_finished=true;return true;
@@ -93,13 +139,14 @@ bool mw_driving_session_open(MwDrivingSession *out,MwDrivingBackend *backend,
     const MwDrivingSessionHooks *hooks){
     if(!out||out->opened||!backend||!backend->loaded||!backend->started||
        !spec||!seed||!hooks||!hooks->begin||!hooks->end_body||
-       !hooks->end_physics||!hooks->commit||!hooks->abort||
+       !hooks->tail_world||!hooks->source_owner||!hooks->commit||!hooks->abort||
        spec->physical_key!=backend->params.wheels.physical_key||
        seed->source.chassis.physical_key!=backend->params.wheels.physical_key||
        seed->source.chassis.chassis_key!=backend->params.wheels.chassis_key||
        !isfinite(spec->gravity)||!finite_n(seed->body.dimension,3)||
        !isfinite(seed->body.radius)||seed->body.radius<=0||
-       !isfinite(seed->tire_heat)||!seed->wheels.surfaces||
+       !isfinite(seed->tire_heat)||!isfinite(seed->jump.jump_time)||
+       !isfinite(seed->jump.jump_altitude)||!seed->wheels.surfaces||
        !seed->wheels.surface_count||seed->wheels.surface_count>MW_DRIVING_SESSION_SURFACES||
        !geometry_ready(seed))return false;
     for(unsigned i=0;i<3;i++)if(seed->body.dimension[i]<=0)return false;

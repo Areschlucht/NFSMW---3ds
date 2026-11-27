@@ -30,11 +30,17 @@ bool mw_free_roam_open(MwFreeRoam *out,const void *data,size_t bytes)
 }
 bool mw_free_roam_near(const MwFreeRoam *view,const float point[3],MwDestination *out)
 {
+    return mw_free_roam_near_allowed(view,point,NULL,NULL,out);
+}
+bool mw_free_roam_near_allowed(const MwFreeRoam *view,const float point[3],
+    bool (*allowed)(void *,const MwDestination *),void *context,MwDestination *out)
+{
     if(!view||!point||!out)return false;
     for(unsigned a=0;a<3;a++)if(!isfinite(point[a]))return false;
     bool found=false;double best=0;MwDestination nearest;
     for(uint32_t i=0;i<view->count;i++){
         MwDestination d;if(!mw_free_roam_get(view,i,&d))return false;
+        if(allowed&&!allowed(context,&d))continue;
         double squared=0;for(unsigned a=0;a<3;a++){double x=(double)point[a]-d.position[a];squared+=x*x;}
         if(squared>(double)d.radius*d.radius||(found&&squared>=best))continue;
         nearest=d;best=squared;found=true;

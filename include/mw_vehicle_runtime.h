@@ -80,7 +80,8 @@ typedef struct {
     const MwVehicleMechanicalMath *mechanical_math;
     /* Original Physics task tail, after DoWheelForces and its body commands.
        The produced common-state snapshot predates those commands. Wheel timers,
-       heat and Chassis::DoSleep belong here and must stage external state. */
+       then mw_player_collision_end, heat, jump stabilization and Chassis::DoSleep
+       belong here and must stage external state, in that source order. */
     bool (*after_physics_tick)(void *,const MwVehicleRuntimeParams *,
         const MwVehicleRuntimeInput *,const MwVehicleRuntimeProduced *,
         MwVehicleRuntimeState *,MwVehicleRuntimeOutput *);

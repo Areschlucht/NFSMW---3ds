@@ -73,6 +73,8 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
     if(!context||!p||!s||!raw||!out)return false;
     const MwVehicleSourceContext *c=context;
     if(c->chassis.physical_key!=p->wheels.physical_key||c->chassis.chassis_key!=p->wheels.chassis_key||c->driver_class>6||c->driver_style>1||c->steering_device>2)return false;
+    if(!c->signed_speed_cache_present||!isfinite(c->signed_speed_cache)||
+       !isfinite(c->absolute_speed_cache))return false;
     /* ComputeState replaces suspension controls for these owner branches,
        separately from preceding engine input. Keep that unimplemented bridge
        explicit instead of applying normal driving controls to a stopped car. */
@@ -83,8 +85,10 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
     MwVehicleSourceCogInput cg={p->wheels.front_axle,p->wheels.wheel_base,c->chassis.front_weight_bias,c->chassis.roll_center_inches,p->wheels.axles[0].ride_height_inches,p->wheels.axles[1].ride_height_inches,c->tunings_present?c->tunings[3]:0,p->body.halfextent[1],s->previous_contact_count};
     if(!mw_vehicle_source_cog(&cg,v.local_cg))return false;
     v.local_cg_present=true;
-    float speed=mw_gekko_sqrt_newton1(fmaf(s->body.velocity[2],s->body.velocity[2],f32(f32(s->body.velocity[0]*s->body.velocity[0])+f32(s->body.velocity[1]*s->body.velocity[1]))));
-    float forward=fmaf(s->body.orientation[10],s->body.velocity[2],f32(f32(s->body.orientation[8]*s->body.velocity[0])+f32(s->body.orientation[9]*s->body.velocity[1])));
+    /* IVehicle::GetSpeed8022E1E0 loads cached PVehicle.mSpeed+124.
+       UpdateLocalVelocities80214358 derives signed 3D magnitude, not the
+       longitudinal component; its scheduling/cache producer remains explicit. */
+    float forward=c->signed_speed_cache;
     float gas=clamp(raw->throttle,0,1),brake=clamp(raw->brake,0,1);
     /* FetchInput8041F020 snap deadzone, applied before reverse/auto brake. */
     if(gas>=f32(1-.05000000074505806f))gas=1;else if(gas<=.05000000074505806f)gas=0;
@@ -104,7 +108,7 @@ bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,con
     v.processed_controls_present=true;
     bool gamebreaker=c->player_present&&c->gamebreaker;
     v.engine.input_present=1;v.engine.automatic_enabled=c->human_ai_automatic||(!(c->player_present&&c->settings_present&&c->manual_transmission)&&c->driver_style!=1);v.engine.rev_block=c->rev_block;
-    v.engine.external.vehicle_mode_b8=c->driver_class;v.engine.external.vehicle_gate_48=c->staging;v.engine.external.vehicle_scalar_58=c->perfect_launch;v.engine.external.vehicle_speed_128=speed;
+    v.engine.external.vehicle_mode_b8=c->driver_class;v.engine.external.vehicle_gate_48=c->staging;v.engine.external.vehicle_scalar_58=c->perfect_launch;v.engine.external.vehicle_speed_128=c->absolute_speed_cache;
     v.engine.external.boost_interface_present=c->boost_interface_present;v.engine.external.boost_interface_scalar=c->boost_interface_scalar;
     v.engine.nos.recharge_inhibited=c->recharge_inhibited;v.engine.nos.unlimited_global=c->unlimited_nos;v.engine.nos.tuning_present=c->tunings_present;v.engine.nos.tuning_14=c->tunings[5];
     v.steering.interface_mode=c->steering_device;v.steering.effect_present=c->tunings_present;v.steering.effect_0=c->tunings[0];v.steering.blend_100=gamebreaker?1:0;

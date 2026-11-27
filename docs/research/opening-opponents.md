@@ -131,3 +131,53 @@ cc -std=c11 -O1 -g -Wall -Wextra -Werror -pedantic \
  /workspace/port-research/race-story/events-v3.nre \
  /workspace/port-research/street-systems/native-v1/road-network.mwt
 ```
+
+
+## Source-assigned bin15 rival races and NRO2
+
+The exporter now accepts `--bin15`. It reads the actual bin15 WorldRaces and
+rival-event reference arrays, validates each source field against pinned original
+bytes, and follows each event's original Opponents array in its supplied order.
+It does not substitute a car when PresetRide is empty.
+
+Two additional source-assigned events are available:
+
+| Event | Original opponent | Preset | Actual model |
+| --- | --- | --- | --- |
+| DCB04C3E, 15_1_2_circuit | C67423F1, tony_ho | BL15 | GTI |
+| 5A736888, 15_1_1_circuit_reversed | C67423F1, tony_ho | BL15 | GTI |
+
+The ordinary circuit8005864A, sprint96B4A884 and knockoutFB37E4ED reference three
+real opponent objects, but every PresetRide string is empty. Their actual runtime
+random-opponent car selector remains unrecovered. The generated manifest records
+these exclusions and their exact source fields; those events are absent from the
+opponent packet. They must not silently acquire invented GTI or other cars.
+Knockout elimination rules also remain distinct from the P2P/circuit controller.
+
+Private packet:
+`/workspace/port-research/opening-opponents/native-bin15-v2/opening-opponents.nro`.
+It contains the five existing opening events plus those two rival circuits:
+7events,9actor records,943bytes, SHA256
+`ac89e8a72d11cf7386fa7341ff81c69518dcf3a02d0f9f32f926fa604b835c45`.
+The exporter checks original preset model/name bytes and actual ecar identity.
+
+NRO2 keeps the128byte source-identity header and16byteevent/64byteactor layouts,
+but derives the actor and string offsets from bounded counts. The reader accepts
+1..256 distinct events, each with1..3 actors, bounded to128KiB. It rejects zero
+opponents: solitary/time-trial modes need their actual original rules and cannot
+be made supported by admitting a zero-racer race-AI object. NRO1's original5event,
+7actor validation remains compatible and strict. `mw_race_ai_has_event` reports
+assignment availability, never a career unlock or complete race-readiness result.
+
+The two GTIs have null source spawn references, so existing explicit native grid
+placement remains in use. Source random/grid policy, original racing AI, exact
+custom BL15 body/paint/vinyl assembly and original vehicle physics are not implied
+by these original identities. Career rival unlocks remain separately gated.
+
+Host ASan/UBSan checks pass for NRO1/NRO2 loading, malformed CRC-valid shapes,
+duplicate events, bad strings, nonboolean spawn flags and unchanged output after
+rejection. The opening-actor bridge tests now also run both real extra catalog
+routes using the actual road network, reject start until model admission, reject
+rank before a successful physical tick and after a failed callback, and exercise
+pause/recovery/bounded update work. The host drive callback is a native adapter;
+these tests do not establish original AI or real-map collision fidelity.

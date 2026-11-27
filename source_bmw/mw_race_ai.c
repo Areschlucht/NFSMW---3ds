@@ -21,8 +21,9 @@ static const char *text(const MwRaceAIPack *p,uint32_t at,bool model){
 }
 static bool event(const MwRaceAIPack *p,uint32_t key,uint32_t *first,uint32_t *count){
     if(!p||!p->data)return false;
-    for(unsigned i=0;i<5;i++){const unsigned char *r=p->data+p->events_at+i*16;if(word(r)==key){*first=word(r+4);*count=word(r+8);return true;}}return false;
+    for(unsigned i=0;i<p->event_count;i++){const unsigned char *r=p->data+p->events_at+i*16;if(word(r)==key){*first=word(r+4);*count=word(r+8);return true;}}return false;
 }
+bool mw_race_ai_has_event(const MwRaceAIPack *p,uint32_t key){uint32_t first,count;return event(p,key,&first,&count);}
 bool mw_race_ai_spec(const MwRaceAIPack *p,uint32_t key,unsigned index,MwRaceAISpec *out){
     uint32_t first,count;if(!out||!event(p,key,&first,&count)||index>=count)return false;
     const unsigned char *r=p->data+p->actors_at+(first+index)*64;
@@ -31,25 +32,37 @@ bool mw_race_ai_spec(const MwRaceAIPack *p,uint32_t key,unsigned index,MwRaceAIS
     *out=s;return true;
 }
 bool mw_race_ai_pack_open(MwRaceAIPack *out,const void *data,size_t bytes){
-    if(!out||!data||bytes<=656||bytes>4096)return false;
+    if(!out||!data||bytes<=208||bytes>131072)return false;
     const unsigned char *p=data;
-    if(memcmp(p,"NRO1",4)||word(p+4)!=1||word(p+8)!=bytes||word(p+12)!=crc(p+16,bytes-16)||word(p+16)!=5||word(p+20)!=128||word(p+24)!=208||word(p+28)!=7||p[656])return false;
+    bool legacy=!memcmp(p,"NRO1",4)&&word(p+4)==1;
+    bool extended=!memcmp(p,"NRO2",4)&&word(p+4)==2;
+    uint32_t events=word(p+16),actors=word(p+28);
+    if((!legacy&&!extended)||word(p+8)!=bytes||word(p+12)!=crc(p+16,bytes-16)||
+       !events||events>256||!actors||actors>events*MW_RACE_AI_ACTORS||
+       word(p+20)!=128||word(p+24)!=128+events*16)return false;
+    uint32_t actors_at=128+events*16,strings_at=actors_at+actors*64;
+    if(strings_at>=bytes||p[strings_at]||
+       (legacy&&(events!=5||actors!=7||bytes>4096)))return false;
     if(!source_hash(p+32,"7ac98113d931cd90c68dbdb8e6ba94c643eef85a9af076a5f2e71ac4072d9ab6")||
        !source_hash(p+64,"5b69c44ffcfc7013a3f24900b33617002b1f68f2484a9108daa5bfe5d72ad20c")||
        !source_hash(p+96,"da02353de70dea3a8a51d6231e4efde15ab8c5c72eed6119a49bc9dad20b770b"))return false;
-    MwRaceAIPack v={p,bytes,128,208,656,(uint32_t)bytes-656};
+    MwRaceAIPack v={p,bytes,128,actors_at,strings_at,(uint32_t)bytes-strings_at,events,actors};
     static const uint32_t ids[]={0x42938ce2,0xd348f2cd,0x6ddd8383,0x9f60a40e,0xf7e4440a};uint32_t next=0;
-    for(unsigned i=0;i<5;i++){
-        const unsigned char *r=p+128+i*16;uint32_t n=i==3?3:1;
-        if(word(r)!=ids[i]||word(r+4)!=next||word(r+8)!=n||word(r+12))return false;
+    for(unsigned i=0;i<events;i++){
+        const unsigned char *r=p+128+i*16;uint32_t key=word(r),n=word(r+8);
+        if(!key||!n||n>MW_RACE_AI_ACTORS||word(r+4)!=next||n>actors-next||word(r+12)||
+           (legacy&&(key!=ids[i]||n!=(i==3?3u:1u))))return false;
+        for(unsigned before=0;before<i;before++)if(word(p+128+before*16)==key)return false;
         for(unsigned j=0;j<n;j++){
-            MwRaceAISpec s;mw_race_ai_spec(&v,ids[i],j,&s);
-            const unsigned char *a=p+208+(next+j)*64;
+            MwRaceAISpec s;mw_race_ai_spec(&v,key,j,&s);
+            const unsigned char *a=p+actors_at+(next+j)*64;
             if(!s.key||!s.model_key||!s.model||!s.preset||!finite3(s.position)||!isfinite(s.rotation)||word(a+20)>1||s.explicit_spawn!=(s.spawn_key!=0))return false;
             if(!s.explicit_spawn&&(s.rotation||s.position[0]||s.position[1]||s.position[2]))return false;
             for(unsigned b=40;b<64;b++)if(a[b])return false;
         }next+=n;
-    }*out=v;return true;
+    }
+    if(next!=actors)return false;
+    *out=v;return true;
 }
 MwRaceAITuning mw_race_ai_default_tuning(void){return (MwRaceAITuning){24,8,7,1.15f,3,7,1.5f};}
 typedef struct {

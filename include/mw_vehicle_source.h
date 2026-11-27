@@ -15,6 +15,12 @@ typedef struct {
     uint32_t blown_tire_mask;
     bool tunings_present;
     float tunings[7];
+    /* Actual PVehicle.mSpeed+124 and mAbsSpeed+128, read by GetSpeed8022E1E0
+       and GetAbsoluteSpeed8022E1D0 respectively. Its owner task updates both
+       on source scheduling boundaries. Neither is current local Z velocity.
+       A newly initialized context has no admitted pair of cache values. */
+    bool signed_speed_cache_present;
+    float signed_speed_cache,absolute_speed_cache;
 } MwVehicleSourceContext;
 typedef struct {
     float front_axle,wheel_base,front_weight_bias,roll_center_inches;
@@ -32,7 +38,8 @@ float mw_vehicle_source_max_speed(const MwVehicleRuntimeParams *);
 float mw_vehicle_source_speedometer(const MwPhysicsTireDimensions *,float ratio,float final_gear,float idle,float redline,float rpm);
 bool mw_vehicle_source_params_open(MwVehicleSourceParams *,const void *,size_t);
 /* Normal local human/GamePad/settings constructor state. Caller supplies the
-   source-bound chassis sidecar; this function does not invent attributes. */
+   source-bound chassis sidecar; this function does not invent attributes or
+   mark the owner's signed-speed cache ready. */
 bool mw_vehicle_source_context_init(MwVehicleSourceContext *,const MwVehicleSourceParams *);
 bool mw_vehicle_source_produce(void *,const MwVehicleRuntimeParams *,const MwVehicleRuntimeState *,const MwVehicleRuntimeInput *,MwVehicleRuntimeProduced *);
 #endif

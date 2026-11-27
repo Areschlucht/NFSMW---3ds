@@ -110,6 +110,52 @@ static void geometry(void)
     assert(!mw_playable_race_width_sweep(&width,0,wa,wb,0,&t));assert(!mw_playable_race_width_sweep(&width,NAN,wa,wb,0,&t));
     width.present|=8u;assert(!mw_playable_race_width_sweep(&width,100,wa,wb,0,&t));
 }
+static void source_countdown(const MwAliasStore *aliases)
+{
+    unsigned char data[405];MwEventCatalog catalog;fixture(data,&catalog);
+    MwRaceSession session={0};MwPlayableRace race={0};MwPlayableRaceUpdate update;
+    MwRaceCountdownCommands commands;float position[3]={0};
+    assert(mw_playable_race_prepare(&race,&session,&catalog,100,aliases,1,0));
+    assert(mw_playable_race_admit(&race,true,true,true));
+    assert(mw_playable_race_source_countdown(&race,1,position,&commands));
+    assert(commands.input_lock_present&&commands.input_locked&&race.countdown.value==4);
+    MwPlayableRace old=race;MwRaceSession old_session=session;
+    memset(&update,0xa5,sizeof(update));MwPlayableRaceUpdate sentinel=update;
+    assert(!mw_playable_race_update(&race,1,position,1000000,&update));
+    assert(!memcmp(&old,&race,sizeof(race))&&!memcmp(&old_session,&session,sizeof(session)));
+    assert(!memcmp(&update,&sentinel,sizeof(update)));
+    assert(mw_playable_race_source_update(&race,1,position,1,1,false,&update));
+    assert(race.countdown.value==4&&!update.countdown.number_present&&!update.started);
+    assert(mw_playable_race_source_update(&race,1,position,1,1,true,&update));
+    assert(race.countdown.value==3&&update.countdown.number_present&&update.countdown.number==3);
+    assert(update.countdown.start_sound&&update.countdown.driver_controls_locked&&!update.started);
+    assert(mw_playable_race_source_update(&race,1,position,999750,4000,true,&update));
+    assert(race.countdown.value==3&&!update.countdown.number_present);
+    assert(mw_playable_race_source_update(&race,1,position,250,4001,true,&update));
+    assert(race.countdown.value==2&&update.countdown.number==2);
+    /* A delayed original Update decrements once, rather than skipping digits. */
+    assert(mw_playable_race_source_update(&race,1,position,200000000,800000,true,&update));
+    assert(race.countdown.value==1&&update.countdown.number==1&&!update.started);
+    assert(mw_playable_race_pause(&race));old=race;
+    assert(!mw_playable_race_source_update(&race,1,position,1000000,804000,true,&update));
+    assert(!memcmp(&old,&race,sizeof(race)));assert(mw_playable_race_resume(&race));
+    position[0]=50;
+    assert(mw_playable_race_source_update(&race,1,position,1000000,804000,true,&update));
+    assert(update.started&&update.countdown.countdown_done&&update.countdown.go_text);
+    assert(!update.countdown.driver_controls_locked&&!update.countdown.input_locked);
+    assert(race.phase==MW_PLAYABLE_RUNNING&&session.progress.elapsed_us==0&&session.progress.next==0);
+    assert(!update.crossed); /* No sweep through gates during frozen countdown. */
+    assert(mw_playable_race_source_update(&race,1,position,5999750,827999,true,&update));
+    assert(race.countdown.value==0&&!update.started&&!update.countdown.countdown_done);
+    assert(mw_playable_race_source_update(&race,1,position,250,828000,true,&update));
+    assert(race.countdown.value==-1&&update.countdown.animation==0x0016a259);
+    /* Failed race updates must not advance the source display/timer either. */
+    race.countdown.value=2;race.countdown.second_tick=828000;
+    session.progress.elapsed_us=UINT64_MAX;position[0]=0;old=race;old_session=session;sentinel=update;
+    assert(!mw_playable_race_source_update(&race,1,position,1000000,832000,true,&update));
+    assert(!memcmp(&old,&race,sizeof(race))&&!memcmp(&old_session,&session,sizeof(session)));
+    assert(!memcmp(&sentinel,&update,sizeof(update)));assert(mw_playable_race_cancel(&race));
+}
 static void outside(const MwEventNode *node,float radius,float p[3])
 {
     memcpy(p,node->position,sizeof(node->position));
@@ -122,7 +168,7 @@ int main(int argc,char **argv)
 {
     assert(argc==2);geometry();size_t bytes;void *raw=load(argv[1],&bytes);MwEventCatalog catalog;
     assert(mw_event_catalog_open(&catalog,raw,bytes));MwAliasStore aliases={0};assert(mw_alias_create(&aliases,"Driver"));
-    native_policy(&aliases);
+    native_policy(&aliases);source_countdown(&aliases);
     uint32_t keys[512];size_t count;assert(mw_race_session_courses(&catalog,false,keys,512,&count)&&count==82);
     unsigned total_crossed=0,opening=0;
     for(size_t i=0;i<count;i++){

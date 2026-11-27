@@ -13,6 +13,24 @@ supplies Transmission=0 and Handling=1. The wheel device starts null;
 the missing wheel interface selects GamePad0. Callers representing constructor
 state before profile binding must clear settings_present.
 
+The initialized context deliberately leaves `signed_speed_cache_present`
+false. The owner must admit both actual `PVehicle.mSpeed` (+124) and
+`mAbsSpeed` (+128) values at the original task boundary. Input reverse and
+coast braking read the signed cache through `GetSpeed` 8022E1E0. Engine/NOS
+read the separate absolute cache through `GetAbsoluteSpeed` 8022E1D0; the
+existing engine reference executes the actual Vehicle vtable
+803F8728.slot138 to that getter. Neither producer substitutes a fresh body
+velocity projection or magnitude. Missing/nonfinite caches reject the call
+without changing its output.
+
+`PVehicle::UpdateLocalVelocities` 80214358 computes the signed cached speed
+from the body's full 3D speed, negating it when the source engine forward
+vector has a negative dot with velocity. It then updates the absolute cache.
+This differs from longitudinal velocity during sideways slip or airborne
+motion. The full owner-task scheduling and cache timing remain required
+external producers, exposed through the session's mandatory `source_owner`
+callback; this module does not guess when to refresh the caches.
+
 The additional NVP1 sidecar resolves `pvehicle.chassis[level]` and carries the
 original `FRONT_WEIGHT_BIAS` and `ROLL_CENTER`, with source hashes and CRC.
 The remaining CG inputs already come from NVR1 physical/suspension data.
@@ -56,8 +74,9 @@ those two routine comparisons. SetCOG is independently checked by the chassis
 tail reference tool. The max-speed helper follows the recovered instructions;
 nonempty speed limiters remain explicitly unsupported by the whole backend.
 
-This module closes normal input/interface producers; it alone does not prove
-whole-game handling parity. Ground surface resolution, world collision, task
+This module supplies normal input/interface consumers with explicit source
+owner-cache readiness; it alone does not prove whole-game handling parity.
+Ground surface resolution, world collision, task
 tails, body state and gameplay events must remain original and be checked by the
 whole-frame reference. Forced-stop/destroyed control replacement in ComputeState
 and optional non-normal interfaces require their actual external producers.

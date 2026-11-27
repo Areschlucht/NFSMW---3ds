@@ -101,3 +101,26 @@ actual body pose/render-origin conversion. No silent/no-op callback closes gates
 
 Authored source/docs/tests are backed up separately from private game inputs.
 The separate original-racer directory is preserved and excluded from this work.
+
+### Later 2026-11-27 additions
+
+User expanded priority to story/races alongside faithful physics. Jump stabilizer
+numeric helper now matches4096 unchanged original calls, including gravity,
+angular damping and both alignment-torque branches. mw_chassis_tail_apply composes
+heat -> jump -> Resolve -> sleep atomically. Source owner/world provider integration
+still must precede activation. Session owns clear of player collision channels
+AFTER Wheel.UpdateTime and before heat/jump/sleep; redundant runtime-end clear
+was removed so the source ordering is represented once.
+
+### Final numeric-tail and source-owner handoff
+
+mw_driving_session now requires source_owner for actual cached PVehicle speed
+and owner task outputs, then tail_world for actual collision/ground getters.
+It applies wheel timers -> clear collision channels -> heat/jump/Resolve/sleep,
+with optional staged after_tail owner effects. Signed speed drives reverse/coast;
+separate absolute cached speed drives engine input. No cache readiness is invented.
+Original common-state transform uses nested Y/Zfmaf (not separate rounded XYsum),
+now fixed in runtime and session and verified4096 original transforms.
+Ground response4,096calls is recovered, but producer geometry/order/position
+correction and complete OBB/dynamic phases are still missing. Main source driving
+backend must remain gated until actual full world and owner scheduling close.

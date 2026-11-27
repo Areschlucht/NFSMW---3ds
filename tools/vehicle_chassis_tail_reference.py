@@ -47,7 +47,7 @@ class OriginalTailReference(OriginalContactReference):
    elif slot==11:self.putfloating(1,self.slips[u.reg_read(r.UC_PPC_REG_4)])
    u.reg_write(r.UC_PPC_REG_PC,u.reg_read(r.UC_PPC_REG_LR));return
   return super()._hook(u,pc,size,data)
- def apply(self,x,heat=None,slips=(),dt=0):
+ def apply(self,x,heat=None,slips=(),dt=0,entry=None):
   self.input=x;self.slips=slips;self.commands=[];self.pair1={};self.instructions=0;u=self.u;r=self.reg
   owner=bytearray(0x100)
   for off,v in ((0x38,0x60002000),(0x54,0x60006000),(0x58,0x60005000)):struct.pack_into('>I',owner,off,v)
@@ -64,7 +64,7 @@ class OriginalTailReference(OriginalContactReference):
   for off,v in ((0x4c,x.throttle),(0x5c,x.brake),(0x7c,x.handbrake),(0xbc,x.speed),(0xc0,dt)):struct.pack_into('>f',common,off,v)
   struct.pack_into('>I',common,0xc4,x.common_flags);u.mem_write(0x6000c000,bytes(common));u.mem_write(0x7000f000,bytes(4096))
   for reg,v in ((r.UC_PPC_REG_1,0x7000ff00),(r.UC_PPC_REG_3,0x60001000),(r.UC_PPC_REG_4,0x6000c000),(r.UC_PPC_REG_LR,0x6000fff0)):u.reg_write(reg,v)
-  u.emu_start(0x802446f0 if heat is None else 0x80244330,0x6000fff0,count=30000,timeout=500000)
+  u.emu_start(entry if entry is not None else (0x802446f0 if heat is None else 0x80244330),0x6000fff0,count=30000,timeout=500000)
   if u.reg_read(r.UC_PPC_REG_PC)!=0x6000fff0:raise ValueError('Original source budget exceeded')
   return (u.reg_read(r.UC_PPC_REG_3),self.commands) if heat is None else bytes(u.mem_read(0x60001090,4))
 def commands(o):

@@ -5,6 +5,7 @@
 #include "mw_vehicle_body_spec.h"
 #include "mw_vehicle_initialization.h"
 #include "mw_wheel_world.h"
+#include "mw_chassis_tail.h"
 
 enum { MW_DRIVING_SESSION_SURFACES=256 };
 /* Source-owned mutable values outside the numerical backend. This can be
@@ -13,8 +14,15 @@ typedef struct {
     MwVehicleSourceContext source;
     MwVehicleBodyInitialization body;
     MwWheelWorld wheels;
+    MwChassisJumpState jump;
     float tire_heat;
 } MwDrivingSessionFrame;
+/* Actual collision-body interface outputs at the task-tail boundary. Do not
+   derive these from visual ground height or treat missing queries as false. */
+typedef struct {
+    float ground_plane[4];
+    bool collision_body_present,is_in_ground_contact,has_had_collision;
+} MwDrivingSessionWorldTail;
 typedef struct {
     /* Mandatory real world transaction. begin stages independently owned cache
        storage and supplies its source-ordered triangle view through frame.
@@ -22,23 +30,36 @@ typedef struct {
        world/event state. An empty successful callback is not a world port. */
     bool (*begin)(void *,MwVehicleWorldActor *,const MwVehicleRuntimeState *,
         MwDrivingSessionFrame *);
-    /* Called after source force reset/gravity seeding. Implement the complete
-       source OnEndFrame: collider update, clear flag4, contacts/constraints,
-       drag, vehicle sleep and final clear0x400. Unsupported branches reject.
-       The actual source body spec/initialization are passed explicitly. */
+    /* Called after source force reset/gravity seeding. Implement complete
+       source OnEndFrame: state0 updates collider, clears flag4 and performs
+       contacts/constraints, drag and vehicle sleep. State1/2 instead update
+       actual WWorldPos with keep-valid, retaining flag4. All clear0x400.
+       Unsupported branches reject. Actual source spec/init are explicit. */
     bool (*end_body)(void *,MwVehicleWorldActor *,const MwOriginalRigidBody *,
         MwOriginalRigidBody *,float,const MwVehicleBodySpec *,
         MwDrivingSessionFrame *);
-    /* Called after Wheel::UpdateTime, with the original common-state snapshot
-       and current body accumulators. Must implement the remaining original
-       tire-heat/sleep/owner commands, staging effects and events until commit. */
-    bool (*end_physics)(void *,const MwVehicleRuntimeParams *,
-        const MwVehicleRuntimeInput *,const MwVehicleRuntimeProduced *,
-        MwVehicleRuntimeState *,MwVehicleRuntimeOutput *,MwDrivingSessionFrame *);
+    /* Required actual world getter producer. Numeric heat/jump/sleep is owned
+       by the session, not this callback. Called after wheel timers and source
+       wall-steering field clear. Returning false aborts the complete tick. */
+    bool (*tail_world)(void *,const MwVehicleRuntimeState *,
+        const MwVehicleRuntimeProduced *,const MwDrivingSessionFrame *,
+        MwDrivingSessionWorldTail *);
     void (*commit)(void *,const MwVehicleRuntimeState *,
         const MwVehicleRuntimeOutput *,const MwDrivingSessionFrame *);
     void (*abort)(void *);
     void *context;
+    /* Optional owner/effect staging after successful numeric tail. commit
+       dispatches actual accumulated owner/wake/effect commands. No backend
+       body/params may be mutated here; false aborts the complete tick. */
+    bool (*after_tail)(void *,const MwVehicleRuntimeState *,
+        const MwVehicleRuntimeOutput *,const MwDrivingSessionFrame *,
+        const MwChassisTailOutput *);
+    /* Required original owner/task boundary. Admit actual cached interface
+       outputs before InputPlayer reads them; do not replace its signed-speed
+       cache with current body projection or invent an owner update schedule. */
+    bool (*source_owner)(void *,const MwVehicleRuntimeParams *,
+        const MwVehicleRuntimeState *,const MwVehicleRuntimeInput *,
+        MwVehicleSourceContext *);
 } MwDrivingSessionHooks;
 typedef struct {
     MwDrivingBackend *backend; /* borrowed at its final stable address */

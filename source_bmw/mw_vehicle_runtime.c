@@ -87,7 +87,9 @@ static bool route(void *ctx,const MwVehicleDynamicsInput *in,MwPhysicsGroundWhee
     return true;
 }
 static bool query(void *ctx,unsigned i,const MwPhysicsContactVector *p,const MwPhysicsContactVector *v,MwVehicleDynamicsQuery *q){Bridge *b=ctx;return b->h->query(b->h->context,i,p,v,q);}
-static float local(const float *m,const float *v,unsigned axis){return fmaf(m[axis+2],v[2],f32(f32(m[axis]*v[0])+f32(m[axis+1]*v[1])));}
+/* ConvertWorldToLocal -> VU0_MATRIX3x4_vect3mult: rounded X product,
+   then fused Y and fused Z. This differs from the separate source Dot leaf. */
+static float local(const float *m,const float *v,unsigned axis){return fmaf(m[axis+2],v[2],fmaf(m[axis+1],v[1],f32(m[axis]*v[0])));}
 bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRuntimeInput *raw,MwVehicleRuntimeState *state,MwVehicleRuntimeOutput *out,const MwVehicleRuntimeHooks *h){
     if(!p||!raw||!state||!out||!h||!h->produce||!h->before_body_tick||!h->after_body_tick||!h->query||state->physical_key!=p->wheels.physical_key||!p->body_bound||!isfinite(raw->seconds)||raw->seconds<=0||!isfinite(raw->source_time)||!isfinite(raw->steering)||!isfinite(raw->throttle)||!isfinite(raw->brake)||!isfinite(raw->handbrake))return false;
     MwVehicleRuntimeState s=*state;MwVehicleRuntimeOutput o={0};MwVehicleRuntimeProduced v={0};
@@ -167,7 +169,6 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     if(co.angular_velocity_present)memcpy(s.body.angular_velocity,co.angular_velocity,sizeof(co.angular_velocity));
     s.previous_contact_count=co.contact_count;
     if(!h->after_physics_tick(h->context,p,raw,&v,&s,&o))return false;
-    mw_player_collision_end(&s.collision);
     s.seconds_elapsed=f32(s.seconds_elapsed+raw->seconds);if(!isfinite(s.seconds_elapsed))return false;
     *state=s;*out=o;return true;
 }

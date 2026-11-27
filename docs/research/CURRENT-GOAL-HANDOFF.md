@@ -134,3 +134,79 @@ FROM each actual existing NWA artpivot TO source position, mapping axle/side
 explicitly because old BMWrig iterates side-first. This avoids double-applying
 compression and replaces provisional fitted placement in frontend only. NFW1 is
 rejected; do not restore its additive translation. Current853assets524149505B.
+
+## 2026-11-27 gameplay pass and delivery instruction
+
+User now asks for more original story/race gameplay as well as faithful physics.
+They requested a .3dsx ONLY AFTER the requested work is finished, then explicitly
+rejected an interim build. Do not package a preview as if the complete game were
+finished. Preserve the existing devbuild; no separate demo work.
+
+Opening normal wins now persist POST_RACE (appended enum8; older phase numbers
+unchanged) and pay once before showing the results. Continue acknowledges the
+original FlowReadyForOutro boundary. Scripted partial/final outcomes still bypass
+results. Resuming POST_RACE goes directly to results rather than restarting the
+race. Native retry cannot rewind a recorded reward. Scripted timed transitions
+now commit only after save succeeds. Original phase tests and ASan/UBSan pass.
+
+Recovered original Countdown now drives source-countdown playable APIs and main:
+4000Hz explicit pause-aware native clock,3/2/1/GO, one decrement per update rather
+than catching up through a stall,6second GO display. Main locks motion by phase
+and pauses race/countdown clock while map data are unavailable. Native HUD text
+consumes the numeric state; original FE animations/countdown sound remain absent.
+82course/1156gate tests and original4096Update/4096GetSeconds comparisons pass.
+
+career-progression.ncp is a NEW required runtime input, generated privately from
+original career-bin/engage data, never commit the game data. Main uses source
+initial event availability for career-bin map markers AND nearest interaction
+filtering; exploration-bin1 stays separate. Complete mutable career ledger,
+actual challenge/bounty producers and rival/story unlock execution remain needed.
+An unsupported hotspot no longer creates a stale race setup session. New data
+must be staged and hashed before running the updated app.
+
+Physics numeric jump stabilization is now recovered/compared4096calls across all
+substantive branches. Transactional session integration and ground/world response
+are continuing. Numeric components are not proof of full active source handling;
+playable main still uses the previous driving backend until whole providers close.
+
+### Completed integration checkpoint details
+
+Private stage now contains NCP and NRO2 (seven events/nine source fixed actors):
+opening five plus bin15 rival circuits DCB04C3E/5A736888, TonyHo/BL15/GTI.
+Main uses source pack membership for loading/admitting/starting/ranking NPCs,
+rather than tying these operations to the opening career flag. This enables
+that existing native actor path for the two available rival circuit definitions
+in exploration/quick events without unlocking their career markers. Ordinary
+bin15 circuit/sprint/knockout have EMPTY original PresetRide: their actual random
+opponent selector still must be recovered; no invented cars were exported.
+NRO1 remains readable. All seven actual catalog/road paths pass host admission,
+motion/rank and sanitizer guards. Native AI/grid/preset render remain partial.
+Rejected actor loading now resets models and restores base world activation so
+race-only arrow/collision groups cannot leak back into free roam. A failed base
+restore blocks world simulation rather than presenting a stale race world.
+
+Lap-knockout numeric rules are now recovered/compared:4096 complete original lap
+notifications +4096 knockout calls,513requests, no mismatches. This is an ordered
+plan from admitted completed-lap counters, not a guessed distance-based lastplace.
+Original timer stops/finished-racer guard/recalculation commands are available.
+Actual actor/event consumers, source parameter loader and application activation
+still remain; the unsupported-race menu gate stays explicit.
+
+Session now owns real heat/jump/Resolve/sleep consumers, not an opaque numeric
+tail callback. Required source_owner supplies actual PVehicle task/cache outputs;
+required tail_world supplies actual ground plane/interface/contact/collision
+getters. Original CommonState transforms use nested Y/Z fused operations, fixed
+in runtime and session, with4096 unchanged function comparisons. Signed and
+absolute PVehicle speed are SEPARATE CACHED getters; source producer no longer
+substitutes current body forward projection/magnitude. ContextInit does not admit
+an unproduced speed-cache pair. Full owner scheduling and world remain gates.
+
+Ground response now covers4096 original calls (stress plus all63bodyprofiles and
+47surfaces): ordered48Bpackets, original friction/elasticity/moment scale,
+first-reacting response/event. Actual ground packet generation, source sort and
+position correction, full OBB/dynamic/world consumers still need integration.
+
+Stage is private, hashed and preserves saves/executables. Source tests and SDK
+object compilation do not establish full emulator/hardware playthrough. No new
+.3dsx, release ZIP, emulator screenshot or complete-game claim accompanies this
+checkpoint, per the user's no-interim-build instruction.

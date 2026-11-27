@@ -9,7 +9,9 @@ enum { MW_CAREER_CALL_REQUEST=1, MW_CAREER_CALL_STARTED=2,
        MW_CAREER_FORCE_AI=4, MW_CAREER_SABOTAGE=8, MW_CAREER_ENGINE_BLOWN=16 };
 typedef enum { MW_CAREER_INACTIVE, MW_CAREER_INTRO_MOVIE, MW_CAREER_INTRO_NIS,
     MW_CAREER_RACING, MW_CAREER_OUTRO_NIS, MW_CAREER_OUTRO_MOVIE,
-    MW_CAREER_CAR_CHOICE, MW_CAREER_FREE_ROAM } MwCareerPhase;
+    MW_CAREER_CAR_CHOICE, MW_CAREER_FREE_ROAM,
+    /* Appended to preserve existing NCS1 phase numbers. */
+    MW_CAREER_POST_RACE } MwCareerPhase;
 typedef struct { const unsigned char *data;size_t bytes;uint32_t stage_at,car_at,trigger_at,string_at,string_bytes; } MwCareerPack;
 typedef struct {
     uint32_t event,flags,linked_event,trigger,reward;
@@ -37,6 +39,12 @@ bool mw_career_media_finished(MwCareer *,const MwCareerPack *);
 /* Only stages1..3 accept an ordinary win. The partial and final story-loss
    stages cannot be credited by reaching their geometric finish gate. */
 bool mw_career_race_result(MwCareer *,const MwCareerPack *,uint32_t event,bool won);
+/* Ordinary opening wins show the source postrace screen before outro media.
+   Acknowledge only when that flow actually finishes, not on race completion.
+   Scripted partial/final events have source NoPostRaceScreen and bypass this. */
+bool mw_career_outro_ready(MwCareer *,const MwCareerPack *);
+/* Restart only an uncompleted attempt. Completed postrace/outro cannot be
+   rewound by this native opening controller and paid again. */
 bool mw_career_retry(MwCareer *,const MwCareerPack *);
 /* Authoritative caller entry only; the pure module supplies no actor detector.
    Partial trigger requests ECellCall(10); actual call-start begins original

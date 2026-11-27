@@ -167,7 +167,7 @@ def verify_script_paths(scripts):
     methods = ('SetTimer', 'KillTimer', 'ForceAIControl', 'ClearAIControl',
                'SabotageEngine', 'SetCopsEnabled', 'SpawnCop', 'NoNewPursuitsOrCops',
                'JumpToCarLot', 'DisableBarriers', 'EnableBinBarriers', 'DoSpecialFinalization',
-               'SetRoaming')
+               'SetRoaming', 'EnterPostRaceFlow')
     functions = ('ECellCall', 'EPlayRaceMovie', 'ChangeState', 'E911Call', 'EBailPursuit',
                  'EDispIntroRace', 'EFadeScreenNoLoadingBarOn', 'EFadeScreenNoLoadingBarOff', 'Fade')
     def run(name, *, sender=None, player=True, definition=None, context=None, timer=None):
@@ -179,7 +179,8 @@ def verify_script_paths(scripts):
         game = {n: logger('Game.'+n) for n in methods}
         game['GetPlayerElement'] = lambda index: 'PLAYER'+str(int(index))
         env = {n: logger(n) for n in functions}
-        env.update(Game=game, Debug={'Print': lambda *args: None})
+        env.update(Game=game, Debug={'Print': lambda *args: None},
+                   Audio={'SetFlag': logger('Audio.SetFlag')})
         message = {'Sender': sender, 'Element': {'IsPlayer': lambda self: player}, 'Name': timer}
         defaults = {n: n for n in ('call_from_mia', 'kill_engine', 'cop_spawn_trigger', 'cop_spawn_1', 'cop_spawn_2', 'bail_trigger', 'bail_pursuit', 'trigger_911')}
         defaults.update(definition or {})
@@ -227,6 +228,18 @@ def verify_script_paths(scripts):
             if calls != expected:
                 raise AssertionError(('Original conditional movie differs', name, asset, calls))
             checks.append({'script': name, 'asset': asset, 'calls': calls})
+    for shown in (False, True):
+        calls = run('stategraph_basicrace_postrace_handler_stateenter',
+                    context={'OnlinePostRaceShown': shown})
+        expected = ([] if shown else [['Game.EnterPostRaceFlow', []]]) + [
+            ['Audio.SetFlag', ['eFE_PostRaceScreen', True]]]
+        if calls != expected:
+            raise AssertionError(('Original postrace flow differs', shown, calls))
+        checks.append({'script': 'postrace_stateenter', 'already_shown': shown, 'calls': calls})
+    calls = run('stategraph_basicrace_postrace_handler_flowreadyforoutro')
+    if calls != [['ChangeState', ['outronis']]]:
+        raise AssertionError(('Original outro-ready gate differs', calls))
+    checks.append({'script': 'postrace_flowreadyforoutro', 'calls': calls})
     calls = run('stategraph_basicrace_done_handler_stateenter_2')
     if calls != [['Game.JumpToCarLot', []]]:
         raise AssertionError('Original final car-lot dispatch differs')
@@ -355,6 +368,9 @@ def generate(attributes, gameplay, dol, frontend, output):
         reward = value(f, 'CashValue')
         if reward != (10000.0 if 1 <= i <= 3 else 0.0):
             raise ValueError('Original opening prize differs')
+        no_postrace_screen = value(f, '0x40f9929f')
+        if no_postrace_screen is not (i in (0, 4)):
+            raise ValueError('Original opening NoPostRaceScreen policy differs')
         row = (key, 1 if i == 0 else 2 if i == 4 else 0, linked,
                string(value(f, 'IntroMovie', '')), string(value(f, 'OutroMovie', '')),
                string(value(f, 'IntroNIS', '')), string(outro_nis), trigger, string(preset), int(reward))
@@ -364,6 +380,7 @@ def generate(attributes, gameplay, dol, frontend, output):
                          'outro_movie': value(f, 'OutroMovie', ''), 'intro_nis': value(f, 'IntroNIS', ''),
                          'outro_nis': outro_nis, 'linked_event': f'{linked:08x}',
                          'scripted_trigger': f'{trigger:08x}', 'reward': int(reward), 'source_fields': f})
+        evidence[-1]['no_postrace_screen'] = no_postrace_screen
     cars = []
     car_evidence = []
     for (_, key), row in fe.collections.items():

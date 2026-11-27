@@ -154,6 +154,7 @@ def stage(base, research, destination, attributes=None):
                                    'source_body_sha256': digest(base/'body.nfm')}
     mapping = {
         'opening-career.nfc': 'opening-career/native-v3/opening-career.nfc',
+        'career-progression.ncp': 'career-progression/native-v1/career-progression.ncp',
         'events.nre': 'race-story/events-v3.nre',
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
@@ -166,7 +167,7 @@ def stage(base, research, destination, attributes=None):
         'opening-nis-actors.nna': 'opening-nis/native-actors-v1/opening-nis-actors.nna',
         'opening-nis-actions.nac': 'opening-nis/native-actions-v1/opening-nis-actions.nac',
         'road-network.mwt': 'street-systems/native-v1/road-network.mwt',
-        'opponents.nro': 'opening-opponents/native-v1/opening-opponents.nro',
+        'opponents.nro': 'opening-opponents/native-bin15-v2/opening-opponents.nro',
         'pursuit.npp': 'opening-pursuit/native-v1/opening-pursuit.npp',
         'breakables.nbp': 'breakable-instances/native-v1/breakables.nbp',
         'speech/cellcall10.nvs': 'opening-story-services/cellcall10-v1.nvs',

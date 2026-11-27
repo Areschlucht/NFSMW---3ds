@@ -4,7 +4,7 @@
 #include "mw_event_catalog.h"
 #include "mw_traffic.h"
 enum { MW_RACE_AI_ACTORS=3, MW_RACE_AI_POINTS=4096 };
-typedef struct {const unsigned char *data;size_t bytes;uint32_t events_at,actors_at,strings_at,strings_bytes;} MwRaceAIPack;
+typedef struct {const unsigned char *data;size_t bytes;uint32_t events_at,actors_at,strings_at,strings_bytes,event_count,actor_count;} MwRaceAIPack;
 typedef struct {uint32_t key,spawn_key,model_key;const char *model,*preset;float position[3],rotation;bool explicit_spawn;} MwRaceAISpec;
 typedef struct {float position[3];} MwRaceAIWaypoint;
 typedef struct {
@@ -32,6 +32,9 @@ typedef struct {
    a successful tick;0 blocks,1 admits. */
 typedef int (*MwRaceAIDrive)(void *,DriveState *,float *,DriveInput,float);
 bool mw_race_ai_pack_open(MwRaceAIPack *,const void *,size_t);
+/* Source-assigned opponents are present; this is not career-unlock eligibility.
+   Missing/random-only assignments do not silently select invented cars. */
+bool mw_race_ai_has_event(const MwRaceAIPack *,uint32_t event);
 bool mw_race_ai_spec(const MwRaceAIPack *,uint32_t event,unsigned,MwRaceAISpec *);
 MwRaceAITuning mw_race_ai_default_tuning(void);
 /* Startup/event-load only: bounded Dijkstra planning on genuine source road

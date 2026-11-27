@@ -19,10 +19,21 @@ this order after wheel parameter tuning:
 9. `Chassis::DoSleep` at `802446F0`.
 10. `Chassis::OnTaskSimulate` at `8024458C`, an original `blr`.
 
-The jump stabilizer remains an explicit integration gap. An implementation that
-only updates wheel timers, heat, and sleep must not claim the complete tail.
-The session's mandatory `end_physics` provider must supply the missing actual
-commands; it must not accept a dummy callback to activate source driving.
+`mw_chassis_jump_step` now recovers the numeric jump stabilizer, including its
+persistent chassis jump time/altitude, extra airborne gravity, angular damping,
+and two ground-relative alignment torques. It requires the actual collision-body
+ground plane, wheel contact count and `IsInGroundContact` output. The original
+static initialization at `8026580C..80265864` supplies graph points `(0,0)`,
+`(.4,.15)`, `(2,5)`; the native reader preserves source interpolation arithmetic.
+Both alignment torque accumulations use separately rounded multiply/add, as
+the original vector helper does, rather than a fused multiply/add.
+
+`mw_chassis_tail_apply` composes heat, jump stabilization, original Resolve and
+sleep against trial body/wheel state. It stages all state until success and
+reports wake events for the caller to commit. Wheel timers and clearing of
+chassis `+1B0/+1B4` remain the caller's earlier phases. Actual interface
+producers and session wiring are still required; this numeric helper does not
+permit an empty world callback to activate source driving.
 
 `mw_chassis_sleep_commands` accepts the original ComputeState snapshot: physical
 body matrix, local linear/angular velocities, world angular velocity, speed,
@@ -55,3 +66,9 @@ The SetCOG comparison separately passes 4096 complete original calls across all
 five previous contact counts. Reports remain private in the driving-engine
 research directory. These results are component evidence, not whole-vehicle
 trajectory parity or hardware measurements.
+
+The jump comparison additionally passes 4096 complete unchanged original calls
+with zero float-bit mismatches. Source branch counters cover extra gravity
+(278), angular damping (814), and both alignment torques (189 and 197).
+`tests/test_chassis_tail.c` verifies tail composition, source wake propagation,
+grounded timer reset, and rollback after a late body-command rejection.

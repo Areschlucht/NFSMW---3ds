@@ -75,6 +75,43 @@ explicit media phases; it is an authored native integration, not the entire
 original script machine. Rendering a NIS as a generic rotating car is not an
 original NIS implementation and must not be claimed as one.
 
+## Postrace flow before the next story segment
+
+The ordinary opening races now stop at `MW_CAREER_POST_RACE` after an admitted
+first-place finish, instead of immediately starting the next movie/NIS. The
+wallet award remains once-only at that actual finish. The application displays
+the results and calls `mw_career_outro_ready` when its Continue flow finishes.
+Waiting, saving/resuming or attempting media completion does not advance this
+phase or award additional money. The controller refuses to restart an already
+completed postrace/outro attempt; a later full replay implementation needs its
+own event lifecycle and original cash-latch reset, rather than rewinding this
+opening state after a committed award.
+
+This distinction comes from the original source consumer, not an added delay.
+`GRaceParameters::GetNoPostRaceScreen` at `801A5AF4` reads field `40F9929F`.
+Its actual five opening values are true, false, false, false, true in original
+stage order. `Game_EnterPostRaceFlow` at `801C4D98` posts `MFlowReadyForOutro`
+immediately for a career event with that flag and marks its completion bit2.
+For the ordinary events it instead calls `FE_ShowWinningPostRaceScreen` at
+`801C6980`. The original Lua postrace handler calls EnterPostRaceFlow, and its
+FlowReadyForOutro handler changes to outronis. Consequently the partial and
+scripted Razor-loss stages retain their no-screen path; no new Continue button
+is required for those stages.
+
+`tools/career_postrace_reference.py` runs the unchanged original dispatch and
+attribute getter in20 bounded cases with zero mismatches, across all five
+original flags, career/noncareer mode and present/absent current event. Original
+finalization, UI, message-kind/queue and profile lookup remain captured interface
+boundaries. The expanded Lua inspection passes22 paths, including postrace
+already-shown suppression and the explicit outro-ready handler. These checks
+establish dispatch and source policy, not the entire original frontend result
+animation, native message scheduler or all restart/replay semantics.
+
+`MW_CAREER_POST_RACE` is appended as phase8, preserving all previously saved
+NCS1 phase0..7 meanings. Existing saves still load; a new save in postrace is
+resumable only by versions understanding phase8. The original packet remains
+byte-identical, and the exporter additionally verifies all five source policies.
+
 ## Partial race and Razor loss are not normal wins
 
 The first partial event's original player-only call_from_mia trigger is

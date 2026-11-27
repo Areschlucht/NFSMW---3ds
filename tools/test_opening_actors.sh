@@ -14,6 +14,7 @@ trap 'rm -f -- "$test_binary"' EXIT
  "$project_dir/source_bmw/mw_race_ai.c" "$project_dir/source_bmw/mw_pursuit.c" \
  "$project_dir/source_bmw/mw_traffic.c" "$project_dir/source_bmw/mw_event_catalog.c" \
  "$project_dir/source_bmw/mw_race_progress.c" "$project_dir/source_bmw/mw_playable_race.c" \
+ "$project_dir/source_bmw/mw_race_countdown.c" \
  "$project_dir/source_bmw/mw_race_session.c" "$project_dir/source_bmw/mw_alias.c" \
  "$project_dir/source_bmw/mw_story_tutorial.c" "$project_dir/source_bmw/driving_controller.c" \
  -lm -o "$test_binary"

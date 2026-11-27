@@ -1,6 +1,7 @@
 #ifndef MW_PLAYABLE_RACE_H
 #define MW_PLAYABLE_RACE_H
 #include "mw_race_session.h"
+#include "mw_race_countdown.h"
 
 /* Practical native-port detector, NOT the recovered GameCube actor narrowphase.
    Source coordinates are (X,Y horizontal,Z up). Radius expands source gate
@@ -17,6 +18,8 @@ typedef struct {
     uint64_t countdown_us;
     float previous_source[3], actor_radius;
     uint32_t last_gate;
+    bool source_countdown;
+    MwRaceCountdown countdown;
 } MwPlayableRace;
 typedef struct {
     MwRaceEvent event; /* Last accepted event this step, or MW_RACE_IGNORED. */
@@ -24,6 +27,7 @@ typedef struct {
     unsigned crossed;
     bool started, finished;
     double finish_fraction; /* [0,1] of the current running motion segment. */
+    MwRaceCountdownCommands countdown;
 } MwPlayableRaceUpdate;
 
 /* All views/session storage must stay alive and unmoved. Initialize to zero.
@@ -35,6 +39,18 @@ bool mw_playable_race_admit(MwPlayableRace *,bool render,bool collision,bool act
 /* Caller chooses countdown policy AFTER required movies/intro complete. This
    code invents no original countdown duration or automatic movie skip. */
 bool mw_playable_race_countdown(MwPlayableRace *,uint64_t duration_us,const float source_position[3]);
+/* Source countdown policy, using the explicit pause-aware original 4000Hz
+   clock. Begin requests input lock; first source_update emits3. Missed updates
+   do not skip digits. The GO notification starts the session without sweeping
+   across frozen countdown time; only subsequent running updates move the race.
+   source_tick is an external clock provider, not synthesized from wall time.
+   frontend_ready requires original group/main/shadow admission. The commands
+   require actual UI/audio/controller consumers; they do not claim submission. */
+bool mw_playable_race_source_countdown(MwPlayableRace *,uint32_t source_tick,
+    const float source_position[3],MwRaceCountdownCommands *);
+bool mw_playable_race_source_update(MwPlayableRace *,uintptr_t actor,
+    const float source_position[3],uint64_t delta_us,uint32_t source_tick,
+    bool frontend_ready,MwPlayableRaceUpdate *);
 /* Move the controlled actor only in RUNNING. During COUNTDOWN hold its pose.
    Sweeps can accept several sequential gates in chronological order. Finishing
    stops elapsed time at the interpolated hit, not at the end of the frame.

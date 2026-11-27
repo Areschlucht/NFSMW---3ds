@@ -43,4 +43,25 @@ bool mw_chassis_sleep_apply(const MwChassisSleepInput *,MwOriginalRigidBody *,
  * outside staging the original heat cools toward its source minimum. */
 bool mw_chassis_tire_heat(float current_heat,uint32_t common_flags,
     const float *source_longitudinal_slip,uint32_t wheel_count,float seconds,float *next_heat);
+typedef struct {float jump_time,jump_altitude;} MwChassisJumpState;
+typedef struct {
+    float body_matrix[16],linear_velocity[3],local_angular_velocity[3],inertia[3];
+    float ground_plane[4],mass,speed,seconds;
+    uint32_t contact_count;
+    bool collision_body_present,is_in_ground_contact;
+} MwChassisJumpInput;
+typedef struct {bool wrench_present;float force[3],torque[3];} MwChassisJumpOutput;
+/* Original DoJumpStabilizer80245960, with actual ICollisionBody ground plane,
+ * wheel contact count and IsInGroundContact producer outputs. Persistent jump
+ * time/altitude are chassis+88/+8C, distinct from each wheel's air timer. */
+bool mw_chassis_jump_step(MwChassisJumpState *,const MwChassisJumpInput *,MwChassisJumpOutput *);
+typedef struct {MwChassisJumpState jump;float tire_heat;} MwChassisTailState;
+typedef struct {MwChassisJumpOutput jump;MwChassisSleepOutput sleep;bool wake_event;} MwChassisTailOutput;
+/* Remaining numerical task tail AFTER caller updates Wheel timers, clears
+ * chassis+1B0/+1B4 and passes the original no-op Tire::EndFrame calls. Performs
+ * heat -> jump stabilizer -> Resolve -> sleep, preserving actual snapshots and
+ * staging state/body/wheel changes atomically. Events remain caller-owned. */
+bool mw_chassis_tail_apply(MwChassisTailState *,const MwChassisJumpInput *,
+    const MwChassisSleepInput *,const float longitudinal_slip[4],
+    MwOriginalRigidBody *,float wheel_angular_speed[4],MwChassisTailOutput *);
 #endif

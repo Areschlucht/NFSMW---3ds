@@ -49,3 +49,38 @@ and sleep. Every branch clears 0x400. Wall contact sets flag 4
 regardless of whether a positive impulse event is emitted. A caller must not
 clear that flag after contact response or silently report a missing collision
 phase as successful.
+
+## Ordered body/ground response
+
+`mw_body_world_ground` now implements the complete numerical
+`RigidBody::ResolveGroundCollision` (80235AA8). Its 48-byte packet layout carries
+source lever, body material, normal, penetration, local arm and surface material.
+The API takes the resolved surface `GROUND_FRICTION` explicitly and retains
+source packet order. The port bounds an input batch to 32 packets; that is a
+portable API budget, not a claim about a source maximum.
+
+The helper applies original ground elasticity, ground moment scale and friction
+pair, then runs the original 16-pass body response. Separating packets are
+skipped. The first reacting packet commits velocity/angular velocity and one
+original ground collision event; later packets are not solved or summed. The
+source event uses the producer's local arm unchanged. This function does not
+translate position or set wall collision flag 4. Penetration correction belongs
+to its actual caller, outside this helper.
+
+`tools/vehicle_body_ground_reference.py` compares the entire unchanged original
+function, with an independently executed source Moment constructor. The harness
+has optional original attribute/body-spec inputs and alternates original
+coefficients with wider stress inputs. Source packet geometry and ordering are
+explicit inputs; generated stress contacts are not advertised as real map
+contact traces. Source 2D admission still needs its original WWorldPos sampling,
+packet sorting and position correction; source 3D instance and OBB paths remain
+separate requirements. The audited 2D caller admits at most 16 packets, records
+its actual contact count, sorts descending penetration (retaining equal ties in
+the small insertion-sort path), solves, then applies its separate correction.
+
+Ground comparison results: 2,048 stress cases and 2,048 mixed source/stress cases
+both pass with zero mismatches. Each run exercises 2,577 source packet queries,
+1,317 emitted events, 731 no-reaction batches, and successful selection at every
+index 0 through 7. Mixed fixtures include all 63 exported original body profiles
+and all 47 original SimSurface ground-friction collections. These are complete
+solver-call comparisons, not whole-car trajectories or completed map collision.

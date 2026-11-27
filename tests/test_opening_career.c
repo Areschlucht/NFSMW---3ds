@@ -31,6 +31,15 @@ int main(int argc,char **argv)
         assert(s.step==i);media(&s,&p);MwCareer unchanged=s;
         assert(!mw_career_race_result(&s,&p,keys[i],false)&&!memcmp(&s,&unchanged,sizeof(s)));assert(!mw_career_race_result(&s,&p,keys[0],true));
         assert(mw_career_race_result(&s,&p,keys[i],true)&&s.cash==i*10000);assert(!mw_career_race_result(&s,&p,keys[i],true));
+        assert(s.step==i&&s.phase==MW_CAREER_POST_RACE&&!mw_career_media(&s,&p));
+        assert(mw_career_save(&s,&p,save,sizeof(save)));
+        MwCareer postrace;assert(mw_career_load(&postrace,&p,71,save,sizeof(save)));
+        assert(postrace.phase==MW_CAREER_POST_RACE&&postrace.cash==i*10000);
+        MwCareer stayed=postrace;assert(!mw_career_media_finished(&postrace,&p));
+        assert(!mw_career_retry(&postrace,&p)&&!memcmp(&stayed,&postrace,sizeof(stayed)));
+        assert(mw_career_tick(&postrace,&p,UINT64_MAX)&&!memcmp(&stayed,&postrace,sizeof(stayed)));
+        assert(!mw_career_race_result(&postrace,&p,keys[i],true)&&postrace.cash==i*10000);
+        assert(mw_career_outro_ready(&s,&p)&&!mw_career_outro_ready(&s,&p));
     }
     assert(s.step==3&&s.phase==MW_CAREER_OUTRO_NIS&&!strcmp(mw_career_media(&s,&p),"EndingNis03"));
     assert(mw_career_media_finished(&s,&p)&&s.step==4);assert(!strcmp(mw_career_media(&s,&p),"storyfmv_pin11"));media(&s,&p);
@@ -45,6 +54,6 @@ int main(int argc,char **argv)
     for(unsigned i=0;i<128;i++)for(unsigned bit=0;bit<8;bit++){memcpy(bad,save,128);bad[i]^=1u<<bit;assert(!mw_career_load(&resumed,&p,71,bad,128));assert(!memcmp(&resumed,&sentinel,sizeof(resumed)));}
     memcpy(bad,save,128);put(bad+24,MW_CAREER_RACING);put(bad+12,crc(bad+16,112));assert(!mw_career_load(&resumed,&p,71,bad,128));
     MwCareerPack before=p;raw[bytes-1]^=1;assert(!mw_career_pack_open(&p,raw,bytes)&&!memcmp(&p,&before,sizeof(p)));
-    free(raw);puts("Opening career: source five-stage order, media/NIS, partial8s+3s, finalengine-loss1s, three once-only10000 wins, authentic affordable car purchase and1024 save corruptions passed.");
+    free(raw);puts("Opening career: source five-stage order, media/NIS, partial8s+3s, finalengine-loss1s, source postrace screen gating, three once-only10000 wins, authentic affordable car purchase and1024 save corruptions passed.");
     return 0;
 }

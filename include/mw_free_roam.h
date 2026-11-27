@@ -11,4 +11,8 @@ bool mw_free_roam_get(const MwFreeRoam *,uint32_t,MwDestination *);
 /* Explicit 3DS interaction-prompt proximity, using the source center/radius.
    This is not the original actor narrowphase or a race checkpoint detector. */
 bool mw_free_roam_near(const MwFreeRoam *,const float source_position[3],MwDestination *);
+/* Filter before distance selection so a locked overlapping race cannot hide
+   an available shop/safehouse. NULL predicate admits all destinations. */
+bool mw_free_roam_near_allowed(const MwFreeRoam *,const float source_position[3],
+    bool (*allowed)(void *,const MwDestination *),void *,MwDestination *);
 #endif

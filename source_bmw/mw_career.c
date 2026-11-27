@@ -77,9 +77,11 @@ static bool car_exists(const MwCareerPack *p,uint32_t key,MwCareerCar *out)
 }
 static bool valid(const MwCareer *s,const MwCareerPack *p)
 {
-    if(!s||!p||!p->data||!s->alias_id||s->step>5||s->phase<MW_CAREER_INTRO_MOVIE||s->phase>MW_CAREER_FREE_ROAM||s->flags>31)return false;
-    if((s->step==5)!=(s->phase>=MW_CAREER_CAR_CHOICE)||(!s->cash_known&&s->cash))return false;
-    if(s->phase<MW_CAREER_CAR_CHOICE&&s->selected_car)return false;
+    if(!s||!p||!p->data||!s->alias_id||s->step>5||s->phase<MW_CAREER_INTRO_MOVIE||s->phase>MW_CAREER_POST_RACE||s->flags>31)return false;
+    bool car_phase=s->phase==MW_CAREER_CAR_CHOICE||s->phase==MW_CAREER_FREE_ROAM;
+    if((s->step==5)!=car_phase||(!s->cash_known&&s->cash))return false;
+    if(!car_phase&&s->selected_car)return false;
+    if(s->phase==MW_CAREER_POST_RACE&&(s->step<1||s->step>3||!s->cash_known))return false;
     if(s->selected_car&&!car_exists(p,s->selected_car,NULL))return false;
     if(s->phase==MW_CAREER_FREE_ROAM){if(!s->cash_known||!s->owned_car||s->owned_car!=s->selected_car)return false;}
     else if(s->owned_car)return false;
@@ -138,10 +140,19 @@ bool mw_career_race_result(MwCareer *s,const MwCareerPack *p,uint32_t event,bool
     if(!valid(s,p)||s->phase!=MW_CAREER_RACING||s->step<1||s->step>3||!won)return false;
     MwCareerStage stage;mw_career_stage(p,s->step,&stage);if(event!=stage.event)return false;
     if(!s->cash_known)return false;
-    s->cash+=stage.reward;post(s,p);return true;
+    /* Original NoPostRaceScreen40F9929F is false for opening stages1..3.
+       The actual postrace flow emits FlowReadyForOutro only after its screen,
+       rather than progressing directly from the finish notification. */
+    s->cash+=stage.reward;s->timer_us=0;s->flags=0;s->phase=MW_CAREER_POST_RACE;return true;
 }
+bool mw_career_outro_ready(MwCareer *s,const MwCareerPack *p)
+{if(!valid(s,p)||s->phase!=MW_CAREER_POST_RACE)return false;post(s,p);return true;}
 bool mw_career_retry(MwCareer *s,const MwCareerPack *p)
-{if(!valid(s,p)||s->step>=5)return false;begin(s,p);return true;}
+{
+    if(!valid(s,p)||s->step>=5||s->phase==MW_CAREER_POST_RACE||
+       s->phase==MW_CAREER_OUTRO_NIS||s->phase==MW_CAREER_OUTRO_MOVIE)return false;
+    begin(s,p);return true;
+}
 bool mw_career_trigger_enter(MwCareer *s,const MwCareerPack *p,uint32_t trigger)
 {
     if(!valid(s,p)||s->phase!=MW_CAREER_RACING||s->step>=5)return false;

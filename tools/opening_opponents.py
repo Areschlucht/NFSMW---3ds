@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Recover true opening opponent identities and explicit original spawn refs."""
+"""Recover true opponent identities; optionally include source-assigned bin15.
+
+Empty PresetRide rows are audited and excluded, never assigned invented cars.
+The runtime's existing null-spawn grid and racing AI remain native adapters.
+"""
 import argparse,hashlib,json,math,struct,zlib
 from pathlib import Path
 from gameplay_packages import GameplayPackages,dol_labels
@@ -54,9 +58,28 @@ def build(a):
     def string(s):
         if s not in lookup:lookup[s]=len(strings);strings.extend(s.encode('ascii')+b'\0')
         return lookup[s]
-    for event in EVENTS:
+    selected=list(EVENTS);excluded=[];bin15_fields=[]
+    if getattr(a,'bin15',False):
+        bf=fields(0x0f481601)
+        # Actual bin15 WorldRaces and Blacklist-rival race references, not all
+        # similarly named child collections or a fabricated availability list.
+        for field_key in (0xa7ef40ef,0xd5a174aa):
+            source=checked(bf[field_key]);bin15_fields.append(source)
+            for v in source['value']['values']:
+                key=int(v['raw_hex'],16)
+                if key not in selected:selected.append(key)
+    emitted=[]
+    for event in selected:
         ef=fields(event);owner=checked(ef[vlt_hash('Opponents')]);keys=[int(v['raw_hex'],16) for v in owner['value']['values']]
         if not 1<=len(keys)<=3:raise ValueError('Unexpected original opponent count')
+        assignments=[(key,fields(key)) for key in keys]
+        missing=[{'actor':f'{key:08x}','preset_field':checked(f[vlt_hash('PresetRide')])}
+                 for key,f in assignments if not f[vlt_hash('PresetRide')]['value']]
+        if missing:
+            if event in EVENTS:raise ValueError('Opening preset unexpectedly absent')
+            excluded.append({'event':f'{event:08x}','reason':'Original PresetRide is empty; source random-opponent vehicle selector is not recovered',
+                             'opponents':owner,'missing_assignments':missing})
+            continue
         first=len(actors)
         for key in keys:
             f=fields(key);preset=checked(f[vlt_hash('PresetRide')])['value'];pr=presets[preset];at=pr['file_offset']
@@ -76,8 +99,11 @@ def build(a):
                 'preset_record':pr,'opponent_fields':f,'spawn_ref':checked(f[0xfb84be75]),'explicit_spawn':bool(spawn),'spatial':spatial,
                 'null_ref_policy':'native start-grid adapter; source road-grid placement still unported' if not spawn else ''})
         events.append(struct.pack('<4I',event,first,len(keys),0))
+        emitted.append(f'{event:08x}')
     data=bytearray(128)+b''.join(events)+b''.join(actors)+strings
-    struct.pack_into('<4s7I',data,0,b'NRO1',1,len(data),0,5,128,208,len(actors))
+    extended=getattr(a,'bin15',False)
+    struct.pack_into('<4s7I',data,0,b'NRO2' if extended else b'NRO1',2 if extended else 1,
+                     len(data),0,len(events),128,128+len(events)*16,len(actors))
     data[32:64]=bytes.fromhex(GAMEPLAY_SHA);data[64:96]=bytes.fromhex(ATTR_SHA);data[96:128]=bytes.fromhex(PRESET_SHA)
     # Strings shape is inferred from fixed event/actor record counts.
     struct.pack_into('<I',data,12,zlib.crc32(data[16:]))
@@ -86,16 +112,20 @@ def build(a):
     out.write_bytes(data)
     im=DolImage(dol)
     pose_cases=verify_pose_window(dol,positions+[[0.,0.,0.],[-0.,-0.,-0.],[1.,-2.,3.],[-8192.,16384.,-32768.]]) if a.verify_original else 0
-    report={'schema':1,'bytes':len(data),'sha256':sha(data),'events':len(events),'actors':len(actors),'source_fields':evidence,'original_pose_cases':pose_cases,
+    report={'schema':2 if extended else 1,'bytes':len(data),'sha256':sha(data),'events':len(events),'event_keys':emitted,
+      'actors':len(actors),'bin15_event_reference_fields':bin15_fields,'excluded_events':excluded,
+      'source_fields':evidence,'original_pose_cases':pose_cases,
       'consumer_windows':[{'start':f'{x:08x}','end':f'{y:08x}','sha256':sha(im.read(x,y-x))} for x,y in ((0x801c2a24,0x801c2a98),(0x801c2bb8,0x801c2c50),(0x801c2c50,0x801c2d20))],
       'limits':['True original event/opponent/preset/model identities','Explicit nonzero FB84BE75 is consumed as Position/Rotation; source->native(-Y,Z,X)',
        'Null source refs use original road navigator at source7-unit spacing plus bounds-derived lateral placement; native grid is an adapter, not recovered original positions',
        'Original source preset kits/rims/vinyl and AI behavior are not implied by native model availability']}
     (a.output/'manifest.json').write_text(json.dumps(report,indent=2)+'\n')
-    print(json.dumps({'events':5,'actors':len(actors),'bytes':len(data),'sha256':sha(data)}))
+    print(json.dumps({'events':len(events),'actors':len(actors),'excluded_events':len(excluded),
+                      'bytes':len(data),'sha256':sha(data)}))
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('gameplay','attributes','dol','presets','preset-manifest','output'):p.add_argument('--'+n,type=Path,required=True)
     p.add_argument('--verify-original',action='store_true')
+    p.add_argument('--bin15',action='store_true',help='Include exact bin15 assignments; audit/exclude empty original presets')
     build(p.parse_args())
