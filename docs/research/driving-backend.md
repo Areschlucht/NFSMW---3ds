@@ -28,7 +28,7 @@ zero, or choose ground contacts. Existing runtime initialization supplies the
 source wheel scalar constructors, steering histories and assist constructor
 state. Actual ground/material queries are still required on subsequent ticks.
 
-Supply `MwDrivingCallbacks` with all three transaction callbacks and all four
+Supply `MwDrivingCallbacks` with all three transaction callbacks and all five
 required runtime callbacks. `begin` receives a private actor copy, allowing the
 application's `after_body_tick` to generate source geometries after integration.
 The bridge invokes source primitive preparation after `before_body_tick`, before
@@ -65,3 +65,10 @@ events; source cached vehicle interface/tuning/settings providers; source input
 policies; and whole-vehicle trajectory comparisons. The original wall-contact and
 ModifyCollision components are callable through `mw_vehicle_world`, but their
 existence alone does not close these application phases.
+
+The runtime now requires an `after_physics_tick` callback after wheel/chassis body
+commands and before collision state end. The backend bridges its context just
+like producer/world/query callbacks. Missing tails reject before time admission.
+`mw_driving_session` supplies source state ownership and staged common producers,
+while complete world response and remaining original airborne/heat/sleep task
+consumers stay mandatory. See `driving-session.md` and `chassis-task-tail.md`.

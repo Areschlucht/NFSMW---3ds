@@ -8,7 +8,8 @@ static bool finite_vector(const float *v,size_t n){for(size_t i=0;i<n;i++)if(!is
 float mw_driving_backend_step_seconds(void){return 0.01666666753590107f;}
 static bool callbacks_ready(const MwDrivingCallbacks *c){
     return c&&c->begin&&c->commit&&c->abort&&c->runtime.produce&&
-        c->runtime.before_body_tick&&c->runtime.after_body_tick&&c->runtime.query;
+        c->runtime.before_body_tick&&c->runtime.after_body_tick&&c->runtime.query&&
+        c->runtime.after_physics_tick;
 }
 bool mw_driving_backend_open(MwDrivingBackend *out,const MwDrivingAssets *a){
     if(!out||out->loaded||!a||!a->runtime.data||a->runtime.bytes!=1084||
@@ -94,12 +95,21 @@ bool mw_driving_backend_start(MwDrivingBackend *b,const MwOriginalRigidBody *bod
 typedef struct {const MwDrivingCallbacks *c;MwVehicleWorldActor *actor;} Bridge;
 static bool before(void *context,MwOriginalRigidBody *body,float dt){
     Bridge *b=context;
-    return b->c->runtime.before_body_tick(b->c->runtime.context,body,dt)&&mw_vehicle_world_prepare(b->actor,body);
+    if(!b->c->runtime.before_body_tick(b->c->runtime.context,body,dt))return false;
+    /* Original RigidBody::OnBeginFrame80234A44 branches around BOTH
+       Primitive::Prepare and DoIntegration for Volatile::state==2. */
+    return body->status==2||mw_vehicle_world_prepare(b->actor,body);
 }
 static bool after(void *context,const MwOriginalRigidBody *old,MwOriginalRigidBody *body,float dt){Bridge *b=context;return b->c->runtime.after_body_tick(b->c->runtime.context,old,body,dt);}
 static bool produce(void *context,const MwVehicleRuntimeParams *p,const MwVehicleRuntimeState *s,const MwVehicleRuntimeInput *in,MwVehicleRuntimeProduced *out){Bridge *b=context;return b->c->runtime.produce(b->c->runtime.context,p,s,in,out);}
 static bool query(void *context,unsigned wheel,const MwPhysicsContactVector *p,const MwPhysicsContactVector *v,MwVehicleDynamicsQuery *out){Bridge *b=context;return b->c->runtime.query(b->c->runtime.context,wheel,p,v,out);}
 static bool directions(void *context,const float m[16],float turns,float track,float base,MwPhysicsContactVector out[4]){Bridge *b=context;return b->c->runtime.steer_directions(b->c->runtime.context,m,turns,track,base,out);}
+static bool physics_tail(void *context,const MwVehicleRuntimeParams *p,
+    const MwVehicleRuntimeInput *in,const MwVehicleRuntimeProduced *v,
+    MwVehicleRuntimeState *s,MwVehicleRuntimeOutput *out){
+    Bridge *b=context;
+    return b->c->runtime.after_physics_tick(b->c->runtime.context,p,in,v,s,out);
+}
 MwDrivingAdvance mw_driving_backend_advance(MwDrivingBackend *b,const MwVehicleRuntimeInput *raw,
     float elapsed,unsigned maximum,const MwDrivingCallbacks *c){
     MwDrivingAdvance result={.status=MW_DRIVING_NOT_READY,.remaining_seconds=b?b->debt_seconds:0};
@@ -115,7 +125,7 @@ MwDrivingAdvance mw_driving_backend_advance(MwDrivingBackend *b,const MwVehicleR
         MwVehicleRuntimeState state=b->state;MwVehicleWorldActor actor=b->actor;MwVehicleRuntimeOutput output;
         MwVehicleRuntimeInput input=*raw;input.seconds=dt;input.source_time=b->source_clock;
         Bridge bridge={c,&actor};MwVehicleRuntimeHooks h=c->runtime;
-        h.context=&bridge;h.before_body_tick=before;h.after_body_tick=after;h.produce=produce;h.query=query;h.steer_directions=c->runtime.steer_directions?directions:NULL;
+        h.context=&bridge;h.before_body_tick=before;h.after_body_tick=after;h.produce=produce;h.query=query;h.steer_directions=c->runtime.steer_directions?directions:NULL;h.after_physics_tick=physics_tail;
         if(!c->begin(c->runtime.context,&actor,&state)||!mw_vehicle_runtime_step(&b->params,&input,&state,&output,&h)){
             c->abort(c->runtime.context);result.status=MW_DRIVING_SOURCE_REJECTED;break;
         }

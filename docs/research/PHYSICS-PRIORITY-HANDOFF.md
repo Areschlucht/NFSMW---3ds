@@ -63,3 +63,41 @@ Audio and roster handoffs retain completed work under game-audio and all-native-
 cars/v7:80converted+rootBMW81roadpackages/all38PlayerUsable, original53music
 segments/5verifiedUIcues/Ginsu sourcegraincore. Do not continue audio features
 until the driving priority is handled or the user changes it.
+
+## 2026-11-27 resumed integration checkpoint
+
+Continue the existing devbuild, never the unrelated original-racer demo.
+Current app controller remains gated: no new playable physics release is claimed.
+
+Added mw_driving_session owning trial/committed source owner/body/wheel/heat state,
+mandatory real world/tail transactions, surface pointer rebinding and rollback.
+Runtime/backend now require and forward after_physics_tick after source chassis
+commands, before collision_end. Missing tails reject before admitting scheduler
+work. Session composes input producers, wheel queries, body reset/gravity and
+wheel timers. Complete world and remaining tail are still explicit providers.
+
+Completed unchanged-original comparisons in this checkpoint:
+- Wall response4096 calls/2058events; fixed fused operation order of event arm.
+- Collider region/barriers1024 cases/1519admissions.
+- Wheel world1104 queries,736 UpdatePosition prefixes,368 InitPosition prefixes,
+  141sticky cases using100 actual CIs. Original attribute-registry identity
+  lookup remains a supplied boundary.
+- Spawn512 ground placements,126 constructors,252 resets,63body profiles.
+- Renderer512 original pose windows/512 BND model offsets. Original output axes
+  are native(z,-x,y), not viewer swap-XZ. No prototype ground offset.
+- Chassis sleep4096, tire heat4096, body Damp4096, SetCOG4096.
+These are component/boundary comparisons, not full sequential driving parity.
+
+Host runtime/backend/session/wheel contract tests pass; runtime/backend also
+pass ASan/UBSan. Source phase counters and rejected-provider tests do not stand
+in for a complete source world implementation. Eleven new/changed physics
+modules were checked with the actual 3DS ARMv6K compiler and strict warnings.
+
+Required next: actual DoJumpStabilizer before DoSleep; complete world OBB/object,
+ground constraints, dynamic pairs and owner collision event consumption; source
+ordered world transactions using real caches; source wheel initialization at
+spawn; complete trajectory harness; finally activate current app main and use
+actual body pose/render-origin conversion. No silent/no-op callback closes gates.
+
+Authored source/docs/tests are backed up separately from private game inputs.
+The separate original-racer directory is preserved and excluded from this work.

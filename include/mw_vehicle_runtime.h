@@ -40,6 +40,14 @@ enum {
 };
 typedef struct {
     uint32_t present;
+    /* Physics-task Chassis::SetCOG, after SimStart and before ComputeState. */
+    bool local_cg_present;
+    float local_cg[3];
+    /* Original Input task has already normalized/reversed/coast-braked pad
+       controls. Only this explicit producer can request source auto-reverse. */
+    bool processed_controls_present,source_gear_requested;
+    float source_throttle,source_brake,source_handbrake,source_steering;
+    unsigned source_requested_gear;
     /* These original interface/timer/effect outputs are not raw input gains.
        Runtime overwrites only independently recovered body/wheel/raw fields. */
     MwPhysicsTransmissionEngineStepInput engine;
@@ -53,6 +61,7 @@ typedef struct {
     const MwPlayerCollisionInput *collision_events;
     size_t collision_event_count;
 } MwVehicleRuntimeProduced;
+typedef struct MwVehicleRuntimeOutput MwVehicleRuntimeOutput;
 typedef struct {
     /* Producer and body/world/query callbacks are required. Until source producers/
        constraints+collisions are implemented, the full backend stays gated.
@@ -69,8 +78,14 @@ typedef struct {
     const MwPhysicsSuspensionMath *suspension_math;
     const MwPhysicsContactMath *contact_math;
     const MwVehicleMechanicalMath *mechanical_math;
+    /* Original Physics task tail, after DoWheelForces and its body commands.
+       The produced common-state snapshot predates those commands. Wheel timers,
+       heat and Chassis::DoSleep belong here and must stage external state. */
+    bool (*after_physics_tick)(void *,const MwVehicleRuntimeParams *,
+        const MwVehicleRuntimeInput *,const MwVehicleRuntimeProduced *,
+        MwVehicleRuntimeState *,MwVehicleRuntimeOutput *);
 } MwVehicleRuntimeHooks;
-typedef struct {
+struct MwVehicleRuntimeOutput {
     MwVehicleDynamicsOutput contacts;
     MwVehicleMechanicalOutput mechanical;
     MwPlayerAssistOutput assists; /* ChargeGameBreaker command commits after success. */
@@ -78,7 +93,7 @@ typedef struct {
     float steering_turns;
     unsigned body_force_calls;
     bool wake_event,engine_blown_event;
-} MwVehicleRuntimeOutput;
+};
 /* Original DoWheelForces8024AED8..8024B168 late scalar/vector commands.
    Original contact-stage outputs are required; commands are not applied here. */
 typedef struct {

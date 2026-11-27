@@ -20,6 +20,12 @@ static bool after_immobile(void *c,const MwOriginalRigidBody *old,MwOriginalRigi
     return false; /* Stop after observation; outer trial must still roll back. */
 }
 static bool directions(void *c,const float m[16],float t,float w,float b,MwPhysicsContactVector o[4]){(void)c;(void)m;(void)t;(void)w;(void)b;(void)o;assert(0);return false;}
+static bool tail_unreachable(void *c,const MwVehicleRuntimeParams *p,
+    const MwVehicleRuntimeInput *in,const MwVehicleRuntimeProduced *v,
+    MwVehicleRuntimeState *s,MwVehicleRuntimeOutput *out){
+    (void)c;(void)p;(void)in;(void)v;(void)s;(void)out;
+    assert(0);return false; /* These rollback tests reject before Physics tail. */
+}
 static bool query(void *c,unsigned i,const MwPhysicsContactVector *p,const MwPhysicsContactVector *v,MwVehicleDynamicsQuery *q){(void)c;(void)i;(void)p;(void)v;(void)q;assert(0);return false;}
 static float power(float a,float b,void *c){(void)a;(void)b;(void)c;assert(0);return 0;}
 static float sine(float a,void *c){(void)a;(void)c;assert(0);return 0;}
@@ -38,9 +44,13 @@ int main(int argc,char **argv){
     MwOriginalRigidBody b={.inverse_mass=p.body.inverse_mass};memcpy(b.inertia,p.body.inertia,sizeof(b.inertia));memcpy(b.local_cg,p.local_cg,sizeof(b.local_cg));float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};assert(mw_original_rigid_body_set_orientation(&b,identity));b.velocity[2]=3;
     MwPhysicsTransmissionEngineStepState engine={0};MwVehicleRuntimeState state;assert(mw_vehicle_runtime_init(&state,&p,&b,&engine));MwVehicleRuntimeState saved=state;
     MwVehicleRuntimeOutput out,unchanged;memset(&out,0x5a,sizeof(out));unchanged=out;
-    MwVehicleRuntimeInput in={.seconds=1.f/60,.source_time=1};MwPhysicsSuspensionMath sm={power,0};MwPhysicsContactMath cm={.sine=sine};MwVehicleRuntimeHooks h={.produce=produce,.steer_directions=directions,.before_body_tick=before,.after_body_tick=after,.query=query,.suspension_math=&sm,.contact_math=&cm};
+    MwVehicleRuntimeInput in={.seconds=1.f/60,.source_time=1};MwPhysicsSuspensionMath sm={power,0};MwPhysicsContactMath cm={.sine=sine};MwVehicleRuntimeHooks h={.produce=produce,.steer_directions=directions,.before_body_tick=before,.after_body_tick=after,.query=query,.after_physics_tick=tail_unreachable,.suspension_math=&sm,.contact_math=&cm};
     assert(!mw_vehicle_runtime_step(&p,&in,&state,&out,&h));assert(stage==3);assert(!memcmp(&state,&saved,sizeof(state)));assert(!memcmp(&out,&unchanged,sizeof(out)));
     stage=0;h.query=0;assert(!mw_vehicle_runtime_step(&p,&in,&state,&out,&h));assert(stage==0);assert(!memcmp(&state,&saved,sizeof(state)));
+    stage=0;h.query=query;h.after_physics_tick=NULL;
+    assert(!mw_vehicle_runtime_step(&p,&in,&state,&out,&h)&&stage==0);
+    assert(!memcmp(&state,&saved,sizeof(state))&&!memcmp(&out,&unchanged,sizeof(out)));
+    h.after_physics_tick=tail_unreachable;
     /* Original frozen-state dispatch must not invoke the integrator's
        velocity-clearing branch, while still admitting the post-body phase. */
     state=saved;state.body.status=2;state.body.angular_velocity[1]=.25f;

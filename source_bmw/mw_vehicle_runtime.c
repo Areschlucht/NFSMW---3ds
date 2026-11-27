@@ -93,6 +93,7 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     MwVehicleRuntimeState s=*state;MwVehicleRuntimeOutput o={0};MwVehicleRuntimeProduced v={0};
     /* Source SimStart integrates previous interval, then world collision phase.
        Producer is called after that phase, as source Physics task is later. */
+    if(!h->after_physics_tick)return false;
     if(!h->before_body_tick(h->context,&s.body,raw->seconds))return false;
     MwOriginalRigidBody previous=s.body;
     /* Original OnBeginFrame80234A44 skips DoIntegration for state2. The
@@ -101,11 +102,34 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     if(s.body.status!=2&&!mw_original_rigid_body_integrate(&s.body,raw->seconds))return false;
     if(!h->after_body_tick(h->context,&previous,&s.body,raw->seconds))return false;
     if(!h->produce(h->context,p,&s,raw,&v)||(v.present&MW_RUNTIME_REQUIRED_PRODUCERS)!=MW_RUNTIME_REQUIRED_PRODUCERS||!v.body_before_engine||!v.engine_before_suspension)return false;
+    if(v.local_cg_present){
+        for(unsigned i=0;i<3;i++)if(!isfinite(v.local_cg[i]))return false;
+        /* Original SetCenterOfGravity80266D08 is a direct XYZ copy, after
+           this interval's body/world phase and before common wheel state. */
+        memcpy(s.body.local_cg,v.local_cg,sizeof(s.body.local_cg));
+    }
     if(v.collision_event_count&&!v.collision_events)return false;
     for(size_t event_index=0;event_index<v.collision_event_count;event_index++)if(!mw_player_collision_event(&s.collision,v.collision_events+event_index))return false;
     /* Manual request acceptance still requires its actual original policy. */
     if(raw->gear_requested)return false;
     float throttle=clamp(raw->throttle,0,1),brake=clamp(raw->brake,0,1),handbrake=clamp(raw->handbrake,0,1);
+    float steering=clamp(raw->steering,-1,1);
+    MwPhysicsTransmissionGearEvent input_gear_event={0};
+    if(v.processed_controls_present){
+        float values[]={v.source_throttle,v.source_brake,v.source_handbrake,v.source_steering};
+        for(unsigned i=0;i<4;i++)if(!isfinite(values[i]))return false;
+        if(values[0]<0||values[0]>1||values[1]<0||values[1]>1||values[2]<0||values[2]>1||values[3]<-1||values[3]>1)return false;
+        throttle=values[0];brake=values[1];handbrake=values[2];steering=values[3];
+    }
+    if(v.source_gear_requested){
+        if(!v.processed_controls_present||!v.gear_request_authorized)return false;
+        MwPhysicsTransmissionShiftState shift={s.engine.mechanical.gear_slot,s.engine.mechanical.clutch.mode,s.engine.mechanical.shift_delay};
+        unsigned previous_gear=shift.gear_slot;
+        if(!mw_physics_transmission_commit_gear(&shift,(int)v.source_requested_gear,p->ratios,p->powertrain.mechanical.gear_count,p->powertrain.shift_speed))return false;
+        s.engine.mechanical.gear_slot=shift.gear_slot;s.engine.mechanical.clutch.mode=shift.clutch_state;s.engine.mechanical.shift_delay=shift.shift_delay;
+        s.engine.committed=1;s.engine.mechanical.shift_request=0;
+        input_gear_event=(MwPhysicsTransmissionGearEvent){1,previous_gear,shift.gear_slot,0};
+    }
     float *m=v.wheels.body_matrix;memcpy(m,s.body.orientation,64);for(unsigned i=0;i<3;i++)m[12+i]=s.body.position[i];
     float speed=mw_gekko_sqrt_newton1(fmaf(s.body.velocity[2],s.body.velocity[2],f32(f32(s.body.velocity[0]*s.body.velocity[0])+f32(s.body.velocity[1]*s.body.velocity[1]))));
     float forward=local(m,s.body.velocity,8),lateral=local(m,s.body.velocity,0);
@@ -115,10 +139,11 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     MwPhysicsTransmissionInductionTiming induction_timing=p->induction_timing;
     induction_timing.tuning_present=v.induction_tuning_present;induction_timing.tuning_18=v.induction_tuning_18;
     if(!mw_physics_transmission_engine_step_complete(&p->powertrain,&v.engine,&s.engine,ew,&o.gear_event,&s.story_engine,raw->source_time,mw_player_source_sine,&o.engine_blown_event,&induction_timing))return false;
+    if(input_gear_event.accepted&&!o.gear_event.accepted)o.gear_event=input_gear_event;
     for(unsigned i=0;i<4;i++)s.wheels.wheels[i].tire.brake.angular_speed=ew[i].angular_speed;
     if(!mw_player_collision_begin(&s.collision,raw->seconds))return false;
     v.steering.fade_1ac=s.collision.collision_timer;
-    v.steering.raw_steering=clamp(raw->steering,-1,1);v.steering.forward_speed=forward;v.steering.throttle=throttle;v.steering.brake=brake;v.steering.handbrake=handbrake;v.steering.seconds=raw->seconds;v.steering.time=raw->source_time;v.steering.tire_steering=p->wheels.steering;
+    v.steering.raw_steering=steering;v.steering.forward_speed=forward;v.steering.throttle=throttle;v.steering.brake=brake;v.steering.handbrake=handbrake;v.steering.seconds=raw->seconds;v.steering.time=raw->source_time;v.steering.tire_steering=p->wheels.steering;
     for(unsigned i=0;i<2;i++)v.steering.rear_slip_angle_turns[i]=s.wheels.wheels[i+2].tire.slip_angle_turns;
     v.wheels.linear_velocity=(MwPhysicsContactVector){s.body.velocity[0],s.body.velocity[1],s.body.velocity[2]};v.wheels.angular_velocity=(MwPhysicsContactVector){s.body.angular_velocity[0],s.body.angular_velocity[1],s.body.angular_velocity[2]};
     MwPhysicsContactVector cg={s.body.local_cg[0],s.body.local_cg[1],s.body.local_cg[2]};mw_physics_contact_rotate_vector(m,&cg,&v.wheels.world_cg_offset);
@@ -141,6 +166,7 @@ bool mw_vehicle_runtime_step(const MwVehicleRuntimeParams *p,const MwVehicleRunt
     if(co.raise_present){if(!mw_original_rigid_body_raise_position(&s.body,co.raise_y))return false;for(unsigned i=0;i<4;i++)o.contacts.application_point[i].y=f32(o.contacts.application_point[i].y+co.raise_y);}
     if(co.angular_velocity_present)memcpy(s.body.angular_velocity,co.angular_velocity,sizeof(co.angular_velocity));
     s.previous_contact_count=co.contact_count;
+    if(!h->after_physics_tick(h->context,p,raw,&v,&s,&o))return false;
     mw_player_collision_end(&s.collision);
     s.seconds_elapsed=f32(s.seconds_elapsed+raw->seconds);if(!isfinite(s.seconds_elapsed))return false;
     *state=s;*out=o;return true;
