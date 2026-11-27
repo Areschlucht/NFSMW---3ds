@@ -28,6 +28,7 @@ bool mw_opening_cinema_begin(MwOpeningCinema*c,const char*name,const float subje
     /* Prepare a bounded value copy; failed admission leaves previous scene. */
     MwOpeningCinema staged=*c;MwNisActorScene actor_scene;
     memset(&staged.director,0,sizeof(staged.director));memset(staged.actors,0,sizeof(staged.actors));memset(staged.systems,0,sizeof(staged.systems));
+    memset(staged.vehicles,0,sizeof(staged.vehicles));memset(staged.resolved_vehicles,0,sizeof(staged.resolved_vehicles));staged.vehicles_bound=false;staged.local_player_actor=0;
     if(!mw_nis_find(&staged.cameras,name,&staged.scene)||!mw_nis_actions_find_scene(&staged.actions,name,&staged.timing)||!mw_nis_actor_find_scene(&staged.curves,name,&actor_scene)||staged.timing.system_count>MW_OPENING_NIS_SYSTEMS||!(staged.timing.total_seconds>staged.timing.start_seconds))return false;
     MwNisDirector*d=&staged.director;memcpy(d->subject,subject,64);d->has_subject=true;d->has_scene=true;d->fix_elevation=true;d->world_queries_enabled=true;d->ground=ground;d->ground_context=ground_context;d->scene_ground_height=origin[2];
     if(!mw_nis_director_scene_frame(d->scene,origin,heading,staged.timing.scene_type)||!mw_nis_director_choose_track(d,&staged.cameras,&staged.scene,&staged.selected_track)||!mw_nis_track(&staged.cameras,&staged.scene,staged.selected_track,&staged.track))return false;

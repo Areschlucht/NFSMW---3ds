@@ -329,11 +329,10 @@ static StreamedWorldResult stage_sections(StreamedWorld *w,Frame *f,uint16_t dep
 }
 static StreamedWorldResult stage_draws(StreamedWorld *w,Frame *f){
     float zero[3]={0,0,0};WorldFrustum frustum;
-    if(!world_frustum(&frustum,zero,f->view.forward_viewer,f->view.vertical_fov_radians,f->view.aspect,f->view.near_world,f->view.far_world))return error(w,STREAMED_WORLD_INVALID,"Invalid camera frustum",0);
+    if(!world_frustum_up(&frustum,zero,f->view.forward_viewer,f->view.up_viewer,f->view.vertical_fov_radians,f->view.aspect,f->view.near_world,f->view.far_world))return error(w,STREAMED_WORLD_INVALID,"Invalid camera frustum",0);
     float camera[3]={(float)f->view.camera_viewer[0],(float)-f->view.camera_viewer[2],(float)f->view.camera_viewer[1]};
     float forward[3]={f->view.forward_viewer[0],-f->view.forward_viewer[2],f->view.forward_viewer[1]};
     float projection=mw_lod_projection_raw(f->view.original_fov_turn);
-    bool standard_up=fabsf(f->view.up_viewer[0])<1e-6f&&fabsf(f->view.up_viewer[2])<1e-6f&&f->view.up_viewer[1]>0;
     for(uint32_t s=0;s<f->section_count;s++)for(uint32_t i=0;i<f->sections[s]->view.instance_count;i++){
         const uint8_t *source_instance=f->sections[s]->view.data+
             f->sections[s]->view.instances+i*144+8;
@@ -344,7 +343,7 @@ static StreamedWorldResult stage_draws(StreamedWorld *w,Frame *f){
         if(!mw_lod_instance_visible(effective_flags,f->view.original_context_flags))continue;
         /* Section open has validated these immutable records. Reject by the
            exact same bounds before decoding nine matrix elements/four LODs. */
-        if(standard_up){
+        {
             const WorldStreamingSceneSection *section=&f->sections[s]->view;
             const uint8_t *record=section->data+section->instances+i*144+8;
             float bounds[6];for(unsigned a=0;a<6;a++)bounds[a]=real(record+a*4);
@@ -355,7 +354,12 @@ static StreamedWorldResult stage_draws(StreamedWorld *w,Frame *f){
         int slot=0;
         if(w->config.lod_mode==STREAMED_WORLD_SOURCE_LOD_COMPONENTS){
             MwLodSelectInput input={0};input.instance_flags=effective_flags;input.context_flags=f->view.original_context_flags;input.original_view_state=f->view.original_view_state;
-            for(unsigned k=0;k<4;k++)if(instance.bound_slots[k])input.bound_slot_mask|=1u<<k;
+            /* WSI retains authored model keys. Original bound handles are
+               null until their source bank actually supplies a model. The
+               source LOD consumer skips a null chosen handle; it does not
+               attempt an asset read using the unresolved authored key. */
+            for(unsigned k=0;k<4;k++)if(instance.bound_slots[k]&&
+                provider(f->models,f->model_count,instance.bound_slots[k]))input.bound_slot_mask|=1u<<k;
             if(!mw_lod_projected_score(instance.translation,camera,forward,real(instance.original_object+56),projection,lod_sqrt,NULL,&input.projected_score))return error(w,STREAMED_WORLD_FORMAT,"Invalid original LOD operands",instance.source_instance_offset);
             if(input.projected_score<=1)continue;
             BaseInfo base;StreamedWorldResult result=base_info(w,f,instance.bound_slots[0],&base);if(result)return result;

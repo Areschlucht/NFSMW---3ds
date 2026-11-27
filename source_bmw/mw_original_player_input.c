@@ -32,7 +32,10 @@ static float pair_fade(float x)
 }
 static bool average_valid(const MwPlayerInputAverage *s)
 {
-    if(!s->capacity||s->capacity>MW_PLAYER_INPUT_HISTORY||s->count>s->capacity||
+    /* Original count is an independent unsigned byte, not an array extent.
+       At clock0, a zero sample's value/time pair is still the empty sentinel
+       when the ring wraps: the source legitimately reaches count34/capacity33. */
+    if(!s->capacity||s->capacity>MW_PLAYER_INPUT_HISTORY||s->count>255u||
        s->cursor>=s->capacity||s->oldest>=s->capacity||!isfinite(s->sum)||
        !isfinite(s->average)||!isfinite(s->seconds)||s->seconds<=0)return false;
     for(unsigned i=0;i<s->capacity;i++)if(!isfinite(s->values[i])||!isfinite(s->times[i]))return false;
@@ -41,7 +44,7 @@ static bool average_valid(const MwPlayerInputAverage *s)
 static bool average_step(MwPlayerInputAverage *s,float value,float time)
 {
     unsigned index=s->cursor;
-    if(s->values[index]==0&&s->times[index]==0)s->count++;
+    if(s->values[index]==0&&s->times[index]==0)s->count=(s->count+1u)&255u;
     else s->sum=f32(s->sum-s->values[index]);
     s->sum=f32(s->sum+value);s->values[index]=value;s->times[index]=time;
     unsigned visits=0;
@@ -49,12 +52,11 @@ static bool average_step(MwPlayerInputAverage *s,float value,float time)
         if(++visits>s->capacity)return false;
         if(s->times[s->oldest]>0){
             s->sum=f32(s->sum-s->values[s->oldest]);s->values[s->oldest]=0;s->times[s->oldest]=0;
-            if(!s->count)return false;
-            s->count--;
+            s->count=(s->count-1u)&255u;
         }
         if(++s->oldest>=s->capacity)s->oldest=0;
     }
-    if(!s->count||s->count>s->capacity)return false;
+    if(!s->count)return false;
     s->average=f32(s->sum/(float)s->count);
     if(++s->cursor>=s->capacity)s->cursor=0;
     return average_valid(s);

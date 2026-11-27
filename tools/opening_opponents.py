@@ -59,30 +59,59 @@ def build(a):
         if s not in lookup:lookup[s]=len(strings);strings.extend(s.encode('ascii')+b'\0')
         return lookup[s]
     selected=list(EVENTS);excluded=[];bin15_fields=[]
-    if getattr(a,'bin15',False):
-        bf=fields(0x0f481601)
+    bin_keys=[0x0f481601] if getattr(a,'bin15',False) else []
+    if getattr(a,'all_career',False):
+        bin_keys=[key for key,(owner,row) in rows.items()
+                  if owner.label(key) in {'race_bin_%02d'%i for i in range(1,16)}]
+        bin_keys.sort(key=lambda key:fields(key)[0x6ce23062]['value'],reverse=True)
+    if bin_keys:
         # Actual bin15 WorldRaces and Blacklist-rival race references, not all
         # similarly named child collections or a fabricated availability list.
-        for field_key in (0xa7ef40ef,0xd5a174aa):
-            source=checked(bf[field_key]);bin15_fields.append(source)
-            for v in source['value']['values']:
-                key=int(v['raw_hex'],16)
-                if key not in selected:selected.append(key)
+        for bin_key in bin_keys:
+            bf=fields(bin_key)
+            for field_key in (0xa7ef40ef,0xd5a174aa):
+                if field_key not in bf:continue
+                source=checked(bf[field_key]);bin15_fields.append(source)
+                for v in source['value']['values']:
+                    key=int(v['raw_hex'],16)
+                    if key not in selected:selected.append(key)
     emitted=[]
     for event in selected:
-        ef=fields(event);owner=checked(ef[vlt_hash('Opponents')]);keys=[int(v['raw_hex'],16) for v in owner['value']['values']]
-        if not 1<=len(keys)<=3:raise ValueError('Unexpected original opponent count')
+        ef=fields(event)
+        if event not in EVENTS:
+            from event_type_reference import original_table
+            mode=dict(original_table(dol)).get(ef.get(0x0f6bcde1,{}).get('value'))
+            if mode not in (0,1,3):
+                excluded.append({'event':f'{event:08x}','reason':'Source race mode requires other original progress rules','original_type':mode});continue
+        if vlt_hash('Opponents') not in ef:
+            excluded.append({'event':f'{event:08x}','reason':'No original Opponents field'});continue
+        owner=checked(ef[vlt_hash('Opponents')]);keys=[int(v['raw_hex'],16) for v in owner['value']['values']]
+        if not 1<=len(keys)<=3:
+            if event in EVENTS:raise ValueError('Unexpected original opponent count')
+            excluded.append({'event':f'{event:08x}','reason':'Source opponent count exceeds native controller capacity or is zero','opponents':owner});continue
         assignments=[(key,fields(key)) for key in keys]
         missing=[{'actor':f'{key:08x}','preset_field':checked(f[vlt_hash('PresetRide')])}
                  for key,f in assignments if not f[vlt_hash('PresetRide')]['value']]
         if missing:
             if event in EVENTS:raise ValueError('Opening preset unexpectedly absent')
-            excluded.append({'event':f'{event:08x}','reason':'Original PresetRide is empty; source random-opponent vehicle selector is not recovered',
-                             'opponents':owner,'missing_assignments':missing})
-            continue
+            if not getattr(a,'random_bin15',False):
+                excluded.append({'event':f'{event:08x}','reason':'Original PresetRide is empty; this fixed-assignment packet excludes dynamic selection',
+                                 'opponents':owner,'missing_assignments':missing})
+                continue
         first=len(actors)
         for key in keys:
-            f=fields(key);preset=checked(f[vlt_hash('PresetRide')])['value'];pr=presets[preset];at=pr['file_offset']
+            f=fields(key);preset=checked(f[vlt_hash('PresetRide')])['value']
+            if not preset:
+                spawn=ref(f,0xfb84be75)
+                if spawn:raise ValueError('Random template with explicit spawn needs original pose export')
+                actors.append(struct.pack('<6I4f6I',key,0,0,0,0,2,0.,0.,0.,0.,0,0,0,0,0,0))
+                evidence.append({'event':f'{event:08x}','actor':f'{key:08x}','opponents':owner,
+                    'preset_field':f[vlt_hash('PresetRide')],'opponent_fields':f,
+                    'spawn_ref':checked(f[0xfb84be75]),'explicit_spawn':False,
+                    'runtime_assignment':'Actual original performance cache, RandomOpponent filter and bRandom shuffle; no preset identity is fabricated',
+                    'null_ref_policy':'Native start-grid adapter; source road-grid placement remains separate'})
+                continue
+            pr=presets[preset];at=pr['file_offset']
             # The packed record itself owns the literal model/preset pair.
             chunk=preset_raw[at:at+656]
             if chunk[8:40].split(b'\0',1)[0].decode('ascii')!=pr['model_name'] or chunk[40:72].split(b'\0',1)[0].decode('ascii')!=preset:raise ValueError('Original preset identity bytes differ')
@@ -102,7 +131,8 @@ def build(a):
         emitted.append(f'{event:08x}')
     data=bytearray(128)+b''.join(events)+b''.join(actors)+strings
     extended=getattr(a,'bin15',False)
-    struct.pack_into('<4s7I',data,0,b'NRO2' if extended else b'NRO1',2 if extended else 1,
+    random=getattr(a,'random_bin15',False)
+    struct.pack_into('<4s7I',data,0,b'NRO3' if random else b'NRO2' if extended else b'NRO1',3 if random else 2 if extended else 1,
                      len(data),0,len(events),128,128+len(events)*16,len(actors))
     data[32:64]=bytes.fromhex(GAMEPLAY_SHA);data[64:96]=bytes.fromhex(ATTR_SHA);data[96:128]=bytes.fromhex(PRESET_SHA)
     # Strings shape is inferred from fixed event/actor record counts.
@@ -112,7 +142,7 @@ def build(a):
     out.write_bytes(data)
     im=DolImage(dol)
     pose_cases=verify_pose_window(dol,positions+[[0.,0.,0.],[-0.,-0.,-0.],[1.,-2.,3.],[-8192.,16384.,-32768.]]) if a.verify_original else 0
-    report={'schema':2 if extended else 1,'bytes':len(data),'sha256':sha(data),'events':len(events),'event_keys':emitted,
+    report={'schema':3 if random else 2 if extended else 1,'bytes':len(data),'sha256':sha(data),'events':len(events),'event_keys':emitted,
       'actors':len(actors),'bin15_event_reference_fields':bin15_fields,'excluded_events':excluded,
       'source_fields':evidence,'original_pose_cases':pose_cases,
       'consumer_windows':[{'start':f'{x:08x}','end':f'{y:08x}','sha256':sha(im.read(x,y-x))} for x,y in ((0x801c2a24,0x801c2a98),(0x801c2bb8,0x801c2c50),(0x801c2c50,0x801c2d20))],
@@ -128,4 +158,9 @@ if __name__=='__main__':
     for n in ('gameplay','attributes','dol','presets','preset-manifest','output'):p.add_argument('--'+n,type=Path,required=True)
     p.add_argument('--verify-original',action='store_true')
     p.add_argument('--bin15',action='store_true',help='Include exact bin15 assignments; audit/exclude empty original presets')
-    build(p.parse_args())
+    p.add_argument('--random-bin15',action='store_true',help='Include original empty-preset templates; real runtime NRS selection required')
+    p.add_argument('--all-career',action='store_true',help='Include source-supported WorldRaces and BossRaces across all15Blacklist bins')
+    a=p.parse_args()
+    if a.all_career:a.random_bin15=True
+    if a.random_bin15:a.bin15=True
+    build(a)

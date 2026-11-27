@@ -67,7 +67,44 @@ bool mw_vehicle_source_context_init(MwVehicleSourceContext *out,const MwVehicleS
        PlayerSettings::Default8015F808 supplies transmission0/handling1.
        LocalPlayer's earlier constructor-only state has no bound settings. */
     MwVehicleSourceContext c={0};c.chassis=*p;c.player_present=true;c.settings_present=true;c.handling_enabled=true;
+    /* PVehicle constructor80211E7C..80211F24: zero local velocity, slip angle,
+       signed/absolute speed and PHYSICS_MODE_SIMULATED(1). These cache values
+       are real source constructor outputs, not a refresh-timing assumption. */
+    c.physics_mode=MW_VEHICLE_PHYSICS_SIMULATED;c.signed_speed_cache_present=true;
     *out=c;return true;
+}
+bool mw_vehicle_source_owner_tick(MwVehicleSourceContext *out,
+    const MwOriginalRigidBody *body,bool collision_body_present){
+    if(!out||out->physics_mode>MW_VEHICLE_PHYSICS_SIMULATED)return false;
+    if(out->physics_mode==MW_VEHICLE_PHYSICS_INACTIVE)
+        return out->signed_speed_cache_present&&isfinite(out->signed_speed_cache)&&
+            isfinite(out->absolute_speed_cache);
+    MwVehicleSourceContext c=*out;
+    if(!body||!collision_body_present){
+        memset(c.owner_local_velocity,0,sizeof(c.owner_local_velocity));
+        c.owner_slip_angle=c.signed_speed_cache=c.absolute_speed_cache=0;
+    }else{
+        const float *m=body->orientation,*v=body->velocity;
+        for(unsigned i=0;i<16;i++)if(!isfinite(m[i]))return false;
+        for(unsigned i=0;i<3;i++)if(!isfinite(v[i]))return false;
+        /* Original ConvertWorldToLocal transposes the actual body orientation
+           before VU0_MATRIX3x4_vect3mult (nested y/z fused operations). */
+        for(unsigned i=0;i<3;i++)c.owner_local_velocity[i]=fmaf(m[i*4+2],v[2],
+            fmaf(m[i*4+1],v[1],f32(m[i*4]*v[0])));
+        float local_z=c.owner_local_velocity[2];if(local_z<0)local_z=-local_z;
+        c.owner_slip_angle=mw_physics_contact_angle_turns(c.owner_local_velocity[0],local_z);
+        float squared=fmaf(v[2],v[2],f32(f32(v[0]*v[0])+f32(v[1]*v[1])));
+        float speed=mw_gekko_sqrt_newton1(squared);
+        /* ICollisionBody.GetForwardVector delegates to actual Primitive
+           orientation+90, i.e. the original body matrix's row8..10. */
+        float direction=fmaf(m[10],v[2],f32(f32(m[8]*v[0])+f32(m[9]*v[1])));
+        if(direction<0)speed=-speed;
+        c.signed_speed_cache=speed;c.absolute_speed_cache=speed<0?-speed:speed;
+        if(!isfinite(c.owner_slip_angle)||!isfinite(c.signed_speed_cache)||
+           !isfinite(c.absolute_speed_cache))return false;
+        for(unsigned i=0;i<3;i++)if(!isfinite(c.owner_local_velocity[i]))return false;
+    }
+    c.signed_speed_cache_present=true;*out=c;return true;
 }
 bool mw_vehicle_source_produce(void *context,const MwVehicleRuntimeParams *p,const MwVehicleRuntimeState *s,const MwVehicleRuntimeInput *raw,MwVehicleRuntimeProduced *out){
     if(!context||!p||!s||!raw||!out)return false;

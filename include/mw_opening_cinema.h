@@ -3,6 +3,7 @@
 #include "mw_nis_director.h"
 #include "mw_nis_actor.h"
 #include "mw_nis_actions.h"
+#include "mw_nis_vehicle_consumer.h"
 /* Cached original opening NIS director. Source XYZ/matrix layout throughout.
  * Slot0..7 are original VEHICLE_RACERS iteration;8..15 original police registry.
  * A slot is deliberately not labelled local player. Application supplies that
@@ -21,6 +22,19 @@ typedef struct {
     float elapsed;
     bool running,ended;
 } MwOpeningNisSystem;
+typedef struct {
+    uintptr_t actor; /* actual stable vehicle/interface identity */
+    MwNisVehicleConsumer *consumer;
+    MwOriginalRigidBody *body;
+    MwVehicleBodyInitialization *initialization;
+    MwNisVehicleReset reset;
+    float model_offset[3]; /* actual BND ROOT model-origin conversion */
+} MwOpeningNisVehicleBinding;
+typedef struct {
+    bool present;
+    uintptr_t actor;
+    float model_source[16],body_source[16];
+} MwOpeningNisVehiclePose;
 typedef void (*MwOpeningNisCommand)(void *context,const char *source_system,
     const MwNisActionCommand *command);
 typedef struct {
@@ -38,6 +52,10 @@ typedef struct {
     float elapsed,previous_step,actor_frame;
     uint32_t selected_track,system_count;
     bool ready,playing,finished,failed;
+    MwOpeningNisVehicleBinding vehicles[MW_OPENING_NIS_ACTORS];
+    MwOpeningNisVehiclePose resolved_vehicles[MW_OPENING_NIS_ACTORS];
+    uintptr_t local_player_actor;
+    bool vehicles_bound;
 } MwOpeningCinema;
 /* Initialize zero; close before reuse. Performs bounded cached file loads;
  * begin/step/camera do not allocate or access files. */
@@ -65,4 +83,23 @@ bool mw_opening_cinema_step(MwOpeningCinema *,float dt,
  * source FOV quantization and source roll-turn value retained. */
 bool mw_opening_cinema_camera(MwOpeningCinema *,const float local_player_source[16],MwNisCamera *);
 void mw_opening_cinema_invalidate_ground(MwOpeningCinema *);
+/* Supply ACTUAL ordered VEHICLE_RACERS and police registry interfaces, not
+   player-first or source Opponents order assumptions. Missing slots stay empty.
+   Local player is resolved by identity, never Car1. Bind after scene begin;
+   each admitted animated consumer starts a fresh source registry counter. */
+bool mw_opening_cinema_bind_vehicles(MwOpeningCinema *,
+    const MwOpeningNisVehicleBinding *racers,size_t racer_count,
+    const MwOpeningNisVehicleBinding *police,size_t police_count,uintptr_t local_player);
+/* Original mask0/type3 rigorous query at Bond point; true means query ran,
+   hit=false preserves animated height. No fabricated plane on a query failure.
+   Reset callbacks must stage only the supplied body/init (see reset contract). */
+typedef bool (*MwOpeningNisVehicleGround)(void *,const float bond_point[3],bool *hit,float *height);
+bool mw_opening_cinema_apply_vehicles(MwOpeningCinema *,float seconds,
+    MwOpeningNisVehicleGround,void *ground_context);
+/* Queries the actual bound LOCALplayer interface after applying vehicles.
+   The producer must supply its source IPlayer-equivalent camera/ICEAnchor
+   matrix; a model-origin-corrected render pose is not silently substituted. */
+typedef bool (*MwOpeningNisLocalPlayer)(void *,uintptr_t actor,float source_subject[16]);
+bool mw_opening_cinema_bound_camera(MwOpeningCinema *,MwOpeningNisLocalPlayer,
+    void *,MwNisCamera *);
 #endif

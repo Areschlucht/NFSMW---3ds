@@ -46,8 +46,13 @@ static bool produce(void *context,const MwVehicleRuntimeParams *p,
     const MwVehicleRuntimeState *state,const MwVehicleRuntimeInput *input,
     MwVehicleRuntimeProduced *out){
     MwDrivingSession *s=context;
-    if(!s||!s->trial_active||p!=&s->backend->params||!state||!input||
-       !s->hooks.source_owner(s->hooks.context,p,state,input,&s->trial.source)||
+    if(!s||!s->trial_active||p!=&s->backend->params||!state||!input)return false;
+    if(s->hooks.source_owner&&!s->hooks.source_owner(s->hooks.context,p,state,input,
+        &s->trial.source))return false;
+    /* Source owner OnTaskSimulate precedes behavior iteration. The loaded,
+       started native backend owns actual full rigid/collision body interfaces;
+       use their state here, after world integration and before InputPlayer. */
+    if(!mw_vehicle_source_owner_tick(&s->trial.source,&state->body,true)||
        !mw_vehicle_source_produce(&s->trial.source,p,state,input,out))return false;
     MwWheelWorld *w=&s->trial.wheels;
     w->seconds=input->seconds;w->body_height=p->body.halfextent[1]*2.0f;
@@ -139,7 +144,7 @@ bool mw_driving_session_open(MwDrivingSession *out,MwDrivingBackend *backend,
     const MwDrivingSessionHooks *hooks){
     if(!out||out->opened||!backend||!backend->loaded||!backend->started||
        !spec||!seed||!hooks||!hooks->begin||!hooks->end_body||
-       !hooks->tail_world||!hooks->source_owner||!hooks->commit||!hooks->abort||
+       !hooks->tail_world||!hooks->commit||!hooks->abort||
        spec->physical_key!=backend->params.wheels.physical_key||
        seed->source.chassis.physical_key!=backend->params.wheels.physical_key||
        seed->source.chassis.chassis_key!=backend->params.wheels.chassis_key||

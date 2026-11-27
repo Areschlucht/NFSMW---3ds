@@ -102,6 +102,24 @@ bool mw_opening_actors_update(MwOpeningActors *s,const DriveState *player,
     if(work)*work=w;
     return ok;
 }
+bool mw_opening_actors_update_frame(MwOpeningActors *s,const DriveState *player,
+    float height,const float source[3],float radius,uint64_t elapsed,
+    MwRaceAIDrive drive,void *context,MwOpeningActorsWork *work)
+{
+    MwOpeningActorsWork w={0};if(work)*work=w;
+    if(!s||!s->running||!s->race.external_progress||!motion(player)||
+       !point(source)||!isfinite(height)||!isfinite(radius)||radius<0||
+       radius>10||!elapsed||elapsed>100000||!drive)return false;
+    if(s->paused)return true;
+    if(!mw_pursuit_motion(&s->pursuit,s->pursuit.player_actor,source,radius,
+        &w.signals,&w.pursuit))return false;
+    float dt=(float)elapsed/1000000.f;w.ticks=1;
+    bool race_ok=mw_race_ai_step(&s->race,dt,drive,context,&w.race);
+    bool police_ok=mw_pursuit_step(&s->pursuit,player,height,dt,drive,context,&w.pursuit);
+    s->faulted=!race_ok||!police_ok;s->simulation_ready=!s->faulted;
+    if(work)*work=w;
+    return !s->faulted;
+}
 bool mw_opening_actors_rank(const MwOpeningActors *s,const MwRaceProgress *p,
     const float source[3],unsigned *rank)
 {

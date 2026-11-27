@@ -35,11 +35,13 @@ OBB, ground, dynamic object and car-pair branches must actually be implemented;
 an unavailable branch must reject the tick. `tail_world` supplies the actual
 collision-body interface presence, ground plane, `IsInGroundContact` and
 `HasHadCollision` outputs. It does not override the recovered numerical tail.
-The required `source_owner` provider admits actual source task/interface
-outputs immediately before the input producer reads them. The signed and
-absolute PVehicle speed caches have explicit readiness; neither is inferred
-from current body velocity. Replaying the complete owner scheduling remains
-an integration requirement, rather than an assumed fresh-cache update.
+The native `mw_vehicle_source_owner_tick` now runs the recovered PVehicle
+cache stage before the input producer reads it. It reproduces full 3D signed
+and absolute speed, local velocity and slip angle, with explicit constructor,
+inactive and missing-interface semantics. Actual source dispatch invokes the
+owner before any behaviors, so this occurs after the world/body phase and
+before InputPlayer/engine/suspension. `source_owner` is an optional additional
+gameplay producer, not a required replacement for numerical cache behavior.
 Empty callbacks are not implementations of those systems.
 Consequently this adapter alone does **not** activate source handling in the
 playable app and does not establish complete original trajectory parity.
@@ -88,3 +90,11 @@ private transform comparison explicitly with:
 ```
 PYTHONPATH=tools:/workspace/toolchains/python-deps python tools/vehicle_common_state_reference.py --dol /path/Speed.dol --output /tmp/common-state.json --cases 4096
 ```
+
+`tools/vehicle_owner_cache_reference.py` additionally verifies 4096 source
+cache phases and 62 original task dispatches with zero mismatches. The session
+test executes its native cache step without any `source_owner` callback and
+checks that abort restores the committed cache. It also checks inactive-cache
+retention, missing-interface clear and explicit emulated-mode rejection.
+Other PVehicle gameplay such as modeling changes and off-world rescue remains
+separate from this normal full-body cache stage and its bounded comparisons.

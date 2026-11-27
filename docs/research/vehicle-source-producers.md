@@ -13,23 +13,49 @@ supplies Transmission=0 and Handling=1. The wheel device starts null;
 the missing wheel interface selects GamePad0. Callers representing constructor
 state before profile binding must clear settings_present.
 
-The initialized context deliberately leaves `signed_speed_cache_present`
-false. The owner must admit both actual `PVehicle.mSpeed` (+124) and
-`mAbsSpeed` (+128) values at the original task boundary. Input reverse and
+The initialized context now supplies the actual original constructor's zero
+`PVehicle.mSpeed` (+124), `mAbsSpeed` (+128), local velocity (+13C), slip angle
+(+134) and simulated physics mode (+160). The checksum-pinned constructor
+scalar window 80211E74..80211F30 independently matches these values. Input reverse and
 coast braking read the signed cache through `GetSpeed` 8022E1E0. Engine/NOS
 read the separate absolute cache through `GetAbsoluteSpeed` 8022E1D0; the
 existing engine reference executes the actual Vehicle vtable
 803F8728.slot138 to that getter. Neither producer substitutes a fresh body
-velocity projection or magnitude. Missing/nonfinite caches reject the call
+velocity projection or magnitude. Missing/nonfinite caches still reject the call
 without changing its output.
 
 `PVehicle::UpdateLocalVelocities` 80214358 computes the signed cached speed
 from the body's full 3D speed, negating it when the source engine forward
 vector has a negative dot with velocity. It then updates the absolute cache.
 This differs from longitudinal velocity during sideways slip or airborne
-motion. The full owner-task scheduling and cache timing remain required
-external producers, exposed through the session's mandatory `source_owner`
-callback; this module does not guess when to refresh the caches.
+motion. `mw_vehicle_source_owner_tick` implements that numerical producer with
+original nested-FMA local transforms, original lookup-angle arithmetic and
+Gekko square-root ordering. The original inactive-mode branch retains prior
+caches; missing rigid/collision interfaces clear them. Emulated-body mode 2
+requires a different body/getter implementation and is explicitly rejected.
+
+The cache timing is also recovered. `PhysicsObject::OnTask` 802177D0 invokes
+the owner's virtual `OnTaskSimulate` at 8021781C before it traverses any active
+behavior at 80217878. `PVehicle::OnTaskSimulate` 80214778 runs this cache producer
+at 80214928 when physics mode is nonzero. Thus the session runs the native
+owner cache stage after the SimStart world/body phase and before InputPlayer,
+engine and suspension consumers. Its optional `source_owner` callback can
+provide additional gameplay owner outputs; it is no longer an abstract required
+success callback for cache arithmetic or scheduling.
+
+`tools/vehicle_owner_cache_reference.py` compares 4096 actual source owner-cache
+phases: 3069 complete updates, 441 missing-interface clears and 586 inactive
+retentions, with zero float-bit mismatches. It executes the original ISimable,
+IRigidBody and ICollisionBody vtables, source getters, matrix transform, speed,
+dot product and angle routines. Another 62 original dispatches verify that
+owner callbacks precede all admitted behaviors, including paused cases. The
+constructor comparison covers its scalar initialization window, not every
+resource/interface registration in the complete constructor. Evidence remains
+private at `/workspace/port-research/driving-session/owner-cache-reference.json`.
+
+This closes the normal full-body numerical cache stage. Modeling changes,
+CheckOffWorld/rescue, other owner gameplay and emulated-body mode require their
+own source systems; the cache comparison does not claim they are implemented.
 
 The additional NVP1 sidecar resolves `pvehicle.chassis[level]` and carries the
 original `FRONT_WEIGHT_BIAS` and `ROLL_CENTER`, with source hashes and CRC.

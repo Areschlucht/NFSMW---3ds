@@ -54,9 +54,10 @@ typedef struct {
     bool (*after_tail)(void *,const MwVehicleRuntimeState *,
         const MwVehicleRuntimeOutput *,const MwDrivingSessionFrame *,
         const MwChassisTailOutput *);
-    /* Required original owner/task boundary. Admit actual cached interface
-       outputs before InputPlayer reads them; do not replace its signed-speed
-       cache with current body projection or invent an owner update schedule. */
+    /* Optional additional original owner/gameplay producers before the native
+       owner-cache step. Cache arithmetic and its before-behavior placement are
+       implemented by the session. Callback may reject unsupported gameplay;
+       any changed physics mode follows the source mode policy below. */
     bool (*source_owner)(void *,const MwVehicleRuntimeParams *,
         const MwVehicleRuntimeState *,const MwVehicleRuntimeInput *,
         MwVehicleSourceContext *);

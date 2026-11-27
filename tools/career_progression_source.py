@@ -79,6 +79,7 @@ def run_lua(p,args,env):
             if not isinstance(r[b],dict):raise ValueError('Lua table fixture missing')
             r[a]=r[b].get(rk(d))
         elif op==9:r[a][rk(b)]=rk(d)
+        elif op==12:r[a]=rk(b)+rk(d)
         elif op==13:r[a]=rk(b)-rk(d)
         elif op==19:r[a]=''.join(str(r[i]) for i in range(b,d+1))
         elif op==20:pc+=bx-131071

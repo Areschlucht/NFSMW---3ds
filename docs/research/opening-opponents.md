@@ -181,3 +181,11 @@ routes using the actual road network, reject start until model admission, reject
 rank before a successful physical tick and after a failed callback, and exercise
 pause/recovery/bounded update work. The host drive callback is a native adapter;
 these tests do not establish original AI or real-map collision fidelity.
+
+
+The later NRO3 pass resolves the ordinary empty-preset assignments through the
+actual original performance cache and PRNG rather than fixed presets. It also
+exports97 supported career event rosters across all15 Blacklist bins. See
+`opponent-source-selection.md` for source consumers, seed policy, integration,
+validation and remaining AI/physics/grid limitations. The NRO2 exclusions above
+describe that earlier fixed-assignment packet, not the current NRO3 runtime.

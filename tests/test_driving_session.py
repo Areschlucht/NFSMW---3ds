@@ -15,6 +15,7 @@ class DrivingSessionTests(unittest.TestCase):
             "mw_body_world", "mw_physics_transmission", "mw_physics_engine",
             "mw_gekko_math", "mw_physics_tires", "world_collision_query",
             "mw_chassis_tail", "mw_original_rigid_body", "mw_original_player_input",
+            "mw_physics_contact",
         )
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "session-test"

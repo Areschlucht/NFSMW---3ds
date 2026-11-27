@@ -69,22 +69,42 @@ bool mw_playable_race_width_sweep(const MwEventNode *pose,float width,const floa
     return sweep(&box,a,b,radius,0,entry);
 }
 static bool terminal(MwPlayableRacePhase phase)
-{ return phase==MW_PLAYABLE_EMPTY||phase==MW_PLAYABLE_FINISHED||phase==MW_PLAYABLE_CANCELLED; }
-bool mw_playable_race_prepare(MwPlayableRace *r,MwRaceSession *s,const MwEventCatalog *c,
-    uint32_t key,const MwAliasStore *aliases,uintptr_t actor,float radius)
+{ return phase==MW_PLAYABLE_EMPTY||phase==MW_PLAYABLE_FINISHED||phase==MW_PLAYABLE_CANCELLED||phase==MW_PLAYABLE_KNOCKED_OUT; }
+static bool prepare(MwPlayableRace *r,MwRaceSession *s,const MwEventCatalog *c,
+    uint32_t key,const MwRaceKnockoutParameters *knockout,const MwAliasStore *aliases,uintptr_t actor,float radius)
 {
     if(!r||!s||!c||!terminal(r->phase)||!isfinite(radius)||radius<0)return false;
     MwEventDefinition e;MwEventNode node;uint32_t keys[1024];MwRaceRoute route;
-    if(!mw_event_catalog_find(c,key,&e)||(e.original_type!=0&&e.original_type!=1)||
+    if(!mw_event_catalog_find(c,key,&e)||
+       (knockout?e.original_type!=3:(e.original_type!=0&&e.original_type!=1))||
        !mw_event_catalog_route(c,key,keys,1024,&route)||
        !mw_event_catalog_node(c,e.start,&node)||(node.present&3u)!=3u||
        !point_valid(node.position)||!isfinite(node.rotation))return false;
     for(size_t i=0;i<=route.count;i++){
         if(!mw_event_catalog_node(c,i==route.count?route.finish:keys[i],&node)||!gate_valid(&node))return false;
     }
-    if(!mw_race_session_prepare(s,c,key,aliases,actor))return false;
+    if(knockout){if(!mw_race_session_prepare_knockout(s,c,knockout,aliases,actor))return false;}
+    else if(!mw_race_session_prepare(s,c,key,aliases,actor))return false;
     *r=(MwPlayableRace){.session=s,.catalog=c,.phase=MW_PLAYABLE_LOADING,.actor_radius=radius};
     return true;
+}
+bool mw_playable_race_prepare(MwPlayableRace *r,MwRaceSession *s,const MwEventCatalog *c,
+    uint32_t key,const MwAliasStore *a,uintptr_t actor,float radius)
+{return prepare(r,s,c,key,NULL,a,actor,radius);}
+bool mw_playable_race_prepare_knockout(MwPlayableRace *r,MwRaceSession *s,const MwEventCatalog *c,
+    const MwRaceKnockoutParameters *p,const MwAliasStore *a,uintptr_t actor,float radius)
+{return p&&prepare(r,s,c,p->event,p,a,actor,radius);}
+bool mw_playable_race_knockout_lap(MwPlayableRace *r,uintptr_t actor,uint32_t lap,
+    const MwRaceKnockoutParticipant *p,size_t n,const MwRaceKnockoutHooks *h,MwRaceKnockoutOutcome *out)
+{
+    if(!r||!r->session||!out||
+       (r->phase!=MW_PLAYABLE_RUNNING&&r->phase!=MW_PLAYABLE_KNOCKOUT_PENDING))return false;
+    MwRaceKnockoutOutcome result;
+    if(!mw_race_session_knockout_lap(r->session,actor,lap,p,n,h,&result))return false;
+    if(result.player_knocked_out)r->phase=MW_PLAYABLE_KNOCKED_OUT;
+    else if(result.player_finished)r->phase=MW_PLAYABLE_FINISHED;
+    else r->phase=MW_PLAYABLE_RUNNING;
+    *out=result;return true;
 }
 bool mw_playable_race_admit(MwPlayableRace *r,bool render,bool collision,bool activation)
 {
@@ -140,7 +160,7 @@ bool mw_playable_race_next(const MwPlayableRace *r,MwEventNode *out)
 {
     if(!r||!r->session||!r->catalog||!out||terminal(r->phase))return false;
     const MwRaceSession *s=r->session;
-    size_t next=(s->phase==MW_SESSION_RUNNING||s->phase==MW_SESSION_PAUSED)?s->progress.next:0;
+    size_t next=(s->phase==MW_SESSION_RUNNING||s->phase==MW_SESSION_PAUSED||s->phase==MW_SESSION_KNOCKOUT_PENDING)?s->progress.next:0;
     uint32_t key=next<s->route.count?s->checkpoint_keys[next]:s->route.finish;
     return mw_event_catalog_node(r->catalog,key,out);
 }
@@ -176,6 +196,7 @@ bool mw_playable_race_update(MwPlayableRace *r,uintptr_t actor,const float posit
     }
     if(UINT64_MAX-s->progress.elapsed_us<dt)return false;
     MwPlayableRace saved=*r;MwRaceProgress saved_progress=s->progress;MwRaceSessionPhase saved_phase=s->phase;
+    uint32_t saved_pending_lap=s->knockout_pending_lap;bool saved_final=s->knockout_final;
     double cursor=0;uint64_t timed=0;
     /* One straight movement cannot legitimately complete repeated laps. This
        also bounds work even for a malformed route with repeated/overlap gates. */
@@ -193,6 +214,10 @@ bool mw_playable_race_update(MwPlayableRace *r,uintptr_t actor,const float posit
         if(event==MW_RACE_IGNORED)goto failure;
         result.event=event;result.gate=node.key;result.crossed++;r->last_gate=node.key;
         cursor=hit;
+        if(s->phase==MW_SESSION_KNOCKOUT_PENDING){
+            r->phase=MW_PLAYABLE_KNOCKOUT_PENDING;result.knockout_pending=true;
+            result.finish_fraction=hit;break;
+        }
         if(event==MW_RACE_FINISHED){
             r->phase=MW_PLAYABLE_FINISHED;result.finished=true;result.finish_fraction=hit;break;
         }
@@ -200,7 +225,8 @@ bool mw_playable_race_update(MwPlayableRace *r,uintptr_t actor,const float posit
     if(r->phase==MW_PLAYABLE_RUNNING&&!mw_race_session_tick(s,dt-timed))goto failure;
     memcpy(r->previous_source,position,sizeof(r->previous_source));*out=result;return true;
 failure:
-    *r=saved;s->progress=saved_progress;s->phase=saved_phase;return false;
+    *r=saved;s->progress=saved_progress;s->phase=saved_phase;
+    s->knockout_pending_lap=saved_pending_lap;s->knockout_final=saved_final;return false;
 }
 bool mw_playable_race_pause(MwPlayableRace *r)
 {

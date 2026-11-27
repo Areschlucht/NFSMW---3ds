@@ -77,6 +77,18 @@ int main(int argc,char **argv)
 
         DriveState player={0};player_at(&player,source,origin);
         Drive drive={0};MwOpeningActorsWork work={0};
+        /* A coordinator owns progress in a same-frame KO update. Actual
+         * admitted motion must occur while every NPC timer/gate stays intact. */
+        before=actors;actors.race.external_progress=true;
+        MwRaceProgress frozen[MW_RACE_AI_ACTORS];
+        for(unsigned i=0;i<actors.race.count;i++)frozen[i]=actors.race.actors[i].progress;
+        assert(mw_opening_actors_update_frame(&actors,&player,-20,source,1,16667,driving,&drive,&work));
+        assert(work.ticks==1&&drive.calls==actors.race.count&&actors.simulation_ready);
+        for(unsigned i=0;i<actors.race.count;i++)assert(!memcmp(frozen+i,&actors.race.actors[i].progress,sizeof(*frozen)));
+        drive.calls=0;drive.fail_on=1;
+        assert(!mw_opening_actors_update_frame(&actors,&player,-20,source,1,16667,driving,&drive,&work));
+        assert(actors.faulted&&!actors.simulation_ready);
+        actors=before;drive=(Drive){0};
         assert(mw_opening_actors_update(&actors,&player,-20,source,1,16666,
             driving,&drive,&work));
         assert(!work.ticks&&!drive.calls);

@@ -3,6 +3,8 @@
 #include "mw_vehicle_runtime.h"
 /* Remaining actual chassis layout values used by Chassis::SetCOG. */
 typedef struct {uint32_t physical_key,chassis_key;float front_weight_bias,roll_center_inches;} MwVehicleSourceParams;
+enum { MW_VEHICLE_PHYSICS_INACTIVE=0,MW_VEHICLE_PHYSICS_SIMULATED=1,
+       MW_VEHICLE_PHYSICS_EMULATED=2 };
 /* Source InputPlayer/owner/settings state. These are gameplay outputs, not
    handling calibration. The caller changes them when the owner changes. */
 typedef struct {
@@ -18,9 +20,14 @@ typedef struct {
     /* Actual PVehicle.mSpeed+124 and mAbsSpeed+128, read by GetSpeed8022E1E0
        and GetAbsoluteSpeed8022E1D0 respectively. Its owner task updates both
        on source scheduling boundaries. Neither is current local Z velocity.
-       A newly initialized context has no admitted pair of cache values. */
+       Construction admits the original zero pair; the original owner phase
+       refreshes it before behavior/input/engine consumers. */
     bool signed_speed_cache_present;
     float signed_speed_cache,absolute_speed_cache;
+    /* Actual PVehicle constructor/owner-task cache, distinct from suspension
+       ComputeState: local velocity+13C, slip angle+134, physics mode+160. */
+    float owner_local_velocity[3],owner_slip_angle;
+    uint32_t physics_mode;
 } MwVehicleSourceContext;
 typedef struct {
     float front_axle,wheel_base,front_weight_bias,roll_center_inches;
@@ -37,9 +44,18 @@ float mw_vehicle_source_max_speed(const MwVehicleRuntimeParams *);
 /* Source Physics::Info::Speedometer with an empty SPEED_LIMITER array. */
 float mw_vehicle_source_speedometer(const MwPhysicsTireDimensions *,float ratio,float final_gear,float idle,float redline,float rpm);
 bool mw_vehicle_source_params_open(MwVehicleSourceParams *,const void *,size_t);
-/* Normal local human/GamePad/settings constructor state. Caller supplies the
-   source-bound chassis sidecar; this function does not invent attributes or
-   mark the owner's signed-speed cache ready. */
+/* Normal local human/GamePad/settings construction, including original
+   PVehicle cache zeros and PHYSICS_MODE_SIMULATED. Caller supplies the
+   source-bound chassis sidecar; this function does not invent attributes. */
 bool mw_vehicle_source_context_init(MwVehicleSourceContext *,const MwVehicleSourceParams *);
+/* Source owner callback BEFORE the behavior traversal/InputPlayer: source
+   PhysicsObject.OnTask802177D0 invokes PVehicle.OnTaskSimulate80214778 first.
+   Simulated full-body mode runs original UpdateLocalVelocities80214358.
+   Inactive mode retains the prior actual cache; emulated mode requires its
+   different body/getter implementation and is explicitly rejected here.
+   A missing body/collision interface follows original zero-cache branch.
+   Atomic on failure. No direct pose/velocity mutation or tuning. */
+bool mw_vehicle_source_owner_tick(MwVehicleSourceContext *,
+    const MwOriginalRigidBody *,bool collision_body_present);
 bool mw_vehicle_source_produce(void *,const MwVehicleRuntimeParams *,const MwVehicleRuntimeState *,const MwVehicleRuntimeInput *,MwVehicleRuntimeProduced *);
 #endif

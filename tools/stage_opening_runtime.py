@@ -155,6 +155,8 @@ def stage(base, research, destination, attributes=None):
     mapping = {
         'opening-career.nfc': 'opening-career/native-v3/opening-career.nfc',
         'career-progression.ncp': 'career-progression/native-v1/career-progression.ncp',
+        'knockout.nkp': 'race-knockout/knockout.nkp',
+        'opponent-performance.nrs': 'opponent-performance/native-v1/opponent-performance.nrs',
         'events.nre': 'race-story/events-v3.nre',
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
@@ -167,7 +169,10 @@ def stage(base, research, destination, attributes=None):
         'opening-nis-actors.nna': 'opening-nis/native-actors-v1/opening-nis-actors.nna',
         'opening-nis-actions.nac': 'opening-nis/native-actions-v1/opening-nis-actions.nac',
         'road-network.mwt': 'street-systems/native-v1/road-network.mwt',
-        'opponents.nro': 'opening-opponents/native-bin15-v2/opening-opponents.nro',
+        'opponents.nro': 'opening-opponents/native-career-v3/opening-opponents.nro',
+        'ai-race-potentials.nap': 'ai-source/potentials-native-v2/ai-race-potentials.nap',
+        'career-rewards.nrp': 'career-rewards/native-v1/career-rewards.nrp',
+        'pursuit-progress.npm': 'pursuit-progress/progress-v2.npm',
         'pursuit.npp': 'opening-pursuit/native-v1/opening-pursuit.npp',
         'breakables.nbp': 'breakable-instances/native-v1/breakables.nbp',
         'speech/cellcall10.nvs': 'opening-story-services/cellcall10-v1.nvs',
@@ -175,6 +180,7 @@ def stage(base, research, destination, attributes=None):
     for target, source in mapping.items():
         add(research/source, target)
     tree(research/'career-movies/native-v1', 'movies', '*.nvm')
+    tree(research/'career-worlds/native-v1', 'career-worlds', '*.nws')
     for base_name, source in [('intro', 'native-career-bin16'),
                               ('career', 'native-career-bin15'),
                               ('exploration', 'native-exploration')]:
@@ -241,21 +247,44 @@ def stage(base, research, destination, attributes=None):
     if (effects/'manifest.json').is_file():
         tree(effects, 'audio', '*.nag')
         add(effects/'manifest.json', 'audio/manifest.json')
-    for suffix in ('ndp', 'mmp'):
-        tree(research/'driving-runtime', 'physics', '*.'+suffix)
-    tree(research/'driving-runtime-v2', 'physics', '*.nvr')
-    tree(research/'vehicle-world', 'physics', '*.bnd')
-    bindings = json.loads((research/'vehicle-world/manifest.json').read_text())
+    # Bind every stock profile to its source body, owner and collision data.
+    # Some physical profiles deliberately share the same source collision model.
+    roster = research/'roster-physics/native-v1'
+    bindings = json.loads((roster/'manifest.json').read_text())
+    owners = json.loads((research/'vehicle-owner/native-v1/manifest.json').read_text())
+    bodies = json.loads((research/'body-spec/native-v1/manifest.json').read_text())
+    profile_names = set(bindings['profiles'])
+    if profile_names != set(owners['profiles']) or profile_names != set(bodies['profiles']):
+        raise ValueError('Source body/owner/physics profile coverage differs')
     profiles = {}
-    for name, row in bindings['profiles'].items():
-        if 'physics/'+row['file'] not in planned or 'physics/'+name+'.nvr' not in planned:
-            raise ValueError('Missing complete native physics binding ' + name)
-        profiles[name] = {'collision_file': row['file'],
+    for name, row in sorted(bindings['profiles'].items()):
+        if not re.fullmatch(r'[a-z0-9_]+', name):
+            raise ValueError('Invalid physical profile name ' + name)
+        owner = owners['profiles'][name]
+        if owner['physical_key'] != row['physical_key']:
+            raise ValueError('Source owner/runtime physical identity differs ' + name)
+        for suffix, parent in [('ndp', roster), ('mmp', roster), ('nvr', roster),
+                               ('nbs', research/'body-spec/native-v1'),
+                               ('nvp', research/'vehicle-owner/native-v1')]:
+            add(parent/(name+'.'+suffix), 'physics/'+name+'.'+suffix)
+        for source, expected in [(roster/row['runtime_file'], row['runtime_sha256']),
+                                 (roster/row['collision_file'], row['collision_sha256']),
+                                 (research/'vehicle-owner/native-v1'/owner['file'], owner['sha256'])]:
+            if digest(source) != expected:
+                raise ValueError('Source physical binding hash differs ' + str(source))
+        collision = 'physics/'+row['collision_file']
+        if collision not in planned:
+            add(roster/row['collision_file'], collision)
+        profiles[name] = {'collision_file': row['collision_file'],
                           'collision_model_key': row['model_key'],
-                          'collision_sha256': row['sha256'],
-                          'runtime_file': name+'.nvr'}
+                          'collision_sha256': row['collision_sha256'],
+                          'physical_key': row['physical_key'],
+                          'runtime_file': name+'.nvr',
+                          'body_file': name+'.nbs', 'owner_file': name+'.nvp'}
+    add(research/'driving-session/source-world-grid.carp', 'physics/world-grid.carp')
+    add(research/'driving-session/driving-surfaces.nds', 'physics/surfaces.nds')
     generated['physics/vehicle-bindings.json'] = (json.dumps(
-        {'schema': 1, 'profiles': profiles}, indent=2)+'\n').encode('ascii')
+        {'schema': 2, 'profiles': profiles}, indent=2)+'\n').encode('ascii')
 
     # Validate the entire input plan before modifying the staging destination.
     manifest = []

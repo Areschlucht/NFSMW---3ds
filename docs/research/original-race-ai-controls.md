@@ -1,0 +1,121 @@
+# Original AI control stages
+
+`mw_original_race_ai` supplies recovered control and speed stages:
+
+* Complete `AIVehicle::OnGasBrake` at `8001E4E4..8001E8C4`.
+* Complete `AISteer::GetDesiredSpeedToTarget` at `8002C314..8002C3C0`.
+* Complete `AIVehiclePid::OnGasBrake` at `80025DA4..80026158`.
+* Complete `AIVehiclePid::OnSteering` at `80026158..80026854`, including its
+  base `AIVehicle::OnSteering` reverse-override branch.
+* Complete `AIVehicle::OnReverse` at `8001DEE0..8001E0E4`.
+* Complete `AIActionRace::GetPotentialSpeed` for normal-race/drag owner state
+  (`bIsPursuitMode=false`).
+
+The gas/brake stage accepts actual source owner/interface values: drive flags,
+IInput/ITransmission presence, desired and current speed, driver class, current
+gear, IsReversing, InShock, and the owner's reversing-speed/steering-behind
+flags. It emits the original ordered control and gearbox commands. Four initial
+commands clear gas, brake, handbrake and vertical steering. Subsequent source
+branches handle neutral during shock, reverse/forward shifts, steering-behind
+gas plus handbrake, full gas/brake, and coasting. The command list is explicit
+so admission failure cannot accidentally change controls or transmission.
+
+The target-speed helper uses original catch-up arithmetic and original mph
+conversion constant. For negative distance error, it applies a 10 mph lower
+bound; for nonnegative error it limits the result to the greater of 25 mph and
+1.2 times target speed. It is a target-relative stage, not a replacement for
+`AIActionRace::GetPotentialSpeed`, road navigation, or race strategy.
+
+The original `AIVehicleRacecar` vtable selects the PID OnSteering and OnGasBrake
+overrides at slots `+80/+88`. Its constructor calls AIPerpVehicle; the numeric
+PID constructor creates four-sample velocity-error histories with frequency30,
+five-sample body/heading-error histories, and a Complicated adaptive controller
+with the actual source coefficient clamps/gains. The native implementation owns
+these arrays and stages changes atomically; it does not substitute a fixed
+steering gain or a guessed throttle PID.
+
+Source `OnDriving` at `8001E8C4` orders OnReverse, OnSteering, then OnGasBrake.
+Dispatch reverse-phase Shift commands through the actual transmission before
+querying the following phases' IsReversing result. `mReversingSpeed` is its own
+source owner flag and does not mean the same thing as IsReversing.
+
+PID steering uses actual rigid-body speed-XZ/position/forward/velocity, original
+five-sample errors, the original heading-error graph, adaptive MIT state, source
+WorldTimer, and the source low-speed coefficient tables. `mw_ai_adaptive_pid`
+supplies compared original adaptive arithmetic and original asinf behavior.
+The reverse-override base path uses the actual WRoadNav position selected after
+`UpdateOccludedPosition(true)` when DRIVER_TRAFFIC (class 1) applies. That world/navigation
+producer is an explicit boundary; a fitted point must not be labeled its output.
+
+The normal-race potential-speed helper executes original curvature/grip/top-speed
+arithmetic, source cornering/speed skill tables, actual attrib0xEC57E16B multiplier,
+and optional pursuit GetIsAJerk. The distinct pursuit-target strategy is not
+included by the normal-race API. Actual `AIActionRace::ComputePotentials` owner
+grip/top-speed and normal desired-path/curvature/skill producers remain separate
+requirements. The current native route controller's guessed tuning must not be
+silently treated as these actual source values.
+
+`tools/vehicle_race_ai_reference.py` executes both entire original functions
+without instruction changes. External interface getter values are supplied
+explicitly, and the original gas/brake/handbrake/vertical-steering/gear commands
+are captured in order. In 4096 calls to each original function there are zero
+float-bit or command mismatches. Coverage includes 176 shifts, 1321 gas commands,
+533 brake commands, 939 handbrake commands and 2168 gated calls. Private report:
+`/workspace/port-research/race-ai/original-control-verification.json`.
+
+This validates bounded original stages, not complete race AI, complete vehicle
+trajectories, road behavior or hardware performance.
+
+Additional unchanged original comparisons pass:
+
+* 4096 PID gas/brake calls, including4064 persistent continuation steps, with
+  every velocity-error history value/counter and control command matching.
+* 4096 PID steering calls, including4064 continuation steps, with all error and
+  adaptive history contents/counters, coefficients, controls and behind flags
+  matching. Coverage:3371 PID calls,210 base reverse-override calls,57 SetDest
+  updates,515 gated calls.
+* 4096 OnReverse calls, including308 forward and72 reverse shifts, with exact
+  owner-state/command matching.
+* 4096 normal-race/drag potential-speed calls with exact float-bit matching.
+
+Both complete derived AIVehiclePid constructors also execute unchanged in the
+reference, with base AIVehicle owner registration supplied at its explicit
+boundary. Normal and human-drag configurations match all source coefficient
+clamps, gains, history constructors, initial throttle/previous-speed values and
+body/heading error state. The human-drag clamps require IVehicle::GetDriverStyle()==STYLE_DRAG (1)
+and GetDriverClass()==DRIVER_HUMAN (0). Normal AI racers use STYLE_RACING (0),
+DRIVER_RACER (3), and normal clamps.
+
+`maximum_steering` is the actual ISuspension::GetMaxSteering interface result in
+turns. It is not the raw TIRES.STEERING attribute. Source Steering::Reset sets
+Maximum to 45 degrees. GetMaxSteering returns Maximum times 1/360. AI suspension
+sets Maximum to 45 for driver style 1, otherwise 45 times TIRES.STEERING; this
+value persists between Physics and the next AI task.
+
+Original road geometry is available through `mw_original_race_ai_road_spline`
+and `mw_original_race_ai_spline_sample`. Entire original BuildSegmentSpline,
+EvaluateSpline, both derivative functions and EvaluateCurvatureXZ match across
+all 6538 actual Rockport road segments: 6538 calls to each function, zero
+float-bit mismatches. These accept the actual packed 22-byte segment and
+referenced node positions. They do not fit tangents, estimate curvature from
+waypoint angles, or choose a native connection and call it original navigation.
+
+`mw_original_race_ai_seek` recovers GetSeekAheadPosition's source cache, filters,
+and lookahead production. Road updates happen even on cached calls. The original
+cache refresh threshold is 0.33 seconds; lookahead is min(8+speed*7.8,500) in
+source units, with the original optional pursuit GetIsAJerk factor. The temporary
+nav uses lane type 3, path type 0 and nav type 2. All 4096 original calls match
+cache state and ordered world commands, including 3178 cached calls, 83 invalid
+nav results and 835 refreshes.
+
+Seek world providers remain mandatory actual operations: UpdateRoads, construct
+and clone current navigation, path/nav type writes, IncNavPosition, and destroy.
+These participate in the caller's world transaction. Successful empty callbacks
+or a fitted destination do not complete that implementation. Full WRoadNav
+route selection, lane changes, cookie trails and occlusion remain separate world
+work; the currently native route policy remains distinct from the recovered
+source control, geometry and scheduler stages.
+
+`tests/test_original_race_ai.c` also checks rollback after a late steering PID
+failure, unchanged histories for a gated call, source staging controls, seek
+callback ordering, cached road updates and rollback/cleanup on advance failure.

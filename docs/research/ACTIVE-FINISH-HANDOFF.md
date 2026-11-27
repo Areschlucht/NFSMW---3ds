@@ -1,0 +1,156 @@
+# Active whole-game completion work (2026-11-27)
+
+User priorities: finish faithful working WHOLE gameplay first (physics/camera,
+races/AI/police/career/story/cars/rewards/garage). Only necessary performance work
+for roughly >15FPS now. Preferred later targets60FPSNew3DS/30FPSOld3DS, hardware
+measurements required. No interim release ZIP/.3dsx delivery; internal QA builds
+are authorized/being used. Existing devbuild only; unrelated original-racer stays
+untracked/preserved. Never reset/recreate/publish environment or overwrite saves.
+
+Root /workspace/NFSMW---3ds branchwork; last pre-current root070ffb5 / publicbackup
+6dbe9e9 on codex/v018-checkpoint-20261103. Many NEW changes need checkpoint.
+Backup checkout /workspace/nfsmw-github-checkpoint-20261103 is CURRENTLY DIRTY from
+ROOT QA copies of canonical main/streamed_world/world_visibility/header only.
+Do not reject/discard those: verify each matches canonical current source, export
+new sourcecommit there and preserve publicREADME. No source archives/assets inGit.
+
+## Root current tasks
+
+- NIS MAP BUG: fixed bootstrapping (do not sample NIScamera until first actual
+  world admitted), stream cinematic CAMERA region instead of parked player1km
+  away, exclude NIS from frontend backdrop, use world sky clear during NIS.
+- ActualGPU crash happened at4276draws/122095triangles: svcBreak14515C from
+  GPUCMD_AddInternal13AB6C. OldstreamedC3D commandbuffer1MiB overflowed. Now4MiB.
+- Major cinematic culling bug: stage_draws skipped ALL frustum tests if camera
+  banked. Added world_frustum_up explicitup basis, bank/vertical meaningfultests;
+  stage_draws culls ALL valid camera bases. New tests/test_world_visibility pass.
+- Further sourceLOD bug: WSI authoredhashes were treatedasliveboundhandles even
+  if no active model provider. Original docs tools/perf_lod.md proves nullchosen
+  handle means skip. bound_slot_mask now tests actual provider lookup; no sibling
+  fallback or missing/corrupt declaredasset swallowing. This is UNDER QA now.
+- Before lastLODfix, NIS map DID render, then paused on absentliveprovider170b7a25
+  XO_ROOFSTACKS_1B_JG_00 at camera(458.898,-72.908,2006.465), frame195objects437runs.
+  Previous error191bb48c building wasmostlyoffscreen from absentbankedculling.
+- Root NEW mw_race_frame.[ch] sorts real admitted player/NPC sweptgate fractions,
+  source-roster ties, applies sourceKO beforelatercrossings, clocks allsurvivors,
+  one OUTER frame transaction with stagedper-lapcommands, complete native rollback.
+  tests/test_race_frame.[c,py] PASS including3lapwin/loss/ties/frozenclock/failure;
+  ASan/UBSan also PASS. Native detector, notoriginalactor narrowphase.
+- MainNPC/KOintegration is DONE by career_story_pass; rootowns careerprofile/save/
+  frontend UI integration, render/NIS/streaming. Main now loads NRS/NAP/NKP and
+  usesframehelper; sourceAI driving stilllegacy until PID/navprovidersfinish.
+- CFILES tool build_rockport/streamed nowinclude knockout,frame,selection,potentials,
+  ledger. Add profile/garage/rewards when main adopts them; keep tool dependencies.
+
+## Runtime/private assets generated
+
+All32original movies now converted andsource-pinned in career-movies/native-v1
+(643523828B); includedall15Blacklistintros/tutorials/storymissingclips. All16source
+career-world plans exported with NEW tools/build_career_worlds.py to
+/workspace/port-research/career-worlds/native-v1; bin15byteidenticalpreviousverified.
+Rootstager adds career-worlds tree +NKP/NRS, but STILL NEEDS updateNRO3/NAP2/NRP and
+newsourcephysics63sidecars paths after agentprovides inputs.
+
+- NRO3 allcareer: opening-opponents/native-career-v3/opening-opponents.nro,
+  16600B97events229actors; mainloadermustallow128KiB (agentdid). Sourcepool selects
+  34 actualRandomOpponent types from44sourceperformanceprofiles. Originalcache
+  fullInit executed13.59Mops, selector303+seed264casespassed. Initialseed uses
+  real low32platformtick+12345678 then originalwarmup, sharedseed retained.
+- NRS opponent-performance/native-v1/opponent-performance.nrs 2543B.
+- NAP2 ai-source/potentials-native-v2/ai-race-potentials.nap4880B,44profiles66skills.
+- NKP race-knockout/knockout.nkp1728B20events.
+- NRP career-rewards/native-v1/career-rewards.nrp11840B FINAL SHA
+  c3129d089db3aa9e4b34491529c16d66a7cb448e2398adcb1949b8c17c40381c.
+- All63stockNVR/NDP/MMP/BND roster-physics/native-v1; NBS63body-spec/native-v1.
+  Stagerstilloldsubset, provideragentexportingNVP63/grid/NDS/appinputnames.
+
+## Isolated emulator QA (DO NOT modify real profiles)
+
+Existing container nfsmw-emulator-v2, Xvfb:108. Old unrelateddemo PID31 closed.
+SDK builds run in backupcheckout toavoid concurrentagentedits; use pinnedSDK
+via tools/build_streamed_rockport.sh. QA command TARGET=nfsmw-rockport-cinematic-qa
+BUILD=build-cinematic-autoqa EXTRA_CFLAGS='-DNFS_STREAMED_WORLD -DNFS_QA_TRACE
+-DNFS_QA_CINEMATIC -ffp-contract=off'. Diagnostic/macros NEVER release.
+AllDocker calls unset DOCKER_HOST/CONTEXT/TLS/TLS_VERIFY/CERT_PATH andexplicit
+--host=unix:///var/run/docker.sock.
+
+QA profile JSON /tmp/nfsmw-current-qa.json host points
+/workspace/toolchains/azahar/state/nfsmw-qa-070ffb5-tyxjfkc_, container/state/samename.
+Assets are per-file symlinks into /project/dist/career-integration-install so
+readonlydata shared, but aliases/career saved locallyisolated (AliasQAOPENING id1).
+NativepublicAPI fixture created NCS INTRO_NIS by start+explicitmovieskip API; no
+race results/rewards forged. PriorisolatedQA save copied qa-before-cinematic-fixture.
+CurrentNCS may naturally advance intoRACING aftersuccessfulNIS; forrepeatfixture
+use mw_career_start +mw_career_media_finished ->INTRO_NIS +mw_career_save native.
+Existing NCSfiles writtenbycontainerroot: writehostnewtemporary thenreplace, not
+truncateexistingroot-ownedfile. NEVERtouchactual /state/data/azahar-emu saves.
+
+/tmp/nfsmw_qa_restart.py /abs/compiled.3dsx killsONLY currentisolatedQA emulator,
+copiesinternalbinary,launcheswithisolatedXDGconfig/data/cache. /tmp/nfsmw_qa_capture.py
+NAME savesactualXWD+PNG underprofile. Pillow cannotdecodeXWD; ImageMagickconvertworks.
+KeymappingA=a B=s Start=m Up=t Down=g,hold.5s. Do NOT blindlysendkeysequencesduring
+SDloading: inputgets missed. QA_CINEMATIC autoresumes preparedfixturewithoutUI.
+Trace ROOTqa-cinematic.log isguardedQAonly; logs screens/phase/frame/blocked/camera/
+objects/runs/triangles/modelprovider errors every500ms. Sourceerror string may
+be stale successfulloadmessage, trust stats.result/detail andblocked.
+Latest internalbinary includes LODlivehandlefilter. It iscurrentlyrunning QA;
+/tmpcapture nis-live-handles-00..15 camefromitsstart. Inspectlatesttrace+capture.
+
+OpenDSP AUDIO BREAKTHROUGH: BSD2opensource firmwarev1.3.1 downloaded andSHAverified
+0039935e1f4dc4962d7331f557a88c110beea3144276de1a477d4dec71c7e500.
+Private /workspace/toolchains/opendsp-v1.3.1 includeslicense/SHA. QA placedactual
+component at isolatedsdmc:/3ds/dspfirm.cdc. NDSP nowLOADS/queues/advances genuine
+PCM, movie no mutedfallback. Hostcubebsink unavailable (noactualaudiblesound);
+NDSPHLE dispatch is real, no fakeCallStarted. Notyet integrateddistribution.
+
+## Agent ownership and current status
+
+All failedusage atonepoint; userauthorizedcontinue and rootresumedfive on27Nov.
+They preserveworkingfiles, do NOT re-redo sourceexports/tests.
+- physics_session_integration: realstaticworldprovider1500ticks25secs actualNWC/
+  NVR/BND/NBS/NVP/NDS+NREglobalgroundspawn PASS+ASan (1487grounded,56.4m,13events,
+  handbrakeslip19.87m/s,reverse+forward). Fixedrealoriginalsteeraveragecount34 vs
+  capacity33 sentinel sourcezero-clock bug (1536originalcalls479count34cases).
+  Completednormalowner cache stagesourceorder. Nowdriving_app asset/spawn/view/
+  renderoffset/eventbridge (NEWfiles), NVP63+gridexport. Staticprovider rejects
+  actualdynamics; needs eventualbatchSimStart allbodies->pairs->allOnEnd->behaviors.
+- physics_world_resume: ground2D/globalquerycomplete (502actualmapfullphasecases;
+  global512+512actualquerycases); now real5668BdualMoment.React/core +2652Bwrapper,
+  realBNDpairproducer/RBGridorder. 16initialdualcorecaseexact;2048running. No fake
+  pairinsideplayer-onlyendphase. New bodyobjectfiles/generator inprogress.
+- physics_tail_resume: complete normalrace PIDgas4096/PIDsteering4096/reverse4096,
+  constructor, full6538roadcurvebuild/position/derivatives/curvature. Actualracer
+  DRIVER_RACER3 STYLE_RACING0. GetMaxSteering degrees/360, source0.125default,
+  later45*TIRES.STEERING. Actual roadseek/Navprofile scheduler/path next. Source
+  adaptivePID+asin fromraceagentverified4096updates/outputs4116asin, ARMsdkPASS.
+- career_story_pass: NRO3/NRS/all97rosterhostadmissions +mainNPC/KOintegrationDONE.
+  ComputePotentials4624originalcalls exact, NAP2ready. NoworiginalNISvehicle
+  SetNISPosition fullconsumer/registry/retainedheight/sourcebody+renderbasis,
+  sourceGround+5 NOT rawrenderpose; own mw_opening_cinema.c/NEWconsumer, notmain.
+- career_unlocks_source: ledger/rewardscomplete. Now NEWgarage/profile exactowned
+  25slots, Pinkfull139parts+7levels/filter flags, ONE22528B Alias-boundNPS envelope
+  ownsledger+reward+wallet+garage/generation/PRNG. Headerstable; hosttestpurchase→
+  3wins+repeat→authoritycounterfixtures→2Sonnybosses→fullpink/cash/confirm→reload
+  PASS, SDK/sanitizer/guidepending. RootmustactualUI/saveintegrate, no newfilesupload.
+  FreshnativeprofileSpecialFlags=1 sourceproof (Defaultclears,StartNewCareerOR1);
+  bit10RAP30 onlysetatnewbin13, bit20firstsafehouse onlyafteractualbranch.
+- race_gameplay_pass: knockout/adaptivePIDdone. Nowpursuitprogress NPMv2actual30types/
+  55milestones39speedtraps12copprofiles21levels, copscore/bonus/pendingescapecommit.
+  No fake1000bounty! Tier15goals15000 +trap4000=19000; trueCOPMIDSIZEdestroy250 etc
+  suppliesremaining. PS_COOL_DOWN2 freezespursuitduration,bonustimercontinues;
+  repbucket10seconds notone-minute; actualescape commits,pursuitbustclears.
+
+## Next root work
+
+1. VerifyNISlivehandlebank/cullingfix actualmapthroughwholecinematic andnatural
+   transition withoutfreeze/overflow. Fixremainingactualsourcebindingissues.
+2. Checkpoint ALL verifiedauthoredsource periodically; originalassets/private
+   binaries/ELF/firmware NEVERGit. BackupREADMEalwayspreserved.
+3. Adopt profile API into realcareer/free-roam events/rewards/autosave/ownedgarage
+   UI, sourcecounterproducer andsource14movies/worldtiers. No fakeack ofmissing
+   card/pink/pursuit/media. MainNPCsectionsnowstable, agentnoteditingthem.
+4. Adopt realdriving_app+sourcebodymatrixrender afterworldadmission; finishdynamic
+   pair/batchAIworld phases beforefull1:1handlingclaims. SourceAIactualnav/path
+   stillnotcomplete; no forcedbasecontroller pretendingPID.
+5. Preserve userpriority no intermediate release; do internalQA asneeded, whole
+   gameplaycompletion first, broadoptimizationafter. No guaranteedHWfps.

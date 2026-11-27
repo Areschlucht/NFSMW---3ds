@@ -9,7 +9,8 @@
 typedef enum {
     MW_PLAYABLE_EMPTY, MW_PLAYABLE_LOADING, MW_PLAYABLE_READY,
     MW_PLAYABLE_COUNTDOWN, MW_PLAYABLE_RUNNING, MW_PLAYABLE_PAUSED,
-    MW_PLAYABLE_FINISHED, MW_PLAYABLE_CANCELLED
+    MW_PLAYABLE_FINISHED, MW_PLAYABLE_CANCELLED,
+    MW_PLAYABLE_KNOCKOUT_PENDING, MW_PLAYABLE_KNOCKED_OUT
 } MwPlayableRacePhase;
 typedef struct {
     MwRaceSession *session;
@@ -28,6 +29,7 @@ typedef struct {
     bool started, finished;
     double finish_fraction; /* [0,1] of the current running motion segment. */
     MwRaceCountdownCommands countdown;
+    bool knockout_pending;
 } MwPlayableRaceUpdate;
 
 /* All views/session storage must stay alive and unmoved. Initialize to zero.
@@ -35,6 +37,14 @@ typedef struct {
    leaves both controller and session unchanged. Only source P2P/circuit. */
 bool mw_playable_race_prepare(MwPlayableRace *,MwRaceSession *,const MwEventCatalog *,
     uint32_t event,const MwAliasStore *,uintptr_t actor,float actor_radius);
+bool mw_playable_race_prepare_knockout(MwPlayableRace *,MwRaceSession *,const MwEventCatalog *,
+    const MwRaceKnockoutParameters *,const MwAliasStore *,uintptr_t actor,float actor_radius);
+/* Settle each actual player/NPC lap in chronological order. Player movement and
+   timer stop at its lap boundary until this succeeds. Final finish is exposed
+   only after the source elimination batch commits and one racer survives. */
+bool mw_playable_race_knockout_lap(MwPlayableRace *,uintptr_t completed_actor,
+    uint32_t finished_lap,const MwRaceKnockoutParticipant *,size_t,
+    const MwRaceKnockoutHooks *,MwRaceKnockoutOutcome *);
 bool mw_playable_race_admit(MwPlayableRace *,bool render,bool collision,bool activation);
 /* Caller chooses countdown policy AFTER required movies/intro complete. This
    code invents no original countdown duration or automatic movie skip. */

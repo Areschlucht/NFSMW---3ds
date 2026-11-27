@@ -1,0 +1,20 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+ROOT=Path(__file__).resolve().parents[1]
+class PursuitProgressTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('cc'),'host compiler unavailable')
+    def test_source_events_profile_credit_and_persistent_latches(self):
+        pack=Path(os.environ.get('NFSMW_PURSUIT_PROGRESS_PACK','/workspace/port-research/pursuit-progress/progress-v2.npm'))
+        if not pack.is_file():self.skipTest('set NFSMW_PURSUIT_PROGRESS_PACK to private source-bound NPM1/v2')
+        with tempfile.TemporaryDirectory() as td:
+            exe=Path(td)/'progress'
+            subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-ffp-contract=off',
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-I'+str(ROOT/'include'),
+                str(ROOT/'source_bmw/mw_pursuit_progress.c'),str(ROOT/'tests/test_pursuit_progress.c'),
+                '-lm','-o',str(exe)],check=True)
+            subprocess.run([str(exe),str(pack)],check=True)
+if __name__=='__main__':unittest.main()

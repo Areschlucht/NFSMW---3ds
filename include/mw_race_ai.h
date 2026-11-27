@@ -4,8 +4,9 @@
 #include "mw_event_catalog.h"
 #include "mw_traffic.h"
 enum { MW_RACE_AI_ACTORS=3, MW_RACE_AI_POINTS=4096 };
-typedef struct {const unsigned char *data;size_t bytes;uint32_t events_at,actors_at,strings_at,strings_bytes,event_count,actor_count;} MwRaceAIPack;
-typedef struct {uint32_t key,spawn_key,model_key;const char *model,*preset;float position[3],rotation;bool explicit_spawn;} MwRaceAISpec;
+typedef struct {uint32_t key,spawn_key,model_key;const char *model,*preset;float position[3],rotation;bool explicit_spawn;uint32_t physical_key;bool random_assignment;} MwRaceAISpec;
+typedef struct {uint32_t event,count;MwRaceAISpec actors[MW_RACE_AI_ACTORS];} MwRaceAISelection;
+typedef struct {const unsigned char *data;size_t bytes;uint32_t events_at,actors_at,strings_at,strings_bytes,event_count,actor_count;const MwRaceAISelection *selection;} MwRaceAIPack;
 typedef struct {float position[3];} MwRaceAIWaypoint;
 typedef struct {
     DriveState motion;float height;
@@ -13,7 +14,7 @@ typedef struct {
     MwRaceAISpec spec;
     uint32_t path_count,path_cursor;
     unsigned blocked;
-    bool admitted,failed;
+    bool admitted,failed,knocked_out;
 } MwRaceAIActor;
 typedef struct {float cruise_speed,corner_speed,lookahead,steering_gain,arrival_radius,grid_spacing,grid_lateral;} MwRaceAITuning;
 typedef struct {uint32_t planner_nodes,planner_edges,nearest_nodes,drive_calls,guide_checks,gate_tests,blocked_steps;} MwRaceAIWork;
@@ -25,7 +26,7 @@ typedef struct {
     MwRaceAIActor actors[MW_RACE_AI_ACTORS];
     MwRaceAIWaypoint paths[MW_RACE_AI_ACTORS][MW_RACE_AI_POINTS];
     MwRaceAITuning tuning;
-    bool running,paused,step_ready;
+    bool running,paused,step_ready,external_progress;
 } MwRaceAI;
 /* Physical callback mirrors streamed_drive_step. Negative fails this tick
    without publishing actor motion/progress and latches rank unavailable until
@@ -35,6 +36,13 @@ bool mw_race_ai_pack_open(MwRaceAIPack *,const void *,size_t);
 /* Source-assigned opponents are present; this is not career-unlock eligibility.
    Missing/random-only assignments do not silently select invented cars. */
 bool mw_race_ai_has_event(const MwRaceAIPack *,uint32_t event);
+bool mw_race_ai_event_needs_selection(const MwRaceAIPack *,uint32_t event);
+/* Source identity/pose before random physical/model assignment. A random
+   template has NULL model/preset and is not ready for actor construction. */
+bool mw_race_ai_template_spec(const MwRaceAIPack *,uint32_t,unsigned,MwRaceAISpec *);
+/* Borrows the completed selection at a stable address until unbound/replaced.
+   Source actor order and spawn identity must match; NULL unbinds. */
+bool mw_race_ai_bind_selection(MwRaceAIPack *,const MwRaceAISelection *);
 bool mw_race_ai_spec(const MwRaceAIPack *,uint32_t event,unsigned,MwRaceAISpec *);
 MwRaceAITuning mw_race_ai_default_tuning(void);
 /* Startup/event-load only: bounded Dijkstra planning on genuine source road
@@ -50,6 +58,11 @@ bool mw_race_ai_begin(MwRaceAI *,const MwRaceAIPack *,const MwEventCatalog *,
 bool mw_race_ai_place(MwRaceAI *,unsigned,const float source_position[3],float viewer_yaw);
 bool mw_race_ai_admit(MwRaceAI *,unsigned,bool ready);
 bool mw_race_ai_start(MwRaceAI *);
+/* Actual native actor consumer for an admitted source knockout command.
+   Finished racers preserve the original no-op guard. Active racers stop their
+   motion and native timer, and are excluded from subsequent step/rank work.
+   Caller must stage/rollback this actor when part of a multi-command batch. */
+bool mw_race_ai_knockout(MwRaceAI *,unsigned);
 bool mw_race_ai_pause(MwRaceAI *,bool);
 /* Intended30Hz, seconds<=.1:<=3 physical callbacks,<=96 guide and96 gate checks.
    No allocation, disk IO, nearest-node scan or path search. */

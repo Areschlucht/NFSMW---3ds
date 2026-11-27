@@ -41,6 +41,11 @@ bool mw_opening_actors_relocate(MwOpeningActors *,const float player_source[3]);
 bool mw_opening_actors_update(MwOpeningActors *,const DriveState *player,
     float player_height,const float player_source[3],float player_radius,
     uint64_t elapsed_us,MwRaceAIDrive,void *,MwOpeningActorsWork *);
+/* Chronological race coordinator adapter: one admitted physical frame and no
+ * race gate/timer updates. Caller must commit every racer through race_frame.
+ * Select before start by setting race.external_progress=true. */
+bool mw_opening_actors_update_frame(MwOpeningActors *,const DriveState *,float,
+    const float source[3],float radius,uint64_t,MwRaceAIDrive,void *,MwOpeningActorsWork *);
 /* Refuses a rank before an actual successful NPC tick or after failed motion.
  * Caller alone owns finish validation, rewards and scripted story outcomes. */
 bool mw_opening_actors_rank(const MwOpeningActors *,const MwRaceProgress *,

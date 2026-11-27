@@ -6,6 +6,10 @@
    before part only sets source flags0x400. The after part clears previous
    force/torque and seeds NEXT interval's gravity for state0 unless flags2.
    Keep previous_flags as the actual Volatile::statusPrev field, not state. */
+/* PVehicle::LoadBehaviors80212E4C..80212FE0 actual RBComplexParams
+   fCollisionMask producer from source DriverClass (human0/racer3/remote6:0,
+   cop2:0x80, remaining classes:0x40). No interface or mode inference. */
+uint32_t mw_body_world_collision_mask(uint32_t source_driver_class);
 bool mw_body_world_begin(MwOriginalRigidBody *);
 bool mw_body_world_after_integration(MwOriginalRigidBody *,float source_mass,
     const MwVehicleBodySpec *,uint16_t *previous_flags);

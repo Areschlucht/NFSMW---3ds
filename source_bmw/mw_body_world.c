@@ -9,6 +9,9 @@ _Static_assert(offsetof(MwBodyWorldEvent,sliding_velocity)==112,"source sliding 
 static float f32(float v){volatile float r=v;return r;}
 static bool finite_vector(const float*v,unsigned n){for(unsigned i=0;i<n;i++)if(!isfinite(v[i]))return false;return true;}
 static float dot(const float a[3],const float b[3]){return fmaf(a[2],b[2],f32(f32(a[0]*b[0])+f32(a[1]*b[1])));}
+uint32_t mw_body_world_collision_mask(uint32_t driver){
+    return driver==0||driver==3||driver==6?0:driver==2?0x80u:0x40u;
+}
 bool mw_body_world_begin(MwOriginalRigidBody*b){
     if(!b||b->status>2||b->flags>65535u)return false;
     b->flags|=0x400;return true;

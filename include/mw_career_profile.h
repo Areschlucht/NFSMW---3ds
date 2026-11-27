@@ -1,0 +1,48 @@
+#ifndef MW_CAREER_PROFILE_H
+#define MW_CAREER_PROFILE_H
+#include "mw_career_garage.h"
+#include "mw_career_ledger.h"
+enum {MW_CAREER_PROFILE_SAVE_BYTES=22528};
+typedef struct {
+    MwCareerGarageSources garage;
+    const MwCareerProgressionPack *progression;
+} MwCareerProfileSources;
+typedef struct {
+    MwCareerLedger ledger;
+    MwCareerRewardState rewards;
+    MwCareerGarage garage;
+    uint64_t generation;
+    uint32_t source_prng;
+    bool rewards_present;
+} MwCareerProfile;
+/* Construct only after actual first purchase, with source flags/RNG snapshot.
+   All old opening/ledger/reward files remain untouched. Runtime rendering and
+   source physics must consume selected ownership's complete recipe. */
+bool mw_career_profile_start(MwCareerProfile *,const MwCareerProfileSources *,const MwCareer *opening,uint32_t source_special_flags,uint32_t source_prng);
+/* Caller supplies a distinct trial object at a stable address (prefer static/
+   heap storage on3DS). Failure leaves trial unchanged. Persist complete trial
+   atomically then publish it. No external acceptance callback is substituted
+   for logical garage ownership, inventory or cash mutations. */
+bool mw_career_profile_begin_race(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t event,MwCareerProfile *trial,uint64_t *run);
+bool mw_career_profile_cancel_race(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
+bool mw_career_profile_finish_race(const MwCareerProfile *,const MwCareerProfileSources *,uint64_t run,uint32_t event,unsigned placing,unsigned controller,unsigned mode,MwCareerProfile *trial,MwCareerLedgerResult *);
+/* Actual source-owner notifications only; these helpers do not manufacture
+   milestones, pursuit bounty, rival SMS or next-bin world activation. */
+bool mw_career_profile_source_progress(const MwCareerProfile *,const MwCareerProfileSources *,unsigned bin,uint32_t challenges,uint32_t total_bounty,MwCareerProfile *trial);
+bool mw_career_profile_rival_unlocked(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
+bool mw_career_profile_accept_rival_done(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
+bool mw_career_profile_claim_reward(const MwCareerProfile *,const MwCareerProfileSources *,unsigned slot,MwCareerProfile *trial,MwCareerRewardCommand *);
+bool mw_career_profile_confirm_rewards(const MwCareerProfile *,const MwCareerProfileSources *,bool autosave_required,MwCareerProfile *trial);
+/* Source completed media/autosave/flow acknowledgment, never a fallback for a
+   missing asset. MARKERS requires confirm_rewards and cannot use this API. */
+bool mw_career_profile_flow_finished(const MwCareerProfile *,const MwCareerProfileSources *,bool autosave_required,MwCareerProfile *trial);
+/* Logical current-car selection only, after actual full selected recipe has
+   been admitted for render/physics by the caller; unavailable during races. */
+bool mw_career_profile_select_car(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t handle,MwCareerProfile *trial);
+bool mw_career_profile_valid(const MwCareerProfile *,const MwCareerProfileSources *);
+/* One Alias-bound versioned source-checked NPS1 envelope embeds NCL, NRW and
+   complete garage. One atomic file transaction covers reward+wallet+ownership.
+   Readers reject partial/mismatched components without mutating the output. */
+bool mw_career_profile_save(const MwCareerProfile *,const MwCareerProfileSources *,void *,size_t);
+bool mw_career_profile_load(MwCareerProfile *,const MwCareerProfileSources *,uint32_t alias_id,const void *,size_t);
+#endif

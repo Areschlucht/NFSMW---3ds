@@ -111,8 +111,6 @@ int main(void){
     assert(!mw_driving_session_open(&session,&backend,&spec,&seed,&incomplete));
     incomplete=hooks;incomplete.tail_world=NULL;
     assert(!mw_driving_session_open(&session,&backend,&spec,&seed,&incomplete));
-    incomplete=hooks;incomplete.source_owner=NULL;
-    assert(!mw_driving_session_open(&session,&backend,&spec,&seed,&incomplete));
     seed.wheels.original_cache_order=false;
     assert(!mw_driving_session_open(&session,&backend,&spec,&seed,&hooks));
     seed.wheels.original_cache_order=true;
@@ -193,7 +191,8 @@ int main(void){
        silently replace it at the source InputPlayer producer boundary. */
     MwVehicleSourceParams source_params={1,2,50,0};MwVehicleSourceContext source;
     assert(mw_vehicle_source_context_init(&source,&source_params));
-    assert(!source.signed_speed_cache_present);
+    assert(source.signed_speed_cache_present&&source.signed_speed_cache==0&&source.absolute_speed_cache==0);
+    assert(source.physics_mode==MW_VEHICLE_PHYSICS_SIMULATED);
     MwVehicleRuntimeParams params={0};params.wheels.physical_key=1;params.wheels.chassis_key=2;
     params.wheels.front_axle=1;params.wheels.wheel_base=2;params.body.halfextent[1]=1;
     params.wheels.dimensions=(MwPhysicsTireDimensions){{205,205},{55,55},{16,16}};
@@ -204,8 +203,49 @@ int main(void){
     memset(&state,0,sizeof(state));state.engine.mechanical.gear_slot=2;
     MwVehicleRuntimeProduced saved_output;memset(&saved_output,0x5a,sizeof(saved_output));
     produced=saved_output;input=(MwVehicleRuntimeInput){.seconds=.1f};
+    source.signed_speed_cache_present=false;
     assert(!mw_vehicle_source_produce(&source,&params,&state,&input,&produced));
     assert(!memcmp(&produced,&saved_output,sizeof(produced)));
+    /* Actual source owner stage: full 3D speed signed by the forward dot,
+       local velocity and slip cache; inactive mode retains prior cache. */
+    assert(mw_vehicle_source_context_init(&source,&source_params));
+    MwOriginalRigidBody cache_body={.velocity={3,4,-12}};
+    for(unsigned i=0;i<4;i++)cache_body.orientation[i*5]=1;
+    assert(mw_vehicle_source_owner_tick(&source,&cache_body,true));
+    assert(source.signed_speed_cache==-13&&source.absolute_speed_cache==13);
+    assert(source.owner_local_velocity[0]==3&&source.owner_local_velocity[1]==4&&source.owner_local_velocity[2]==-12);
+    assert(source.owner_slip_angle>0&&source.owner_slip_angle<.25f);
+    source.physics_mode=MW_VEHICLE_PHYSICS_INACTIVE;
+    MwVehicleSourceContext retained=source;cache_body.velocity[0]=NAN;
+    assert(mw_vehicle_source_owner_tick(&source,&cache_body,true));
+    assert(!memcmp(&retained,&source,sizeof(source)));
+    source.physics_mode=MW_VEHICLE_PHYSICS_SIMULATED;retained=source;
+    assert(!mw_vehicle_source_owner_tick(&source,&cache_body,true));
+    assert(!memcmp(&retained,&source,sizeof(source)));
+    assert(mw_vehicle_source_owner_tick(&source,&cache_body,false));
+    assert(source.signed_speed_cache==0&&source.absolute_speed_cache==0&&source.owner_slip_angle==0);
+    assert(source.owner_local_velocity[0]==0&&source.owner_local_velocity[1]==0&&source.owner_local_velocity[2]==0);
+    source.physics_mode=MW_VEHICLE_PHYSICS_EMULATED;retained=source;
+    assert(!mw_vehicle_source_owner_tick(&source,&cache_body,true));
+    assert(!memcmp(&retained,&source,sizeof(source)));
+    /* A session now runs the real cache producer at the original owner-before-
+       behavior boundary without an abstract required owner success callback. */
+    backend.params=params;assert(mw_vehicle_source_context_init(&seed.source,&source_params));
+    hooks.source_owner=NULL;world.grounded=false;
+    assert(mw_driving_session_open(&session,&backend,&spec,&seed,&hooks));
+    assert(mw_driving_session_callbacks(&session,&callbacks));
+    memset(&state,0,sizeof(state));state.engine.mechanical.gear_slot=2;
+    for(unsigned i=0;i<4;i++)state.body.orientation[i*5]=1;
+    state.body.velocity[2]=8;
+    assert(callbacks.begin(callbacks.runtime.context,&actor,&state));
+    input=(MwVehicleRuntimeInput){.seconds=.1f};
+    assert(callbacks.runtime.produce(callbacks.runtime.context,&backend.params,&state,&input,&produced));
+    assert(session.trial.source.signed_speed_cache==8&&session.trial.source.absolute_speed_cache==8);
+    assert(session.committed.source.signed_speed_cache==0);
+    assert(produced.source_brake==0&&produced.engine.external.vehicle_speed_128==8);
+    callbacks.abort(callbacks.runtime.context);
+    assert(session.trial.source.signed_speed_cache==0&&session.committed.source.signed_speed_cache==0);
+    mw_driving_session_close(&session);
     source.signed_speed_cache_present=true;source.signed_speed_cache=8;source.absolute_speed_cache=8;
     assert(mw_vehicle_source_produce(&source,&params,&state,&input,&produced));
     assert(produced.source_brake==0&&produced.engine.external.vehicle_speed_128==8);
