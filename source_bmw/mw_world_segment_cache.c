@@ -7,6 +7,15 @@ static float sf(float x){volatile float v=x;return v;}
 static unsigned be16(const unsigned char*p){return (unsigned)p[0]*256+p[1];}
 static uint32_t be32(const unsigned char*p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
 static float bf(const unsigned char*p){uint32_t u=be32(p);float x;memcpy(&x,&u,4);return x;}
+static float cell_size(const MwWorldGrid*g){
+    /* Retain the serialized cell size: reciprocal-of-reciprocal need not
+       recover its bits for a general valid source grid. */
+    if(g->bytes>=192&&!memcmp(g->data,"CARP",4)){
+        size_t at=80u+be32(g->data+92);
+        if(at<=g->bytes&&20<=g->bytes-at)return bf(g->data+at+16);
+    }
+    return sf(1/g->inverse_cell_size);
+}
 static int32_t trunc32(float x){return !isfinite(x)||x>=2147483648.f||x< -2147483648.f?INT32_MIN:(int32_t)x;}
 /* Segment FindNodes truncates the origin-relative coordinate BEFORE scaling. */
 static int cell(float x,float origin,float inverse){return trunc32(sf((float)trunc32(sf(x-origin))*inverse));}
@@ -21,7 +30,7 @@ static size_t point_nodes(const MwWorldGrid*g,const float*p,uint32_t*nodes){
     size_t n=0;for(uint32_t x=x0;x<=x1;x++)for(uint32_t z=z0;z<=z1;z++){if(n==101)return SIZE_MAX;nodes[n++]=z*g->columns+x;}return n;
 }
 static size_t segment_nodes(const MwWorldGrid*g,const float*a,const float*b,uint32_t*nodes){
-    float ax=a[0],az=a[2],bx=b[0],bz=b[2],dx=sf(bx-ax),dz=sf(bz-az),size=sf(1/g->inverse_cell_size);
+    float ax=a[0],az=a[2],bx=b[0],bz=b[2],dx=sf(bx-ax),dz=sf(bz-az),size=cell_size(g);
     int x=cell(ax,g->origin_x,g->inverse_cell_size),z=cell(az,g->origin_z,g->inverse_cell_size),ex=cell(bx,g->origin_x,g->inverse_cell_size),ez=cell(bz,g->origin_z,g->inverse_cell_size);
     int ai=inside(g,x,z),bi=inside(g,ex,ez);
     if(fabsf(dx)<.05f)dx=.05f;
@@ -74,6 +83,7 @@ static int admit(const MwWorldCacheEntry*e,const float*a,const float*b){
     return (e->runtime_flags&3)||(fminf(a[1],b[1])<sf(p[1]+bf(c+20))&&fmaxf(a[1],b[1])>sf(p[1]-bf(c+20)));
 }
 int mw_world_grid_segment_instances_indexed(const MwWorldGrid*g,const MwWorldCacheLookup*l,const float a[4],const float b[4],uint32_t mask,uint32_t type,MwWorldCacheEntry*out,size_t capacity,MwWorldCacheList*list){
+    if(list)list->original_order=false;
     if(!g||!g->data||!g->node_offsets||!g->rows||!g->columns||!l||!a||!b||!list||(!out&&capacity)||!l->candidates||l->slot_count!=l->candidate_count||(!l->slots&&l->slot_count)||type>3)return WORLD_COLLISION_INVALID;
     for(unsigned k=0;k<3;k++)if(!isfinite(a[k])||!isfinite(b[k]))return WORLD_COLLISION_INVALID;
     if(l->candidate_count>16384)return WORLD_COLLISION_BUDGET;

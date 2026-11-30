@@ -461,3 +461,44 @@ bool mw_original_road_network_open(MwOriginalRoadNetwork *out,const void *data,s
     for(unsigned i=0;i<n.profile_count;i++){const unsigned char *profile=n.profiles+i*64;if(profile[0]>15||profile[1]>profile[0])return false;}
     *out=n;return true;
 }
+bool mw_original_road_construct(MwOriginalRoadNav *nav,MwOriginalRoadCookies *cookies){
+    if(!nav||!cookies)return false;
+    MwOriginalRoadNav n={0};n.route.path_type=1;n.route.vehicle_half_width=1;
+    MwOriginalRoadCookies c={.cursor=-1};*nav=n;*cookies=c;return true;
+}
+bool mw_original_road_init_from(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *destination,MwOriginalRoadCookies *cookies,const MwOriginalRoadNav *source,bool reverse){
+    if(!n||!destination||!cookies||!source)return false;
+    if(destination==source)return true;
+    MwOriginalRoadNav next=*destination;MwOriginalRoadCookies trail=*cookies;
+    next.route.segment=source->route.segment;next.route.node_index=source->route.node_index;
+    next.geometry.parameter=source->geometry.parameter;
+    next.lane_index=next.to_lane_index=source->lane_index;
+    next.geometry.from_lane_offset=next.geometry.lane_offset=next.geometry.to_lane_offset=source->geometry.lane_offset;
+    next.route.lane_offset=next.geometry.lane_offset;next.route.valid=source->route.valid;
+    if(reverse){next.route.node_index^=1;next.geometry.parameter=f32(1-next.geometry.parameter);}
+    MwOriginalRoadBoundContext c;
+    if(!road_context(n,&next.route,next.route.segment,next.route.node_index,&c)||
+       !road_bounds_controls(&next.geometry,&c,true,next.geometry.lane_offset)||
+       !mw_original_road_evaluate(&next.geometry,(uint16_t)be16(c.segment+10)))return false;
+    trail.navigation_index=0;
+    if(trail.present){trail.count=0;trail.cursor=-1;}
+    if(!mw_original_road_cookie_update(&next,&trail,3))return false;
+    *destination=next;*cookies=trail;return true;
+}
+bool mw_original_road_change_lanes(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,float offset,float distance){
+    if(!n||!state||!isfinite(offset)||!isfinite(distance))return false;
+    MwOriginalRoadNav next=*state;MwOriginalRoadGeometry *g=&next.geometry;
+    if(distance>0){
+        float previous=g->to_lane_offset;if(!isfinite(previous))return false;
+        g->change_increment=0;g->from_lane_offset=previous;g->to_lane_offset=offset;g->change_distance=distance;g->lane_offset=previous;
+    }else if(g->lane_offset!=offset){
+        g->change_distance=0;g->lane_offset=g->to_lane_offset=g->from_lane_offset=offset;
+        MwOriginalRoadBoundContext c;if(!road_context(n,&next.route,next.route.segment,next.route.node_index,&c))return false;
+        unsigned flags=be16(c.segment+10);
+        if((flags&1)&&next.route.lane_type!=6){
+            if(!mw_original_road_set_bound(g,&c,offset,false)||!mw_original_road_set_control(g,&c,false)||!mw_original_road_rebuild(g,(uint16_t)flags))return false;
+        }else if(!road_bounds_controls(g,&c,true,offset))return false;
+        if(!mw_original_road_evaluate(g,(uint16_t)flags))return false;
+    }
+    next.route.lane_offset=g->lane_offset;*state=next;return true;
+}

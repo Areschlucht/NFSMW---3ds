@@ -12,7 +12,7 @@ class Network(C.Structure):_fields_=[(n,Pointer) for n in ('nodes','segments','p
 class Route(C.Structure):_fields_=[(n,C.c_uint32) for n in ('nav_type','path_type','lane_type')]+[('segment',C.c_uint16),('node_index',C.c_uint8)]+[(n,C.c_bool) for n in ('valid','race_filter','traffic_filter','cop_filter')]+[(n,C.c_float) for n in ('lane_offset','vehicle_half_width','shortcut_skill')]+[('path_segments',C.POINTER(C.c_uint16)),('path_count',C.c_uint32)]
 class World(C.Structure):_fields_=[('random_direction_enabled',C.c_bool),('race_parameters_present',C.c_bool),('random_seed',C.c_uint32),('shortcut_attributes',C.c_void_p),('context',C.c_void_p)]
 class Choice(C.Structure):_fields_=[('segment',C.c_uint16),('node_index',C.c_uint8),('continuous',C.c_bool),('lane_offset',C.c_float)]
-class Nav(C.Structure):_fields_=[('geometry',State),('route',Route),('dead_end',C.c_bool)]
+class Nav(C.Structure):_fields_=[('geometry',State),('route',Route),('dead_end',C.c_bool),('lane_index',C.c_uint8),('from_lane_index',C.c_uint8),('to_lane_index',C.c_uint8)]
 class Reference(BoundsReference):
  def _hook(self,u,pc,size,data):
   if pc==0x802fe1a8:self.transitions+=1

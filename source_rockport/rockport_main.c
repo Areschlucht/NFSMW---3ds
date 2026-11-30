@@ -2371,6 +2371,7 @@ int main(void)
 #ifdef NFS_STREAMED_WORLD
         DriveState saved_car=car;float saved_height=height;
         WheelMotion saved_motion=motion;RoadPose saved_pose=pose;ChaseCamera saved_chase=chase;
+        float saved_camera_up[3];memcpy(saved_camera_up,camera_up,sizeof(saved_camera_up));
 #endif
         bool knockout_motion_ready=false;
         bool advance_drive=screen==DRIVE && before==DRIVE && dt>0 && !(down&KEY_X)&&
@@ -2422,9 +2423,17 @@ int main(void)
         }
         if(advance_drive){
 #ifdef NFS_STREAMED_WORLD
-            if(source_player_pose_ready)(void)chase_step_source_body(&chase,
-                source_player_view.motion.body_matrix_native,source_player_view.native_velocity,road.origin,dt);
-            else (void)chase_step(&chase,&car,height,dt);
+            if(source_player_pose_ready){
+                /* World/query providers not yet recovered retain their explicit
+                   baseline values; these owner flags and the clock are real. */
+                ChaseSourceProviders providers={.top_speed=source_player_view.maximum_speedometer,
+                    .touching_ground=source_player_view.camera_grounded,.nos_engaged=source_player_view.nos_engaged,
+                    .gear_changing=source_player_view.gear_changing};
+                if(mw_drive_camera_world_timer(source_player_view.source_time,&providers.world_timer)&&
+                   chase_step_source_body_live(&chase,source_player_view.motion.body_matrix_native,
+                       source_player_view.native_velocity,road.origin,dt,&providers))
+                    memcpy(camera_up,chase.up,sizeof(camera_up));
+            }else (void)chase_step(&chase,&car,height,dt);
 #else
             (void)chase_step(&chase,&car,height,dt);
 #endif
@@ -2510,7 +2519,7 @@ int main(void)
                 else snprintf(error,sizeof(error),"Map load (%d): %.110s",(int)result,stats.detail);
                 svcOutputDebugString(error,(s32)strlen(error));
                 car=saved_car;height=saved_height;motion=saved_motion;pose=saved_pose;
-                chase=saved_chase;stream_blocked=true;ui_changed=true;
+                chase=saved_chase;memcpy(camera_up,saved_camera_up,sizeof(camera_up));stream_blocked=true;ui_changed=true;
             }
         }
 #endif

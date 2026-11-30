@@ -71,6 +71,10 @@ bool mw_original_road_construct(MwOriginalRoadNav *,MwOriginalRoadCookies *);
  * destination filters/lane/width and resets destination trail. Not memcpy. */
 bool mw_original_road_init_from(const MwOriginalRoadNetwork *,MwOriginalRoadNav *,
     MwOriginalRoadCookies *,const MwOriginalRoadNav *,bool reverse);
+/* ChangeLanes803030A0: source planned-target history and distinct immediate
+ * junction end-only update are retained. distance is the source lane distance. */
+bool mw_original_road_change_lanes(const MwOriginalRoadNetwork *,MwOriginalRoadNav *,
+    float offset,float distance);
 /* Full GetNextOffset802FB258 route/20-segment scoring and source lane snap.
  * Source world RNG is owned/updated transactionally, never replaced by rand(). */
 bool mw_original_road_next_offset(const MwOriginalRoadNetwork *,MwOriginalRoadRoute *,

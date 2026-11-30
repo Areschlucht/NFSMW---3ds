@@ -1,9 +1,10 @@
 # Original driving camera numerical recovery
 
 `mw_drive_camera` now contains the original ordinary driving target and pre-world
-placement stages. The live app's old spring camera has not yet been replaced by
-a complete original camera. World queries, noise and camera construction are
-still explicit integration gates.
+placement stages. The source-bound live adapter now invokes these stages; see
+`source-chase-adapter.md` for its actual body/clock contracts and explicit
+provider limitations. World queries, noise and camera construction transitions
+remain integration gates.
 
 The matching private debug ELF identifies the original functions and members;
 it is not recovered C++ source and is not included in the repository.
@@ -85,8 +86,10 @@ multiply/FMA order instead of reusing the different vector-rotation helper.
 
 `world_timer` is the original 4,000 Hz quarter-millisecond counter. Elapsed time
 uses signed wrapping subtraction followed by multiplication by
-0.0002500000118743628f. It is independent of physics SimClock and should not be
-replaced by a count of rendered frames.
+0.0002500000118743628f. AdvanceWorldTime actually derives it from Sim::GetTime using
+`trunc(fmadds(time,4000,.5))`; the new checked helper and1,009 unchanged-PPC
+producer cases establish that conversion. It should not be replaced by a count
+of rendered frames or a new delta accumulator.
 
 `mw_drive_camera_source_data` returns the actual USA dynamic-initializer speed
 hug samples and NOS angle. It does not substitute platform-specific tuning. The

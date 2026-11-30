@@ -34,7 +34,7 @@ def main():
     if case%11==0:q=[p[0],p[1]+1000,p[2]]
     if case%13==0:p[0]+=20000
     start=(C.c_float*4)(*p,1);end=(C.c_float*4)(*q,1);mask=[0,0,2,0x40,0x80][case%5];mode=case%4
-    
+
     try:expected=ref.segment(list(start),list(end),mask,mode)
     except Exception:
      print('case',case,'pc',hex(ref.u.reg_read(ref.reg.UC_PPC_REG_PC)),'r13',hex(ref.u.reg_read(ref.reg.UC_PPC_REG_13)));raise

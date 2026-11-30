@@ -26,6 +26,8 @@ class Ref(GridRef):
   # unchanged point fallback; only allocator ownership release is external.
   if pc in (0x802f6924,0x802f6b04,0x802f6ce4):
    u.reg_write(r.UC_PPC_REG_PC,{0x802f6924:0x802f694c,0x802f6b04:0x802f6b2c,0x802f6ce4:0x802f6d0c}[pc]);return
+  if pc==0x802f6d24:
+   v=u.reg_read(r.UC_PPC_REG_5);u.mem_write(v,struct.pack('>4I',0x60001000,512,0,0))
   if pc==0x802f1004:self.used_fallback=True
   if pc in (0x802f1420,0x802f17c4):u.reg_write(r.UC_PPC_REG_PC,pc+4);return
   if pc in (0x80308248,0x802f1314):
