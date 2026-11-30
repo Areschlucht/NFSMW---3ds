@@ -5,4 +5,5 @@ The game is made using the Gamecube version's assets because that one had the lo
 
 However for now I won't give out any releases yet since the game is still in pretty early states.
 But I can show you an image of the current state the game is in.
-<img width="1024" height="768" alt="image" src="https://github.com/user-attachments/assets/050c9c21-2eb9-4008-9974-5d6c88fee392" />
+<img width="1024" height="768" alt="image" src="https://github.com/user-attachments/assets/34d8397b-2b9c-428f-96f8-ff45aeefeb46" />
+
