@@ -2235,7 +2235,7 @@ int main(void)
                 }else {frontend_page=FE_MAIN;frontend_selected=0;}
             }
         } else if (screen==DRIVE) {
-            if(down&(KEY_START|KEY_SELECT)){
+            if(down&KEY_START){
                 if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)(void)mw_playable_race_pause(&playable_race);
                 screen=MENU;frontend_page=FE_PAUSE;frontend_selected=0;
             }
@@ -2428,7 +2428,8 @@ int main(void)
                    baseline values; these owner flags and the clock are real. */
                 ChaseSourceProviders providers={.top_speed=source_player_view.maximum_speedometer,
                     .touching_ground=source_player_view.camera_grounded,.nos_engaged=source_player_view.nos_engaged,
-                    .gear_changing=source_player_view.gear_changing};
+                    .gear_changing=source_player_view.gear_changing,
+                    .look_back=!!(held&(KEY_SELECT|KEY_ZL))};
                 if(mw_drive_camera_world_timer(source_player_view.source_time,&providers.world_timer)&&
                    chase_step_source_body_live(&chase,source_player_view.motion.body_matrix_native,
                        source_player_view.native_velocity,road.origin,dt,&providers))

@@ -40,7 +40,8 @@ enable 804 MHz or L2 cache. Old 3DS hardware performance is unverified.
 | Circle Pad / left-right D-pad | Steer |
 | R | Handbrake; steer and tap at speed to initiate a provisional slide |
 | X | Reset to the Colonial starting position; retry failed map loading |
-| START / SELECT | Menu; driving pauses |
+| START | Menu; driving pauses |
+| SELECT (hold), or ZL on New 3DS | Look back using the source chase camera |
 
 Bottom-screen MENU, HELP and STATS also support touch. HELP/STATS change the HUD
 panel without pausing driving. In the garage A rolls wheels, Circle Pad steers,

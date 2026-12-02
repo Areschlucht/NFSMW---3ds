@@ -1,5 +1,16 @@
 # Source chase runtime integration
 
+## December 2 integration check
+
+The live ordinary-stage composition verifier passed 192 frames, 2,496 whole
+channel states and 4,992 output float bit comparisons against unchanged source
+instructions. This includes explicit look-back, gear-change, airborne and NOS
+provider inputs. The private report is in source-camera-v2/runtime-verification.json.
+World-query providers and constructor transitions remain outside this proof.
+Driving now forwards held SELECT (all models) or ZL (New 3DS) to look_back;
+START retains pause/menu ownership. Releasing either look-back key returns
+through the same original camera channel sequence.
+
 The source-bound chase path now uses `mw_drive_camera` for the ordinary numerical
 sequence. It no longer applies the prototype eye/target springs, slip-angle yaw
 exponential, velocity feed-forward or speed-based FOV formula. The unbound legacy

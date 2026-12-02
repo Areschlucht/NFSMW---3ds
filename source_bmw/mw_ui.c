@@ -205,6 +205,7 @@ static void help(UiCanvas *c,int x,int y)
     binding(c,x,y+96,"UP","ENTER LOCATION");
     binding(c,x,y+112,"L","NITROUS");
     binding(c,x,y+128,"DOWN","NEXT MUSIC TRACK");
+    binding(c,x,y+144,"SEL","LOOK BACK (HOLD)");
 }
 static void stat(UiCanvas *c,int y,const char *label,float number)
 {
