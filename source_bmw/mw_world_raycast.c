@@ -47,6 +47,17 @@ int mw_world_raycast_segment_matrix(const float from[3],const float to[3],float 
 static bool identity(const MwWorldCacheEntry *e){const unsigned char *p=e->instance;return p&&!(e->runtime_flags&3)&&bf(p)==1&&bf(p+4)==0&&bf(p+8)==0&&bf(p+32)==0&&bf(p+36)==0&&bf(p+40)==1;}
 static float side(const float a[3],const float b[3]){return fmaf(f32(a[0]-b[0]),-b[2],-f32((-b[0])*f32(a[2]-b[2])));}
 static float height_zero(const float n[3],const float a[3]){if(n[1]==0)return a[1];return f32(a[1]-f32(fmaf(n[0],-a[0],f32(n[2]*(-a[2])))/n[1]));}
+/* CheckHitWorld uses paired-single bCross80193010, while FindFaceInTriStrip
+   uses scalar bVector3::Cross801917D0. Their fused-product ordering differs. */
+static int ray_normal(const float v[3][3],float n[3]){
+ float u[3],w[3];for(unsigned k=0;k<3;k++){u[k]=f32(v[1][k]-v[0][k]);w[k]=f32(v[0][k]-v[2][k]);}
+ cross(u,w,n);
+ if(n[0]==0&&n[1]==0&&n[2]==0){n[0]=n[2]=0;n[1]=1;}
+ else {float length=mw_gekko_sqrt_newton2(scalar_square(n));if(length>0){float inverse=1/length;for(unsigned k=0;k<3;k++)n[k]=f32(n[k]*inverse);}}
+ if(n[1]<0)for(unsigned k=0;k<3;k++)n[k]=-n[k];
+ if(n[1]>=.9999f)n[1]=.9999f;
+ return finite_values(n,3)?0:-1;
+}
 int mw_world_raycast_instance_face(const MwWorldCacheEntry *e,const float frame[16],const float end[3],uint32_t mask,MwWheelWorldTriangle *out,float *gap_out){
  if(!e||!frame||!end||!out||!gap_out||!finite_values(frame,16)||!finite_values(end,3))return -1;
  if(!identity(e))return -4;
@@ -112,7 +123,11 @@ int mw_world_raycast_list(const MwWorldCacheList *list,const MwWorldRayQuery *q,
   unsigned mesh=be16(e->asset+2),walls=be16(e->asset+6),materials=e->asset[9];
   if(wall.material_index>=materials)return -1;
   const unsigned char *w=e->asset+16+mesh+32u*wall.wall_index;
-  float reverse_dx=f32(bf(w)-bf(w+16)),dz=f32(bf(w+24)-bf(w+8)),inverse_length=bf(w+28);
+  /* Source assembles world wall endpoints before subtracting them for its
+     normal. Subtracting local endpoints instead loses those rounding stages. */
+  float ax=f32(bf(w)-bf(e->instance+48)),az=f32(bf(w+8)-bf(e->instance+56));
+  float bx=f32(bf(w+16)-bf(e->instance+48)),bz=f32(bf(w+24)-bf(e->instance+56));
+  float reverse_dx=f32(ax-bx),dz=f32(bz-az),inverse_length=bf(w+28);
   MwWorldRayHit hit={.kind=2,.section_id=e->section_id,.wall_index=wall.wall_index,
    .source_ci_offset=e->source_ci_offset,.source_asset_offset=e->source_asset_offset,
    .surface_key=be32(e->asset+16+mesh+walls+4u*wall.material_index)};
@@ -134,14 +149,16 @@ int mw_world_raycast_list(const MwWorldCacheList *list,const MwWorldRayQuery *q,
    }
    if(owner){
     float vertices[3][3],normal[3],delta[3],offset[3];memcpy(vertices[0],face.point0,12);memcpy(vertices[1],face.point1,12);memcpy(vertices[2],face.point2,12);
-    if(world_collision_ground_query_normal(vertices,normal)<0)return -1;
+    if(ray_normal(vertices,normal)<0)return -1;
     for(unsigned k=0;k<3;k++){delta[k]=f32(end[k]-q->from[k]);offset[k]=f32(vertices[0][k]-q->from[k]);}
     float denominator=dot(normal,delta);
     if(denominator!=0){float t=f32(dot(normal,offset)/denominator);
      if(t>=0&&t<=1){
       MwWorldRayHit hit={.kind=1,.section_id=owner->section_id,.surface_key=face.surface_key,
        .source_ci_offset=owner->source_ci_offset,.source_asset_offset=owner->source_asset_offset};
-      for(unsigned k=0;k<3;k++){hit.point[k]=fmaf(t,delta[k],q->from[k]);hit.normal[k]=denominator>0?-normal[k]:normal[k];offset[k]=f32(hit.point[k]-q->from[k]);}
+      for(unsigned k=0;k<3;k++){hit.point[k]=f32(f32(t*delta[k])+q->from[k]);offset[k]=f32(q->from[k]-hit.point[k]);}
+      bool flip=dot(normal,offset)<0;
+      for(unsigned k=0;k<3;k++)hit.normal[k]=flip?-normal[k]:normal[k];
       hit.point[3]=1;float distance=dot(offset,offset);
       if(!found||distance<best){selected=hit;found=true;}
      }

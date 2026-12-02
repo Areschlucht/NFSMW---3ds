@@ -26,7 +26,24 @@ unsupported instances, source-order enforcement and unchanged output on errors.
 The private barrier report is driving-engine/raycast-barriers-dec02.json;
 the reproducible tool is tools/verify_world_raycast_barriers.py.
 
-Combined-mode caller parity, rotated/dynamic instances and live police visibility
-integration remain unfinished. The new list query is not enabled in the player
+The complete original CheckHitWorld caller and original segment admission now
+pass 1,024 actual static identity NWC queries: 402 hits, zero mismatches in
+hit/miss, original contact kind, point xyz and normal xyz bits; barrier material
+keys also match. Native triangle material is resolved extra metadata: the
+original triangle caller leaves its contact material unset, so that field is
+not claimed as byte-identical. Allocator/container ownership is preallocated
+in the offline reference; original geometry and query stages execute unchanged.
+Report: driving-engine/raycast-grid-dec02.json; reproducible tool:
+tools/verify_world_raycast_grid.py. Mode1/2/3 are all covered with real source
+coordinates and immutable static activation of the supplied collision banks.
+
+This exposed two additional caller distinctions: world wall endpoints must be
+rounded before computing the barrier normal; CheckHitWorld uses paired-single
+bCross80193010 instead of scalar bVector3::Cross801917D0. Intersection output
+uses separately rounded multiply/add801932E0, not a fused expression. All three
+are now represented explicitly without changing the triangle query helper.
+
+Rotated/dynamic instances and live police visibility integration remain
+unfinished. The new list query is not enabled in the player
 build until that validation and service ownership are completed. This is
 not a claim that the opening pursuit or whole-game AI is complete.
