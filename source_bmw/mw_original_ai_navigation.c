@@ -6,13 +6,13 @@ typedef struct {
     MwOriginalRoadCookies cookies;
     MwOriginalRoadRouteWorld world;
     MwOriginalRaceAISeekInput input;
-    MwOriginalAIUpdateRoads update;
+    MwOriginalAIUpdateRoadsWorld update;
     void *context;
     bool constructed;
 } SeekTrial;
 static bool update_roads(void *context){
     SeekTrial *t=context;
-    if(!t->update(t->context,t->network,&t->current)||
+    if(!t->update(t->context,t->network,&t->current,&t->world)||
        t->current.route.segment>=t->network->segment_count)return false;
     const unsigned char *s=t->network->segments+(size_t)t->current.route.segment*t->network->segment_stride;
     t->input.current_segment_flags=(uint16_t)((unsigned)s[10]<<8|s[11]);return true;
@@ -42,9 +42,9 @@ static bool advance(void *context,float distance,const float direction[3],float 
     memcpy(position,t->clone.geometry.position[0],sizeof(t->clone.geometry.position[0]));return true;
 }
 static void destroy(void *context){((SeekTrial *)context)->constructed=false;}
-bool mw_original_ai_navigation_seek(const MwOriginalRoadNetwork *network,
+bool mw_original_ai_navigation_seek_world(const MwOriginalRoadNetwork *network,
     MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *world,MwOriginalRaceAISeekState *state,
-    const MwOriginalRaceAISeekInput *input,MwOriginalAIUpdateRoads update,void *context,bool *refreshed){
+    const MwOriginalRaceAISeekInput *input,MwOriginalAIUpdateRoadsWorld update,void *context,bool *refreshed){
     if(!network||!network->nodes||!network->segments||!network->profiles||!network->invalid_profile||
        network->segment_stride<22||!current||!world||!state||!input||!update||!refreshed)return false;
     SeekTrial t={.network=network,.current=*current,.world=*world,.input=*input,.update=update,.context=context};
@@ -52,4 +52,15 @@ bool mw_original_ai_navigation_seek(const MwOriginalRoadNetwork *network,
     MwOriginalRaceAISeekHooks hooks={update_roads,construct_clone,path_type,nav_type,advance,destroy,&t};
     if(!mw_original_race_ai_seek(&next,&t.input,&hooks,&changed))return false;
     *current=t.current;*world=t.world;*state=next;*refreshed=changed;return true;
+}
+typedef struct {MwOriginalAIUpdateRoads update;void *context;} LegacyUpdate;
+static bool legacy_update(void *context,const MwOriginalRoadNetwork *n,MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *world){
+    (void)world;LegacyUpdate *legacy=context;return legacy->update(legacy->context,n,current);
+}
+bool mw_original_ai_navigation_seek(const MwOriginalRoadNetwork *network,
+    MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *world,MwOriginalRaceAISeekState *state,
+    const MwOriginalRaceAISeekInput *input,MwOriginalAIUpdateRoads update,void *context,bool *refreshed){
+    if(!update)return false;
+    LegacyUpdate legacy={update,context};
+    return mw_original_ai_navigation_seek_world(network,current,world,state,input,legacy_update,&legacy,refreshed);
 }

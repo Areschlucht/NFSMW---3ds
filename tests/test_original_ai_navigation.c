@@ -11,6 +11,9 @@ static bool update(void *context,const MwOriginalRoadNetwork *network,MwOriginal
     if(owner->mode==3)current->route.segment=1;
     return true;
 }
+static bool update_world(void *context,const MwOriginalRoadNetwork *network,MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *world){
+    world->random_seed=456;return update(context,network,current);
+}
 static void put_float(unsigned char *p,float value){
     uint32_t bits;memcpy(&bits,&value,4);
     p[0]=(unsigned char)(bits>>24);p[1]=(unsigned char)(bits>>16);p[2]=(unsigned char)(bits>>8);p[3]=(unsigned char)bits;
@@ -44,5 +47,11 @@ int main(void){
     unsigned calls=owner.calls;input.source_clock=NAN;refreshed=true;
     assert(!mw_original_ai_navigation_seek(&network,&current,&world,&state,&input,update,&owner,&refreshed));
     assert(owner.calls==calls&&refreshed);
+    input.source_clock=1.1f;state.last_update=1;owner.mode=0;world.random_seed=123;
+    assert(mw_original_ai_navigation_seek_world(&network,&current,&world,&state,&input,update_world,&owner,&refreshed));
+    assert(!refreshed&&world.random_seed==456);
+    saved_nav=current;saved_world=world;saved_state=state;input.source_clock=3;owner.mode=2;
+    assert(!mw_original_ai_navigation_seek_world(&network,&current,&world,&state,&input,update_world,&owner,&refreshed));
+    assert(!memcmp(&current,&saved_nav,sizeof(current))&&!memcmp(&world,&saved_world,sizeof(world))&&!memcmp(&state,&saved_state,sizeof(state)));
     return 0;
 }

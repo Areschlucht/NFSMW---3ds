@@ -7,6 +7,8 @@
    effects must join the caller's enclosing transaction. No nearest-node or
    synthetic waypoint policy is supplied by this adapter. */
 typedef bool (*MwOriginalAIUpdateRoads)(void *,const MwOriginalRoadNetwork *,MwOriginalRoadNav *);
+/* World-aware owner update shares the staged source RNG with seek advancement. */
+typedef bool (*MwOriginalAIUpdateRoadsWorld)(void *,const MwOriginalRoadNetwork *,MwOriginalRoadNav *,MwOriginalRoadRouteWorld *);
 /* GetSeekAheadPosition with the recovered native WRoadNav constructor, clone,
    filters and Direction advance. The current segment flags are read from the
    actual updated navigation, not input.current_segment_flags. On success,
@@ -17,4 +19,7 @@ typedef bool (*MwOriginalAIUpdateRoads)(void *,const MwOriginalRoadNetwork *,MwO
 bool mw_original_ai_navigation_seek(const MwOriginalRoadNetwork *,
     MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,
     const MwOriginalRaceAISeekInput *,MwOriginalAIUpdateRoads,void *,bool *refreshed);
+bool mw_original_ai_navigation_seek_world(const MwOriginalRoadNetwork *,
+    MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,
+    const MwOriginalRaceAISeekInput *,MwOriginalAIUpdateRoadsWorld,void *,bool *refreshed);
 #endif
