@@ -17,7 +17,7 @@ static void effects(void *context,const MwDrivingAppEffects *effect){
 static unsigned callbacks;static uint64_t events;static float last_time;
 static void publish(void *context,const MwBodyWorldEvent *e,size_t count,float time){(void)context;assert(!count||e);assert(isfinite(time)&&time>last_time);last_time=time;callbacks++;events+=count;}
 int main(int argc,char **argv){
-    assert(argc==8);char path[1024];
+    assert(argc==8||(argc==9&&!strcmp(argv[8],"--memory-profile")));char path[1024];
     snprintf(path,sizeof(path),"%s/events.nre",argv[1]);MwDrivingBytes nre=read_file(path),nws=read_file(argv[3]);
     MwEventCatalog catalog;assert(mw_event_catalog_open(&catalog,nre.data,nre.bytes));
     MwWorldState activation;assert(mw_world_state_open(&activation,nws.data,nws.bytes));
@@ -32,7 +32,24 @@ int main(int argc,char **argv){
     MwDrivingApp *app=NULL;char error[192];
     /* Runtime resolves the exact physical profile through the staged catalog. */
     config.profile=NULL;config.bounds=NULL;config.model_key=0;
+    bool memory_profile=argc==9;MwDrivingAppProfile profile={0};
+    if(memory_profile){
+        MwDrivingBytes *views[]={&profile.runtime,&profile.wheels,&profile.mechanical,&profile.body_spec,&profile.owner};
+        const char *extensions[]={"nvr","ndp","mmp","nbs","nvp"};
+        for(unsigned i=0;i<5;i++){
+            snprintf(path,sizeof(path),"%s/physics/%s.%s",argv[1],argv[4],extensions[i]);*views[i]=read_file(path);
+        }
+        config.vehicle_profile=&profile;
+        profile.wheels.bytes--;
+        assert(mw_driving_app_open(&app,&config,error,sizeof(error))==MW_DRIVING_APP_ASSET&&!app);
+        profile.wheels.bytes++;
+    }
     assert(mw_driving_app_open(&app,&config,error,sizeof(error))==0);
+    if(memory_profile){
+        /* The assembled source bytes must not remain borrowed by live ticks. */
+        free((void *)profile.runtime.data);free((void *)profile.wheels.data);free((void *)profile.mechanical.data);
+        free((void *)profile.body_spec.data);free((void *)profile.owner.data);memset(&profile,0,sizeof(profile));
+    }
     observed_app=app;
     float ray_from[4]={0,0,0,1};bool ray_hit=true;
     assert(!mw_driving_app_pursuit_ray(app,ray_from,ray_from,3,&ray_hit)&&ray_hit);
@@ -90,6 +107,6 @@ int main(int argc,char **argv){
     MwDrivingAppView blown;assert(mw_driving_app_view(app,&blown));
     assert(blown.story.blown&&blown.story.deadline==0&&blown.engine_throttle==0&&blown.engine_blown_events==1);
     assert(blown_effects==1&&blown_time>=deadline&&effect_callbacks==1560);
-    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"maximum_speed_mps\":%.9g,\"maximum_displacement_m\":%.9g,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true,\"engine_blown_once\":true}\n",(unsigned long long)blown.ticks,(unsigned long long)events,last_time,(unsigned long long)blown.world.wall_contacts,(double)maximum_speed,(double)maximum_displacement);
+    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"maximum_speed_mps\":%.9g,\"maximum_displacement_m\":%.9g,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true,\"engine_blown_once\":true,\"memory_profile\":%s}\n",(unsigned long long)blown.ticks,(unsigned long long)events,last_time,(unsigned long long)blown.world.wall_contacts,(double)maximum_speed,(double)maximum_displacement,memory_profile?"true":"false");
     mw_driving_app_close(app);world_collision_runtime_close(collision);free(collision);free(arena);free((void*)nre.data);free((void*)nws.data);return 0;
 }

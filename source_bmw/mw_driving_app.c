@@ -33,6 +33,11 @@ static bool read_asset(const char *root,const char *name,const char *extension,M
     }}
     fclose(f);if(!ok)free(data);return ok;
 }
+static bool copy_profile_bytes(MwDrivingBytes source,MwDrivingBytes *out){
+    if(!source.data||!source.bytes||source.bytes>65536)return false;
+    void *copy=malloc(source.bytes);if(!copy)return false;
+    memcpy(copy,source.data,source.bytes);*out=(MwDrivingBytes){copy,source.bytes};return true;
+}
 static bool begin(void *context,MwVehicleWorldActor *actor,const MwVehicleRuntimeState *state,MwDrivingSessionFrame *frame){
     MwDrivingApp *a=context;a->pending=false;a->tick_time=a->backend.source_clock;
     return a->world_hooks.begin(a->world_hooks.context,actor,state,frame);
@@ -127,8 +132,10 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     a->config=*config;
     /* Strings are used only while loading; live simulation retains no paths. */
     MwDrivingBytes nbs={0},nvp={0};int status=MW_DRIVING_APP_ASSET;
-    if(!read_asset(config->asset_root,config->profile,"nbs",&nbs)||
-       !read_asset(config->asset_root,config->profile,"nvp",&nvp)) {error(a,"Missing source body/owner profile sidecar");goto failed;}
+    bool sidecars=config->vehicle_profile?
+        (copy_profile_bytes(config->vehicle_profile->body_spec,&nbs)&&copy_profile_bytes(config->vehicle_profile->owner,&nvp)):
+        (read_asset(config->asset_root,config->profile,"nbs",&nbs)&&read_asset(config->asset_root,config->profile,"nvp",&nvp));
+    if(!sidecars){error(a,"Missing source body/owner profile sidecar");goto failed;}
     MwVehicleSourceParams owner;
     if(!mw_vehicle_body_spec_open(&a->spec,nbs.data,nbs.bytes)||
        !mw_vehicle_source_params_open(&owner,nvp.data,nvp.bytes)||
@@ -143,7 +150,22 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
         !a->owner.input_player_behavior_present&&a->owner.ai_controls_present;
     if((!local_human&&!source_ai)||a->owner.destroyed){error(a,"Unsupported source owner/behavior assignment");status=MW_DRIVING_APP_UNSUPPORTED;goto failed;}
     char directory[1024];int n=snprintf(directory,sizeof(directory),"%s/physics",config->asset_root);
-    if(n<=0||(size_t)n>=sizeof(directory)||!mw_driving_backend_open_files(&a->backend,directory,config->profile,config->bounds,config->model_key,a->spec.collision_box_pad)){
+    bool backend_ready=false;
+    if(n>0&&(size_t)n<sizeof(directory)){
+        if(config->vehicle_profile){
+            MwDrivingBytes bounds_bytes={0};
+            if(read_asset(config->asset_root,config->bounds,"bnd",&bounds_bytes)){
+                const MwDrivingAppProfile *p=config->vehicle_profile;
+                MwDrivingAssets assets={.runtime=p->runtime,.wheels=p->wheels,.mechanical=p->mechanical,
+                    .bounds=bounds_bytes,.model_key=config->model_key};
+                memcpy(assets.collision_box_pad,a->spec.collision_box_pad,12);
+                backend_ready=mw_driving_backend_open(&a->backend,&assets);
+                if(backend_ready)a->backend.owned_bounds=(void *)bounds_bytes.data;
+                else free((void *)bounds_bytes.data);
+            }
+        }else backend_ready=mw_driving_backend_open_files(&a->backend,directory,config->profile,config->bounds,config->model_key,a->spec.collision_box_pad);
+    }
+    if(!backend_ready){
         error(a,"Missing or mismatched staged source vehicle assets");goto failed;
     }
     if(!read_asset(config->asset_root,"world-grid","carp",&a->grid)||!read_asset(config->asset_root,"surfaces","nds",&a->surfaces)){
@@ -153,7 +175,7 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     const unsigned char *p=a->backend.actor.compound.data;int16_t extra[3];
     for(unsigned i=0;i<3;i++)extra[i]=(int16_t)((uint16_t)p[40+2*i]|(uint16_t)p[41+2*i]<<8);
     if(!mw_vehicle_model_offset(extra,a->offset)){error(a,"Invalid source model origin");goto failed;}
-    free((void*)nbs.data);free((void*)nvp.data);a->config.asset_root=NULL;a->config.profile=NULL;a->config.bounds=NULL;a->config.owner=NULL;
+    free((void*)nbs.data);free((void*)nvp.data);a->config.asset_root=NULL;a->config.profile=NULL;a->config.bounds=NULL;a->config.owner=NULL;a->config.vehicle_profile=NULL;
     *out=a;if(message&&capacity)*message=0;return MW_DRIVING_APP_OK;
 failed:
     if(message&&capacity)snprintf(message,capacity,"%s",a->error);

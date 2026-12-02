@@ -16,6 +16,12 @@ typedef struct {float source_time,deadline;bool applied;} MwDrivingStoryReceipt;
 typedef enum { MW_DRIVING_APP_OK=0,MW_DRIVING_APP_INVALID=-1,
     MW_DRIVING_APP_IO=-2,MW_DRIVING_APP_ASSET=-3,MW_DRIVING_APP_WORLD=-4,
     MW_DRIVING_APP_BUDGET=-5,MW_DRIVING_APP_UNSUPPORTED=-6 } MwDrivingAppStatus;
+/* A complete assembled source vehicle profile. Borrowed only during open;
+   source identity, embedded wheel/mechanical bytes and original BND matching
+   are checked by the same loaders used for staged factory profiles. */
+typedef struct {
+    MwDrivingBytes runtime,wheels,mechanical,body_spec,owner;
+} MwDrivingAppProfile;
 typedef struct {
     const char *asset_root; /* exact staged ROOT, containing physics/ */
     const char *profile,*bounds; /* both NULL: resolve validated physics/vehicle-bindings.ndb by physical_key */
@@ -36,6 +42,7 @@ typedef struct {
        Other game event listeners consume them at this queue-drain boundary. */
     void (*effects)(void *,const MwDrivingAppEffects *);
     void *effects_context;
+    const MwDrivingAppProfile *vehicle_profile; /* NULL: staged profile files */
 } MwDrivingAppConfig;
 typedef struct {
     MwDrivingView motion;
