@@ -7,8 +7,11 @@
 static MwDrivingBytes read_file(const char *p){FILE *f=fopen(p,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>0);rewind(f);void *b=malloc((size_t)n);assert(b&&fread(b,1,(size_t)n,f)==(size_t)n);fclose(f);return (MwDrivingBytes){b,(size_t)n};}
 static unsigned effect_callbacks,blown_effects;
 static float blown_time;
+static MwDrivingApp *observed_app;
 static void effects(void *context,const MwDrivingAppEffects *effect){
     (void)context;effect_callbacks++;
+    float ray[4]={0,0,0,1};bool hit=true;
+    assert(!mw_driving_app_pursuit_ray(observed_app,ray,ray,3,&hit)&&hit);
     if(effect->engine_blown_event){assert(effect->story.blown&&effect->story.deadline==0);blown_effects++;blown_time=effect->source_time;}
 }
 static unsigned callbacks;static uint64_t events;static float last_time;
@@ -30,6 +33,9 @@ int main(int argc,char **argv){
     /* Runtime resolves the exact physical profile through the staged catalog. */
     config.profile=NULL;config.bounds=NULL;config.model_key=0;
     assert(mw_driving_app_open(&app,&config,error,sizeof(error))==0);
+    observed_app=app;
+    float ray_from[4]={0,0,0,1};bool ray_hit=true;
+    assert(!mw_driving_app_pursuit_ray(app,ray_from,ray_from,3,&ray_hit)&&ray_hit);
     float offset[3];assert(mw_driving_app_model_offset(app,offset));
     MwEventDefinition event;MwEventNode start;assert(mw_event_catalog_find(&catalog,0xf7e4440a,&event)&&mw_event_catalog_node(&catalog,event.start,&start));
     float native[3]={-start.position[1],start.position[2],start.position[0]},sine,cosine;
@@ -41,6 +47,12 @@ int main(int argc,char **argv){
     assert(cloned.position[1]>height&&cloned_init.dimension[1]>0);
     assert(mw_driving_app_spawn_event(app,&catalog,0xf7e4440a,0));
     MwDrivingAppView before;assert(mw_driving_app_view(app,&before));assert(before.motion.height>100);
+    for(unsigned i=0;i<3;i++)ray_from[i]=before.motion.body_matrix_native[12+i];
+    ray_from[1]+=10;float ray_to[4];memcpy(ray_to,ray_from,sizeof(ray_to));ray_to[1]+=1;
+    assert(mw_driving_app_pursuit_ray(app,ray_from,ray_to,3,&ray_hit));
+    ray_hit=true;collision->ready=false;
+    assert(!mw_driving_app_pursuit_ray(app,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    collision->ready=true;
     const float invalid[3]={NAN,0,0},forward[3]={0,0,1};assert(!mw_driving_app_spawn_native(app,invalid,forward,0));
     MwDrivingAppView after;assert(mw_driving_app_view(app,&after)&&!memcmp(&before,&after,sizeof(before)));
     for(unsigned i=0;i<1500;i++){

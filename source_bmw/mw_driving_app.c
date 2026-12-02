@@ -304,6 +304,11 @@ static bool ensure_world(MwDrivingApp *a){
 bool mw_driving_app_ground_native(MwDrivingApp *a,const float point[3],bool rigorous,bool *hit,float *height){
     return ensure_world(a)&&mw_driving_world_height(a->world,point,rigorous,hit,height);
 }
+bool mw_driving_app_pursuit_ray(void *context,const float from[4],const float to[4],unsigned mode,bool *hit){
+    MwDrivingApp *a=context;
+    return a&&a->world&&!a->in_advance&&(!a->session||!a->session->trial_active)&&
+        mw_driving_world_pursuit_ray(a->world,from,to,mode,hit);
+}
 bool mw_driving_app_placement_hooks(MwDrivingApp *a,float halfheight,MwVehicleGroundPlacementHooks *out){
     return ensure_world(a)&&mw_driving_world_placement_with_height(a->world,halfheight,out);
 }

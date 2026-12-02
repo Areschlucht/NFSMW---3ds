@@ -64,6 +64,12 @@ int mw_driving_world_refresh(MwDrivingWorld *);
    temporary spawn WWorldPos; does not move the actor or flatten a miss. */
 /* Actual global source query; loading/NIS phase, outside a driving trial. */
 bool mw_driving_world_height(MwDrivingWorld *,const float point_native[3],bool rigorous,bool *hit,float *height);
+/* MwPursuitWorldRay-compatible source mode3 query, outside a numerical trial.
+   Revalidates actual activation on EVERY call and uses this world's original
+   grid/lookup/scratch. No allocation/I/O. False leaves actual_hit untouched.
+   Only the current static identity collision domain is supported. */
+bool mw_driving_world_pursuit_ray(void *,const float from_native[4],
+    const float to_native[4],unsigned mode,bool *actual_hit);
 bool mw_driving_world_placement_with_height(MwDrivingWorld *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_world_placement_hooks(MwDrivingWorld *,MwVehicleGroundPlacementHooks *);
 /* Seed actual owner/WWorldPos and four source Wheel::InitPosition queries from

@@ -94,6 +94,11 @@ bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
 bool mw_driving_app_placement_hooks(MwDrivingApp *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_app_model_offset(const MwDrivingApp *,float offset[3]);
 bool mw_driving_app_ground_native(MwDrivingApp *,const float point[3],bool rigorous,bool *hit,float *height);
+/* MwPursuitWorldRay-compatible callback using the already admitted world.
+   No lazy world construction or I/O; rejects during app advance/trial and
+   stale collision activation, preserving actual_hit on any failure. */
+bool mw_driving_app_pursuit_ray(void *,const float from_native[4],
+    const float to_native[4],unsigned mode,bool *actual_hit);
 /* Loading phase transfer of scheduler ownership. Bind only newly constructed
    source actors with tick/debt0. Normal app advance/respawn then refuses;
    close the shared batch and unbind before resuming individual scheduling.

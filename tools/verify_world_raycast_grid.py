@@ -18,10 +18,10 @@ class Reference(GlobalReference):
     def __init__(self,*args):
         super().__init__(*args)
         self.extra_allowed+=((0x802f3e6c,0x802f423c),(0x803078e4,0x80307a00))
-    def ray(self,start,end,mode):
-        self.segment_ids=self.segment(start,end,0,mode)
+    def ray(self,start,end,mode,mask=0):
+        self.segment_ids=self.segment(start,end,mask,mode)
         self.instructions=0;self.pair1={};u=self.u;r=self.reg
-        u.mem_write(0x60000000,struct.pack('>II',0,3))
+        u.mem_write(0x60000000,struct.pack('>II',mask,3))
         u.mem_write(0x63021000,struct.pack('>8f',*start,1,*end,1))
         u.mem_write(0x63022000,bytes(88))
         for n,v in [(1,0x7000ff00),(3,0x60000000),(4,0x63021000),(5,0x63022000),(6,mode)]:
@@ -63,9 +63,9 @@ def verify(a):
             p=[-x for x in struct.unpack_from('>3f',ci,48)]
             start=(C.c_float*4)(p[0]+rng.uniform(-20,20),p[1]+rng.uniform(-30,30),p[2]+rng.uniform(-20,20),1)
             end=(C.c_float*4)(p[0]+rng.uniform(-20,20),p[1]+rng.uniform(-30,30),p[2]+rng.uniform(-20,20),1)
-            mode=1+case%3;hit=Hit()
-            got=lib.mw_world_raycast_grid(C.byref(grid),C.byref(lookup),start,end,0,mode,scratch,len(scratch),C.byref(hit))
-            expected,raw=ref.ray(list(start)[:3],list(end)[:3],mode)
+            mode=1+case%3;hit=Hit();mask=(0,0,0,1,4,0x40,0x80)[case%7] if a.mask_suite else 0
+            got=lib.mw_world_raycast_grid(C.byref(grid),C.byref(lookup),start,end,mask,mode,scratch,len(scratch),C.byref(hit))
+            expected,raw=ref.ray(list(start)[:3],list(end)[:3],mode,mask)
             bad=[]
             if got!=int(bool(expected)):bad.append('hit')
             if got==1 and expected:
@@ -78,12 +78,13 @@ def verify(a):
                 if hit.kind==2 and struct.pack('>I',hit.surface)!=raw[64:68]:bad.append('material')
             if bad:errors.append(dict(case=case,mode=mode,bad=bad,got=got,expected=expected,point=list(hit.point),normal=list(hit.normal),original=raw.hex()))
         lib.world_collision_runtime_close(world)
-        return dict(cases=a.cases,hits=hits,mismatches=len(errors),first=errors[:4],
+        return dict(cases=a.cases,mask_suite=a.mask_suite,hits=hits,mismatches=len(errors),first=errors[:4],
                     scope='Unchanged original CheckHitWorld and segment admission; allocator containers preallocated; actual static identity NWC instances')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('dol','l2ra','world','dolphin','output'):p.add_argument('--'+name,type=Path,required=True)
-    p.add_argument('--cases',type=int,default=128);a=p.parse_args()
+    p.add_argument('--cases',type=int,default=128)
+    p.add_argument('--mask-suite',action='store_true');a=p.parse_args()
     report=verify(a);a.output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
     if report['mismatches']:raise SystemExit(1)

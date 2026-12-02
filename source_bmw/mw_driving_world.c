@@ -2,6 +2,7 @@
 #include "mw_body_end_frame.h"
 #include "mw_gekko_math.h"
 #include "mw_world_position_global.h"
+#include "mw_pursuit_world_ray.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -442,6 +443,15 @@ bool mw_driving_world_height(MwDrivingWorld *w,const float point[3],bool rigorou
     float normal[3],h;int rc=mw_world_position_global_height(&w->global,point,rigorous,&h,normal);
     if(rc<0)return false;
     *hit=rc!=0;if(rc)*height=h;return true;
+}
+bool mw_driving_world_pursuit_ray(void *context,const float from[4],const float to[4],unsigned mode,bool *hit){
+    MwDrivingWorld *w=context;
+    if(!w||!w->ready||w->in_trial||!hit||mode!=3||!activation_matches(w))return false;
+    /* Bind only for this synchronous query, after activation verification.
+       No callback retains borrowed CI pointers across refresh/compaction. */
+    MwPursuitWorldRayContext ray={0};
+    return mw_pursuit_world_ray_bind(&ray,&w->grid,&w->lookup,w->scratch,
+        w->config.limits.instances,0)&&mw_pursuit_world_ray_query(&ray,from,to,mode,hit);
 }
 
 const MwBodyGroundGeometry *mw_driving_world_body_geometry(const MwDrivingWorld *w){return w&&w->ready?&w->geometry:NULL;}

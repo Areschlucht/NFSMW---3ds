@@ -43,6 +43,12 @@ bCross80193010 instead of scalar bVector3::Cross801917D0. Intersection output
 uses separately rounded multiply/add801932E0, not a fused expression. All three
 are now represented explicitly without changing the triangle query helper.
 
+A further 256 queries covering outer masks0/1/4/0x40/0x80 pass with111hits
+and zero mismatches (raycast-grid-masked-dec02.json). The original segment
+WWorldPos creates a temporary manager with mask0/mode3 at80308AB8..80308AC8.
+Consequently the outer mask filters CI admission and barriers, while its bits
+are not applied to triangle attributes. A host regression covers this distinction.
+
 Rotated/dynamic instances and live police visibility integration remain
 unfinished. The new list query is not enabled in the player
 build until that validation and service ownership are completed. This is

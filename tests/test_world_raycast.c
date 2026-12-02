@@ -39,6 +39,8 @@ int main(void){
  from[1]=10;to[1]=-10;assert(mw_world_raycast_prepare(from,to,&q)==1);
  assert(mw_world_raycast_list(&list,&q,0,3,&hit)==1&&hit.kind==1&&hit.surface_key==0x87654321);
  assert(fabsf(hit.point[0]-4.5f)<.001f&&fabsf(hit.point[1]-1)<.001f);
+ road[55]=1;
+ assert(mw_world_raycast_list(&list,&q,1,3,&hit)==1&&hit.kind==1);
  fl(road+20,-1);
  assert(mw_world_raycast_list(&list,&q,0,3,&hit)==1&&hit.kind==2&&hit.point[0]==5);
  assert(mw_world_raycast_prepare(from,from,&q)==0);

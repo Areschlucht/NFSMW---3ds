@@ -144,7 +144,10 @@ int mw_world_raycast_list(const MwWorldCacheList *list,const MwWorldRayQuery *q,
    MwWheelWorldTriangle face={0};const MwWorldCacheEntry *owner=NULL;float gap_best=1e38f;
    for(size_t i=0;i<list->count;i++){
     const MwWorldCacheEntry *e=list->entries+i;if(e->runtime_flags&mask)continue;
-    MwWheelWorldTriangle candidate;float gap;rc=mw_world_raycast_instance_face(e,frame,end,mask,&candidate,&gap);if(rc<0)return rc;
+    /* WWorldPos::Update(segment) constructs a temporary collision manager
+       with mask0/mode3 (80308AB8..80308AC8); the outer mask has already
+       selected CIs and still applies to barriers, not triangle attributes. */
+    MwWheelWorldTriangle candidate;float gap;rc=mw_world_raycast_instance_face(e,frame,end,0,&candidate,&gap);if(rc<0)return rc;
     if(rc&&gap<gap_best){gap_best=gap;face=candidate;owner=e;}
    }
    if(owner){

@@ -95,6 +95,23 @@ int main(int argc,char **argv){
     MwDrivingSessionFrame seed;int seeded=mw_driving_world_seed(world,&initial,&source,&seed);
     if(seeded){fprintf(stderr,"world seed refused %d\n",seeded);return 4;}
     MwDrivingSessionHooks session_hooks;assert(mw_driving_world_hooks(world,&session_hooks));
+    float ray_from[4]={pose.position[0],pose.position[1]+10,pose.position[2],1};
+    float ray_to[4]={pose.position[0],pose.position[1]+11,pose.position[2],1};
+    bool ray_hit=true;
+    assert(mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit));
+    ray_hit=true;collision->ready=false;
+    assert(!mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    collision->ready=true;collision->arena_used++;
+    assert(!mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    collision->arena_used--;
+    MwWorldState saved_activation=world_state;world_state.bin++;
+    assert(!mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    world_state=saved_activation;
+    assert(!mw_driving_world_pursuit_ray(world,ray_from,ray_to,2,&ray_hit)&&ray_hit);
+    assert(session_hooks.begin(session_hooks.context,&backend.actor,&backend.state,&seed));
+    assert(!mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    session_hooks.abort(session_hooks.context);
+    assert(mw_driving_world_pursuit_ray(world,ray_from,ray_to,3,&ray_hit));
     MwDrivingSession session={0};assert(mw_driving_session_open(&session,&backend,&spec,&seed,&session_hooks));
     FILE *csv=fopen(argv[13],"wb");assert(csv);
     fprintf(csv,"tick,time,x,y,z,vx,vy,vz,gear,rpm,contacts,steering,compression0,compression1,compression2,compression3,slip2,slip3,wall_contacts,body_contacts\n");
