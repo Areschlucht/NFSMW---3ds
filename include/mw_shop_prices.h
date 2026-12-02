@@ -35,6 +35,9 @@ void mw_shop_unlock_default(MwShopUnlockBank *);
    their low byte, filter bit1 takes precedence over bit2. Source command
    delivery/order and persistence remain caller-owned; no bin inference. */
 bool mw_shop_unlock_apply(MwShopUnlockBank *,uint32_t entity,uint32_t source_filter,int32_t source_level);
+/* ClearAllNewStatus8017C624: clear source new markers for filters2 then1
+   across all57 entities; preserve actual unlock levels/maxima. */
+bool mw_shop_unlock_clear_new(MwShopUnlockBank *);
 /* AwardUnlockUpgrade8017C528: actual gameplay upgrade-type string and level,
    including decals1/2/3 entity remapping; source career filter2. Unknown types
    are a completed no-op. Invalid ownership leaves bank/applied unchanged. */

@@ -161,6 +161,7 @@ def stage(base, research, destination, attributes=None):
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
         'shop-prices.nsp': 'parts-shop/source-prices-v1/shop-prices.nsp',
+        'shop-baseline.nsb': 'parts-shop/source-baseline-v1/shop-baseline.nsb',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
         'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',

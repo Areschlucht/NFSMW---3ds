@@ -65,6 +65,11 @@ bool mw_shop_unlock_apply(MwShopUnlockBank *bank,uint32_t entity,uint32_t filter
  else if(filter&2){r[5]=value;r[1]=value;r[4]=value;r[0]=value;}
  return true;
 }
+bool mw_shop_unlock_clear_new(MwShopUnlockBank *bank){
+ if(!bank||!bank->initialized)return false;
+ for(unsigned i=0;i<MW_SHOP_UNLOCK_ENTITIES;i++){bank->records[i][1]=255;bank->records[i][5]=255;}
+ return true;
+}
 bool mw_shop_award_upgrade(MwShopUnlockBank *bank,const char *type,int32_t level,bool *applied){
  if(!bank||!bank->initialized||!type||!applied)return false;
  static const struct {const char *name;uint32_t entity;} types[]={

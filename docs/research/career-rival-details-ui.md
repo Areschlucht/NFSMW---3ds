@@ -17,6 +17,12 @@ rewards, region unlocks, movies and the next rival; this UI adds no new story
 flags or invented introductory movie.
 
 Validation: the source rival packet unit test and the full 3DS SDK build pass.
-The optional details page still needs an emulator or hardware check on a
-post-purchase career save. This change does not establish complete original
-frontend or story parity.
+An isolated emulator run entered Sonny's details, rendered the source header
+fields, paged to his complete biography and returned to the rival screen with
+Back. A temporary startup hook selected this screen without loading or changing
+a career save; it was removed after the check. Captures are private under
+`/workspace/toolchains/azahar/state/nfsmw-qa-070ffb5-tyxjfkc_` as
+`rival-details-opened.png`, `rival-details-biography.png` and
+`rival-details-back.png`. Actual pending career-flow/save interaction still
+needs a post-purchase save check. This change does not establish complete
+original frontend or story parity.
