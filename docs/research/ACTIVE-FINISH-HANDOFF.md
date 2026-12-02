@@ -9,6 +9,12 @@ the internal opening-integration-dev build as meeting that milestone.
 Destination prompts now accept touch through the same main dispatch as UP;
 input is gated by actual near-destination, no active race and loaded-map status.
 This does not implement original3D marker emitters or parts-shop purchases.
+Original static GIcon sign meshes are now drawn at source destinations, verified
+in isolated emulator. Particles/scroll remain unfinished. See
+destination-runtime-integration.md: Radius triggers are type3, NOT the new
+type2sphere helper; preserve this distinction before changing proximity.
+Original shop prices/unlock-bank numerical consumer is recovered separately;
+source career command delivery/save/physical install still need integration.
 Source starter runtime suite confirms all5beginning physical profiles move;
 opening purchase/save tests cover all4starters. See opening-flow-integration-audit
 and starter-car-runtime-audit. Live police/AI remains a critical opening blocker.

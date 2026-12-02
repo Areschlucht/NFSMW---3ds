@@ -160,6 +160,7 @@ def stage(base, research, destination, attributes=None):
         'events.nre': 'race-story/events-v3.nre',
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
+        'shop-prices.nsp': 'parts-shop/source-prices-v1/shop-prices.nsp',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
         'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
@@ -195,6 +196,18 @@ def stage(base, research, destination, attributes=None):
         for name in ('platform.nfm', 'placement.bin'):
             add(source/name, 'platforms/'+scene+'/'+name)
         tree(source/'textures', 'platforms/'+scene+'/textures', '*.t3x')
+    marker_source = research/'free-roam-destinations/world-geometry-v2'
+    marker_bindings = json.loads((marker_source/'bindings.json').read_text())
+    for row in marker_bindings['bindings']:
+        if 'directory' not in row:
+            continue
+        name = row['directory']
+        if not re.fullmatch(r'ICON_[0-9]{2}', name):
+            raise ValueError('Invalid original marker directory')
+        folder = marker_source/name
+        for asset in ('platform.nfm', 'marker.origin'):
+            add(folder/asset, 'destination-markers/'+name+'/'+asset)
+        tree(folder/'textures', 'destination-markers/'+name+'/textures', '*.t3x')
     sources = [research/'starter-cars/native-v2',
                research/'opening-police-car/v1',
                research/'opening-opponent-assets/v1']

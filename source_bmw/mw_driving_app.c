@@ -246,6 +246,7 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
     memcpy(v.native_angular_velocity,a->backend.state.body.angular_velocity,12);
     v.story=a->backend.state.story_engine;v.engine_blown_events=a->engine_blown_events;
     v.maximum_speedometer=mw_vehicle_source_max_speed(&a->backend.params);
+    v.body_radius=a->session->committed.body.radius;
     /* IsNOSEngaged80269CDC compares activity+104>=1; IsGearChanging80269EBC
        compares actual transmission shift-delay+8C>0. Neither is a request. */
     v.nos_engaged=a->backend.state.engine.nos.activity>=1;

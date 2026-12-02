@@ -43,6 +43,7 @@ typedef struct {
     float native_velocity[3],native_angular_velocity[3];
     MwStoryEngine story;
     float maximum_speedometer; /* actual GetMaxSpeedometer, not an art speed */
+    float body_radius; /* actual committed physical body construction radius */
     bool camera_grounded,nos_engaged,gear_changing;
     uint64_t engine_blown_events;
     float wheel_angular_speed[4],wheel_compression[4];

@@ -25,6 +25,7 @@
 #include "mw_frontend_scene.h"
 #include "mw_free_roam.h"
 #include "mw_destination_icons.h"
+#include "mw_trigger_sphere.h"
 #include "mw_menu_layout.h"
 #include "mw_menu_icons.h"
 #include "mw_vehicle_catalog.h"
@@ -208,6 +209,9 @@ static unsigned char *destination_icon_bytes;
 static MwDestination near_destination;
 static bool has_near_destination;
 static bool race_active(void);
+static bool destination_available(void *,const MwDestination *);
+static Mesh destination_meshes[5];
+static const unsigned destination_icon_types[5]={8,10,9,1,2};
 static uint32_t frontend_event_key;
 static const char *shop_section;
 static bool race_from_drive;
@@ -905,6 +909,13 @@ static bool initialize(void)
     if(!free_roam_bytes||!mw_free_roam_open(&free_roam,free_roam_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate free-roam.nfd");return false;}
     destination_icon_bytes=read_file(ROOT "destination-icons.nfi",&size);
     if(!destination_icon_bytes||!mw_destination_icons_open(&destination_icons,destination_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate destination-icons.nfi");return false;}
+    for(unsigned i=0;i<5;i++){
+        char mesh_path[96],texture_path[96],origin_path[160];
+        snprintf(mesh_path,sizeof(mesh_path),"destination-markers/ICON_%02u/platform.nfm",destination_icon_types[i]);
+        snprintf(texture_path,sizeof(texture_path),"destination-markers/ICON_%02u/textures",destination_icon_types[i]);
+        snprintf(origin_path,sizeof(origin_path),ROOT "destination-markers/ICON_%02u/marker.origin",destination_icon_types[i]);
+        if(!load_mesh(destination_meshes+i,mesh_path,texture_path)||!load_vehicle_origin(destination_meshes+i,origin_path))return false;
+    }
     menu_icon_bytes=read_file(ROOT "menu-icons.nmi",&size);
     if(!menu_icon_bytes||!mw_menu_icons_open(&menu_icons,menu_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate menu-icons.nmi");return false;}
     vehicle_catalog_bytes=read_file(ROOT "cars/catalog.nvc",&size);
@@ -1094,6 +1105,46 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
 static void draw_car(const C3D_Mtx *parent,const WheelMotion *motion,float steering,bool frontend)
 {draw_vehicle(&body,&wheel_rig,parent,motion,steering,frontend?body.frontend_positions:NULL);}
 
+static void draw_destination_markers(const C3D_Mtx *view)
+{
+    if(race_active())return;
+    C3D_BindProgram(&program);C3D_SetAttrInfo(&car_attributes);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,1,0,0,0);
+    C3D_AlphaTest(true,GPU_GREATER,0);
+    for(uint32_t i=0;i<free_roam.count;i++){
+        MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
+        unsigned slot;
+        if(d.kind>=MW_DEST_SAFEHOUSE&&d.kind<=MW_DEST_CARLOT)slot=d.kind-1;
+        else {MwEventDefinition event;if(!mw_event_catalog_find(&event_catalog,d.event,&event)||event.original_type<0||event.original_type>1)continue;slot=3+(unsigned)event.original_type;}
+        Mesh *mesh=destination_meshes+slot;
+        if(!mesh->source_origin)continue;
+        float x=d.position[0]-road.origin[0],y=d.position[2]-road.origin[1],z=-d.position[1]-road.origin[2];
+        float dx=x-chase.eye[0],dy=y-chase.eye[1],dz=z-chase.eye[2];
+        float far=DRIVE_FAR_WORLD+mesh->source_extent;
+        if(dx*dx+dy*dy+dz*dz>far*far)continue;
+        /* GTrigger supplies GIcon angle0; SetPosition constructs identity,
+           yaw and source translation. Restore the exact centred art bounds.
+           Particle emitters and material-scroll animation remain separate. */
+        C3D_Mtx model,combined;Mtx_Identity(&model);
+        Mtx_Translate(&model,(x+mesh->source_center[0])*road.scale,
+            (y+mesh->source_center[1])*road.scale,(z+mesh->source_center[2])*road.scale,true);
+        float extent=mesh->source_extent*road.scale;Mtx_Scale(&model,extent,extent,extent);
+        Mtx_Multiply(&combined,view,&model);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,model_loc,&combined);
+        C3D_SetBufInfo(&mesh->buffer);
+        for(unsigned pass=0;pass<2;pass++){
+            C3D_DepthTest(true,GPU_GREATER,pass?GPU_WRITE_COLOR:GPU_WRITE_ALL);
+            for(uint32_t b=0;b<mesh->scene.batch_count;b++){
+                NfsBatch *batch=mesh->scene.batches+b;unsigned flags=mesh->scene.textures[batch->texture].flags;
+                if(!!(flags&1)!=!!pass)continue;
+                C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,(flags&4)?GPU_ONE:GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
+                C3D_TexBind(0,&mesh->textures[batch->texture]);
+                if(mesh->indices)C3D_DrawElements(GPU_TRIANGLES,(int)batch->count,C3D_UNSIGNED_SHORT,mesh->indices+batch->first);
+                else C3D_DrawArrays(GPU_TRIANGLES,batch->first,batch->count);
+            }
+        }
+    }
+}
+
 static void draw_actor(ActorVisual *visual,const DriveState *car,float height,const WheelMotion *wheels,const C3D_Mtx *view)
 {
     if(!visual->mesh.loaded)return;
@@ -1223,6 +1274,7 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_Scale(&model,traffic_half_extent*scale,traffic_half_extent*scale,traffic_half_extent*scale);
             Mtx_Multiply(&combined,&view,&model);draw_vehicle(&traffic_body,&traffic_rig,&combined,street_wheels+i,0,NULL);
         }
+        if(screen==DRIVE)draw_destination_markers(&view);
     } else {
         C3D_Mtx environment;
         MwFrontendSceneCamera original_camera;MwFrontendScenePlacement placement;
@@ -1376,6 +1428,32 @@ static bool destination_available(void *context,const MwDestination *d)
     (void)d;
 #endif
     return true;
+}
+static bool near_player_destination(const float source_position[3],MwDestination *out)
+{
+    if(!source_player_pose_ready)return mw_free_roam_near_allowed(&free_roam,source_position,destination_available,NULL,out);
+    MwTriggerSphereObservation body={.body_radius=source_player_view.body_radius};
+    memcpy(body.body_position,source_player_view.motion.body_matrix_native+12,12);
+    memcpy(body.body_velocity,source_player_view.native_velocity,12);
+    if(!mw_trigger_body_speed(body.body_velocity,&body.source_speed))return false;
+    bool found=false;double best=0;MwDestination nearest;
+    for(uint32_t i=0;i<free_roam.count;i++){
+        MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
+        double distance=0;for(unsigned k=0;k<3;k++){double delta=(double)source_position[k]-d.position[k];distance+=delta*delta;}
+        bool inside=false;
+        if(d.kind==MW_DEST_RACE)inside=distance<=(double)d.radius*d.radius;
+        else {
+            body.trigger_center[0]=-d.position[1];body.trigger_center[1]=d.position[2];body.trigger_center[2]=d.position[0];
+            body.trigger_radius=d.radius;
+            /* Instantaneous interaction preview uses the original type3
+               body-volume predicate. Full trigger-manager tick/latch and
+               pursuit gating are separate; no guessed radius expansion. */
+            if(!mw_trigger_cylinder_body(&body,d.radius*4,&inside))return false;
+        }
+        if(inside&&(!found||distance<best)){nearest=d;best=distance;found=true;}
+    }
+    if(found)*out=nearest;
+    return found;
 }
 static void draw_ui(const MwUiModel *ui,const DriveState *car)
 {
@@ -1959,6 +2037,15 @@ static bool race_active(void)
 {
     return scripted_opening()||(playable_race.phase!=MW_PLAYABLE_EMPTY&&playable_race.phase!=MW_PLAYABLE_CANCELLED&&playable_race.phase!=MW_PLAYABLE_FINISHED);
 }
+static void open_pause_menu(Screen *screen)
+{
+    if(*screen==DRIVE){
+        if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)
+            (void)mw_playable_race_pause(&playable_race);
+        frontend_page=FE_PAUSE;frontend_selected=0;
+    }
+    *screen=MENU;
+}
 static void enter_near_destination(Screen *screen,DriveState *car)
 {
     if(!screen||!car||*screen!=DRIVE||!has_near_destination||race_active())return;
@@ -2034,7 +2121,7 @@ int main(void)
         if (!ok) { if (down&KEY_START) break;gfxFlushBuffers();gfxSwapBuffers();gspWaitForVBlank();continue; }
         float source_player_position[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
         bool old_near=has_near_destination;uint32_t old_key=near_destination.key;
-        has_near_destination=screen==DRIVE&&mw_free_roam_near_allowed(&free_roam,source_player_position,destination_available,NULL,&near_destination);
+        has_near_destination=screen==DRIVE&&near_player_destination(source_player_position,&near_destination);
         ui_changed=old_near!=has_near_destination||(has_near_destination&&old_key!=near_destination.key);
         if (screen==MENU) {
             bool accept=!!(down&KEY_A);
@@ -2254,8 +2341,7 @@ int main(void)
             }
         } else if (screen==DRIVE) {
             if(down&KEY_START){
-                if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)(void)mw_playable_race_pause(&playable_race);
-                screen=MENU;frontend_page=FE_PAUSE;frontend_selected=0;
+                open_pause_menu(&screen);
             }
             else if(down&KEY_UP)enter_near_destination(&screen,&car);
         } else if(screen==MOVIE){
@@ -2280,7 +2366,7 @@ int main(void)
             MwUiAction action=mw_ui_touch(&ui,touch.px,touch.py);
             switch (action) {
             case MW_UI_ENTER_DESTINATION:enter_near_destination(&screen,&car);break;
-            case MW_UI_OPEN_MENU:screen=MENU;if(before==DRIVE){frontend_page=FE_PAUSE;frontend_selected=0;}break;
+            case MW_UI_OPEN_MENU:open_pause_menu(&screen);break;
             case MW_UI_SELECT_DRIVE:selected=0;screen=DRIVE;break;
             case MW_UI_SELECT_GARAGE:selected=1;screen=GARAGE;break;
             case MW_UI_SELECT_CONTROLS:selected=2;screen=CONTROLS;break;
@@ -2305,12 +2391,14 @@ int main(void)
             drive_reset(&car,road.spawn[0],road.spawn[2],road.heading);height=road.spawn[1];edge=false;
             source_player_spawn_pending=true;source_player_pose_ready=false;
 #ifdef NFS_DESTINATION_PROBE_KEY
-            /* Emulator admission probe only: start at an actual original
-               destination center. Never enabled in the packaged application. */
+            /* Emulator admission probe only: use the actual frontend-return
+               spawn. A trigger center is not necessarily a legal body spawn.
+               Never enabled in the packaged application. */
             for(uint32_t i=0;i<free_roam.count;i++){
                 MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||d.key!=NFS_DESTINATION_PROBE_KEY)continue;
-                drive_reset(&car,d.position[0]-road.origin[0],-d.position[1]-road.origin[2],road.heading);
-                height=d.position[2]-road.origin[1];break;
+                drive_reset(&car,d.respawn_position[0]-road.origin[0],-d.respawn_position[1]-road.origin[2],
+                    (90+d.respawn_rotation)*.01745329251994329577f);
+                height=d.respawn_position[2]-road.origin[1];break;
             }
 #endif
             wheel_motion_reset(&motion);
@@ -2688,6 +2776,7 @@ int main(void)
     if(gpu_ready)C3D_FrameSync();
     mw_game_audio_stop(&game_audio);mw_story_audio_stop(&story_audio);mw_cinema_stop(&cinema);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
+    for(unsigned i=0;i<5;i++)free_mesh(destination_meshes+i);
     free_mesh(&pending_body);free_mesh(&world);free_mesh(&body);
     wheel_rig_free(&traffic_rig);wheel_rig_free(&wheel_rig);
     if(gpu_ready){
