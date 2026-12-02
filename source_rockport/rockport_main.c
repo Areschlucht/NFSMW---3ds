@@ -110,7 +110,7 @@ static bool profile_resume_requested;
 static MwCareerRivalsPack career_rivals;
 static unsigned char *career_rivals_bytes;
 static unsigned source_text_bin,source_text_page;
-static bool source_text_bio,source_text_last,source_text_presented;
+static bool source_text_bio,source_text_last,source_text_presented,source_text_flow;
 static char source_text_lines[6][40];
 static MwCareerRewardsPack career_rewards;
 static unsigned char *career_rewards_bytes;
@@ -345,7 +345,7 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_OWNED_CARS)return career_profile_loaded?career_profile.garage.count:0;
     if(frontend_page==FE_REWARDS)return 6;
     if(frontend_page==FE_REWARD_CONFIRM||frontend_page==FE_CHAIN)return 2;
-    if(frontend_page==FE_RIVAL)return 3;
+    if(frontend_page==FE_RIVAL)return 4;
     if(frontend_page==FE_CAREER_FLOW)return 1;
     if(frontend_page==FE_SOURCE_TEXT)return 6;
     if(frontend_page==FE_INBOX){unsigned n=1;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n;}
@@ -426,7 +426,7 @@ static void frontend_model(MwUiModel *ui)
         }
         if(frontend_page==FE_REWARD_CONFIRM)ui->frontend_rows[i]=row?"BACK":"CONFIRM SELECTION";
         if(frontend_page==FE_CHAIN)ui->frontend_rows[i]=row?"MAIN MENU":"RETRY ACTIVITY";
-        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"MESSAGES":"BACK";
+        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"RIVAL DETAILS":row==2?"MESSAGES":"BACK";
         if(frontend_page==FE_INBOX){unsigned bin=challenge_bin_at(row);MwCareerRival rival;ui->frontend_rows[i]=bin&&mw_career_rivals_get(&career_rivals,bin,&rival)?rival.text[MW_RIVAL_SMS_SUBJECT]:"BACK";}
         if(frontend_page==FE_SOURCE_TEXT)ui->frontend_rows[i]=source_text_lines[row];
         if(frontend_page==FE_CAREER_FLOW)ui->frontend_rows[i]="CONTINUE";
@@ -1946,7 +1946,11 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
     if(career.phase==MW_CAREER_FREE_ROAM&&career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected&&career_profile.ledger.phase!=MW_LEDGER_ROAM){
         MwCareerLedgerPhase phase=career_profile.ledger.phase;
         if(phase==MW_LEDGER_MARKERS){*screen=MENU;if(frontend_page!=FE_REWARD_CONFIRM)frontend_page=FE_REWARDS;return true;}
-        if(phase==MW_LEDGER_RIVAL_DONE){*screen=MENU;frontend_page=FE_RIVAL;return true;}
+        if(phase==MW_LEDGER_RIVAL_DONE){
+            *screen=MENU;
+            if(!(frontend_page==FE_SOURCE_TEXT&&source_text_bio&&!source_text_flow&&source_text_bin==career_current_bin()))frontend_page=FE_RIVAL;
+            return true;
+        }
         if(phase==MW_LEDGER_BLACKLIST_MOVIE||phase==MW_LEDGER_RAPSHEET_MOVIE){
             if(profile_movie)return true;
             char name[64],path[192];const char *asset=mw_career_ledger_flow_asset(&career_profile.ledger,name,sizeof(name));
@@ -1956,6 +1960,7 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
             profile_movie=true;*screen=MOVIE;return true;
         }
         if(phase==MW_LEDGER_RIVAL_BIO){
+            source_text_flow=true;
             if(frontend_page!=FE_SOURCE_TEXT||!source_text_bio||source_text_bin!=career_current_bin()){source_text_page=0;source_text_bin=career_current_bin();source_text_bio=true;source_text_presented=false;}
             *screen=MENU;frontend_page=FE_SOURCE_TEXT;return true;
         }
@@ -2173,7 +2178,7 @@ int main(void)
                 }
                 else if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE)frontend_page=FE_CAR_CHOICE;
                 else if(frontend_page==FE_CHAIN){career_playing=false;frontend_page=FE_MAIN;}
-                else if(frontend_page==FE_SOURCE_TEXT){if(!source_text_bio)frontend_page=FE_INBOX;}
+                else if(frontend_page==FE_SOURCE_TEXT){if(!source_text_flow)frontend_page=source_text_bio?FE_RIVAL:FE_INBOX;}
                 else if(frontend_page==FE_INBOX)frontend_page=FE_RIVAL;
                 else if(frontend_page==FE_REWARD_CONFIRM)frontend_page=FE_REWARDS;
                 else if(frontend_page==FE_REWARDS||frontend_page==FE_CAREER_FLOW)frontend_notice="FINISH THE CAREER REWARD FLOW";
@@ -2214,7 +2219,8 @@ int main(void)
                 }else if(frontend_page==FE_SOURCE_TEXT){
                     if(!source_text_presented)ui_changed=true;
                     else if(!source_text_last){source_text_page++;source_text_presented=false;frontend_selected=0;}
-                    else if(source_text_bio){
+                    else if(source_text_bio&&!source_text_flow){frontend_page=FE_RIVAL;frontend_selected=0;frontend_notice=NULL;
+                    }else if(source_text_bio){
                         if(mw_career_profile_flow_finished(&career_profile,&career_sources,true,&career_trial)&&career_commit_profile(&career_trial)){career_phase_pending=true;frontend_page=FE_CAREER_FLOW;frontend_selected=0;frontend_notice=NULL;}
                         else frontend_notice="CAREER COULD NOT BE SAVED";
                     }else if(mw_career_profile_read_challenge(&career_profile,&career_sources,source_text_bin,&career_trial)&&career_commit_profile(&career_trial)){frontend_page=FE_INBOX;frontend_selected=0;frontend_notice=NULL;}
@@ -2222,10 +2228,13 @@ int main(void)
                 }else if(frontend_page==FE_INBOX){
                     unsigned bin=challenge_bin_at(frontend_selected);
                     if(!bin){frontend_page=FE_RIVAL;frontend_selected=0;}
-                    else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
+                    else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_flow=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
                 }else if(frontend_page==FE_RIVAL){
-                    if(frontend_selected==1){frontend_page=FE_INBOX;frontend_selected=0;}
-                    else if(frontend_selected==2){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
+                    if(frontend_selected==1){
+                        source_text_bin=career_current_bin();source_text_page=0;source_text_bio=true;source_text_flow=false;source_text_presented=false;
+                        frontend_page=FE_SOURCE_TEXT;frontend_selected=0;frontend_notice=NULL;
+                    }else if(frontend_selected==2){frontend_page=FE_INBOX;frontend_selected=0;}
+                    else if(frontend_selected==3){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
                     else if(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE){
                         if(mw_career_profile_accept_rival_done(&career_profile,&career_sources,&career_trial)&&switch_career_world(career_trial.ledger.current_bin)&&career_commit_profile(&career_trial)){race_base_bin=career_current_bin();frontend_notice=NULL;frontend_selected=0;}
                         else {(void)switch_career_world(career_current_bin());frontend_notice="NEXT CAREER BIN NOT ADMITTED";}

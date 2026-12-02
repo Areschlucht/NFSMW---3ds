@@ -53,8 +53,15 @@ static bool produce(void *context,const MwVehicleRuntimeParams *p,
     /* Source owner OnTaskSimulate precedes behavior iteration. The loaded,
        started native backend owns actual full rigid/collision body interfaces;
        use their state here, after world integration and before InputPlayer. */
-    if(!mw_vehicle_source_owner_tick(&s->trial.source,&state->body,true)||
-       !mw_vehicle_source_produce(&s->trial.source,p,state,input,out))return false;
+    if(!mw_vehicle_source_owner_tick(&s->trial.source,&state->body,true))return false;
+    MwVehicleRuntimeInput effective=*input;
+    if(s->behavior.prepare){
+        if(!s->behavior.prepare(s->behavior.context,p,state,&s->trial.source,input,&effective)||
+           effective.seconds!=input->seconds||effective.source_time!=input->source_time||
+           effective.nos_requested!=input->nos_requested||effective.gear_requested||input->gear_requested)return false;
+    }
+    if(!mw_vehicle_source_produce(&s->trial.source,p,state,&effective,out)||
+       (s->behavior.bind&&!s->behavior.bind(s->behavior.context,&s->trial.source,state,out)))return false;
     MwWheelWorld *w=&s->trial.wheels;
     w->seconds=input->seconds;w->body_height=p->body.halfextent[1]*2.0f;
     for(unsigned i=0;i<4;i++){
@@ -131,14 +138,25 @@ static void commit(void *context,const MwVehicleRuntimeState *state,
     if(!s||!s->trial_active||!s->physics_finished)return;
     s->committed=s->trial;bind_surfaces(s,&s->committed);
     s->trial_actor=NULL;s->trial_active=false;s->physics_finished=false;
+    s->behavior_dispatch=true;
+    if(s->behavior.commit)s->behavior.commit(s->behavior.context,state,out);
     s->hooks.commit(s->hooks.context,state,out,&s->committed);
+    s->behavior_dispatch=false;
 }
 static void abort_tick(void *context){
     MwDrivingSession *s=context;
     if(!s||!s->trial_active)return;
+    s->behavior_dispatch=true;
     s->hooks.abort(s->hooks.context);
+    if(s->behavior.abort)s->behavior.abort(s->behavior.context);
     s->trial=s->committed;bind_surfaces(s,&s->trial);
     s->trial_actor=NULL;s->trial_active=false;s->physics_finished=false;
+    s->behavior_dispatch=false;
+}
+bool mw_driving_session_behavior(MwDrivingSession *s,const MwDrivingSessionBehavior *behavior){
+    if(!s||!s->opened||s->trial_active||s->behavior_dispatch)return false;
+    if(behavior&&(!behavior->prepare||!behavior->bind||!behavior->commit||!behavior->abort))return false;
+    s->behavior=behavior?*behavior:(MwDrivingSessionBehavior){0};return true;
 }
 bool mw_driving_session_open(MwDrivingSession *out,MwDrivingBackend *backend,
     const MwVehicleBodySpec *spec,const MwDrivingSessionFrame *seed,

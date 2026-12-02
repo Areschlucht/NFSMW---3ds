@@ -62,6 +62,20 @@ typedef struct {
         const MwVehicleRuntimeState *,const MwVehicleRuntimeInput *,
         MwVehicleSourceContext *);
 } MwDrivingSessionHooks;
+/* Optional behavior owner at the single native source-producer boundary.
+   prepare may stage controls, but must preserve clock/NOS/manual-request
+   fields consumed elsewhere by the runtime. bind only augments the one
+   normalized source result. The owner publishes state only at whole-tick
+   commit; every rejected/staged trial receives abort. */
+typedef struct {
+    bool (*prepare)(void *,const MwVehicleRuntimeParams *,const MwVehicleRuntimeState *,
+        const MwVehicleSourceContext *,const MwVehicleRuntimeInput *,MwVehicleRuntimeInput *);
+    bool (*bind)(void *,const MwVehicleSourceContext *,const MwVehicleRuntimeState *,
+        MwVehicleRuntimeProduced *);
+    void (*commit)(void *,const MwVehicleRuntimeState *,const MwVehicleRuntimeOutput *);
+    void (*abort)(void *);
+    void *context;
+} MwDrivingSessionBehavior;
 typedef struct {
     MwDrivingBackend *backend; /* borrowed at its final stable address */
     MwVehicleBodySpec spec;
@@ -70,9 +84,12 @@ typedef struct {
     uint32_t unknown_surface_key;
     MwDrivingSessionFrame committed,trial;
     MwDrivingSessionHooks hooks;
+    MwDrivingSessionBehavior behavior;
     MwVehicleWorldActor *trial_actor; /* valid only within an admitted tick */
-    bool opened,trial_active,physics_finished,body_integrated,batch_bound;
+    bool opened,trial_active,physics_finished,body_integrated,batch_bound,behavior_dispatch;
 } MwDrivingSession;
+/* Install/remove only outside a trial. NULL removes an existing owner. */
+bool mw_driving_session_behavior(MwDrivingSession *,const MwDrivingSessionBehavior *);
 
 /* Zero-initialize the session first. Caller supplies actual constructed/placed
    wheel/body/source state. Copies
