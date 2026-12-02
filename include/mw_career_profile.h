@@ -4,12 +4,15 @@
 #include "mw_career_ledger.h"
 #include "mw_career_rivals.h"
 #include "mw_career_series.h"
-enum {MW_CAREER_PROFILE_SAVE_BYTES=22528};
+#include "mw_shop_awards.h"
+enum {MW_CAREER_PROFILE_LEGACY_SAVE_BYTES=22528,MW_CAREER_PROFILE_SAVE_BYTES=23104};
 typedef struct {
     MwCareerGarageSources garage;
     const MwCareerProgressionPack *progression;
     const MwCareerSeriesPack *series; /* optional for pre-chain native saves */
     const MwCareerRivalsPack *rivals; /* optional for pre-inbox native saves */
+    const MwShopBaseline *baseline; /* paired optional original unlock sources */
+    const MwShopAwards *awards;
 } MwCareerProfileSources;
 typedef struct {
     MwCareerLedger ledger;
@@ -21,11 +24,19 @@ typedef struct {
     uint32_t rivals_crc,challenge_inbox,challenge_read;
     uint32_t series_crc,pending_event,pending_activity,pending_context,finished_placing;
     uint64_t pending_run;
+    MwShopUnlockBank unlocks;
+    uint32_t unlock_baseline_crc,unlock_awards_crc,unlock_entered_mask;
+    bool unlocks_present,unlock_initial_pending;
 } MwCareerProfile;
 /* Construct only after actual first purchase, with source flags/RNG snapshot.
    All old opening/ledger/reward files remain untouched. Runtime rendering and
    source physics must consume selected ownership's complete recipe. */
 bool mw_career_profile_start(MwCareerProfile *,const MwCareerProfileSources *,const MwCareer *opening,uint32_t source_special_flags,uint32_t source_prng);
+/* Actual initial uiRepSheetRivalBio construction admits EEnterBin16->15.
+   New source-owned bank only; old saves with missing history are not inferred.
+   Caller must admit that biography and atomically save this trial before
+   publishing it. Repeated entry is rejected without modifying output. */
+bool mw_career_profile_enter_initial_bin(const MwCareerProfile *,const MwCareerProfileSources *,MwCareerProfile *trial);
 /* Caller supplies a distinct trial object at a stable address (prefer static/
    heap storage on3DS). Failure leaves trial unchanged. Persist complete trial
    atomically then publish it. No external acceptance callback is substituted

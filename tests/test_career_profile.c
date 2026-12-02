@@ -7,6 +7,7 @@
    This tests real ownership/save composition, not an emulator playthrough. */
 static MwCareerProfile current,trial,loaded,offer_before,full,before,sentinel;
 static unsigned char encoded[MW_CAREER_PROFILE_SAVE_BYTES],again[MW_CAREER_PROFILE_SAVE_BYTES],bad[MW_CAREER_PROFILE_SAVE_BYTES];
+static unsigned char legacy_encoded[MW_CAREER_PROFILE_LEGACY_SAVE_BYTES];
 static uint32_t crc(const unsigned char *p,size_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
 static void put(unsigned char *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(unsigned char)(v>>(8*i));}
 static void *read_file(const char *path,size_t *bytes){FILE *f=fopen(path,"rb");assert(f&&fseek(f,0,SEEK_END)==0);long n=ftell(f);assert(n>0);rewind(f);void *data=malloc((size_t)n);assert(data&&fread(data,1,(size_t)n,f)==(size_t)n&&fclose(f)==0);*bytes=(size_t)n;return data;}
@@ -45,21 +46,39 @@ static MwCareerLedgerResult finish(const MwCareerProfileSources *p,uint32_t even
 static unsigned find(const MwCareerRewardState *s,unsigned type){for(unsigned i=0;i<6;i++)if(s->cards[i].type==type)return i;assert(0);return 0;}
 static void fix_section(unsigned offset,unsigned bytes){put(bad+offset+12,crc(bad+offset+16,bytes-16));put(bad+12,crc(bad+16,sizeof(bad)-16));}
 static void reject(const MwCareerProfileSources *p){assert(!mw_career_profile_load(&sentinel,p,71,bad,sizeof(bad))&&!memcmp(&sentinel,&full,sizeof(full)));}
+static void legacy_copy(void){
+    memcpy(legacy_encoded,encoded,sizeof(legacy_encoded));put(legacy_encoded+4,1);put(legacy_encoded+8,sizeof(legacy_encoded));
+    memset(legacy_encoded+112,0,16);put(legacy_encoded+12,crc(legacy_encoded+16,sizeof(legacy_encoded)-16));
+}
 int main(int argc,char **argv){
-    assert(argc==7);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes,nch_bytes;
+    assert(argc==9);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes,nch_bytes,nsb_bytes,nsa_bytes;
+    void *nsb=read_file(argv[7],&nsb_bytes),*nsa=read_file(argv[8],&nsa_bytes);MwShopBaseline baseline;MwShopAwards awards;
+    assert(mw_shop_baseline_open(&baseline,nsb,nsb_bytes)&&mw_shop_awards_open(&awards,nsa,nsa_bytes));
     void *nch=read_file(argv[6],&nch_bytes);MwCareerSeriesPack series;assert(mw_career_series_open(&series,nch,nch_bytes));
     void *ncb=read_file(argv[5],&ncb_bytes);MwCareerRivalsPack rivals;assert(mw_career_rivals_open(&rivals,ncb,ncb_bytes));
     void *nfc=read_file(argv[1],&nfc_bytes),*ncp=read_file(argv[2],&ncp_bytes),*nrp=read_file(argv[3],&nrp_bytes),*nvc=read_file(argv[4],&nvc_bytes);
     MwCareerPack opening_pack;MwCareerProgressionPack progression;MwCareerRewardsPack rewards;MwVehicleCatalog catalog;
     assert(mw_career_pack_open(&opening_pack,nfc,nfc_bytes)&&mw_career_progression_open(&progression,ncp,ncp_bytes)&&mw_career_rewards_pack_open(&rewards,nrp,nrp_bytes)&&mw_vehicle_catalog_open(&catalog,nvc,nvc_bytes));
-    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.series=&series,.rivals=&rivals};
+    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.series=&series,.rivals=&rivals,.baseline=&baseline,.awards=&awards};
     MwCareer opening=first_purchase(&opening_pack);unsigned char old_opening[128],unchanged_opening[128];assert(mw_career_save(&opening,&opening_pack,old_opening,sizeof(old_opening)));
     assert(mw_career_profile_start(&current,&sources,&opening,1,0x12345678));roundtrip(&current,&sources);
     assert(current.ledger.cash==4000&&current.ledger.current_bin==15&&current.garage.count==1&&current.garage.selected==0);
+    assert(current.unlocks_present&&current.unlock_initial_pending&&!current.unlock_entered_mask&&current.unlocks.initialized);
+    uint64_t blocked_run=0;assert(!mw_career_profile_begin_race(&current,&sources,0x8005864a,&trial,&blocked_run));
     /* Historical NPS1 zero-padding files remain readable without a new inbox
        source packet; they are not rewritten or reset during this check. */
-    MwCareerProfileSources legacy_sources=sources;legacy_sources.rivals=NULL;legacy_sources.series=NULL;
-    assert(mw_career_profile_load(&loaded,&legacy_sources,71,encoded,sizeof(encoded))&&!loaded.challenge_inbox);
+    MwCareerProfileSources legacy_sources=sources;legacy_sources.rivals=NULL;legacy_sources.series=NULL;legacy_sources.baseline=NULL;legacy_sources.awards=NULL;
+    legacy_copy();assert(mw_career_profile_load(&loaded,&legacy_sources,71,legacy_encoded,sizeof(legacy_encoded))&&!loaded.challenge_inbox&&!loaded.unlocks_present&&!loaded.unlock_initial_pending);
+    assert(mw_career_profile_valid(&loaded,&sources));
+    assert(!mw_career_profile_enter_initial_bin(&loaded,&sources,&trial));
+    assert(mw_career_profile_save(&loaded,&sources,again,sizeof(again))&&mw_career_profile_load(&loaded,&sources,71,again,sizeof(again))&&!loaded.unlocks_present);
+    /* A fresh source-owned bank follows actual initial biography construction;
+       merely buying a car or reloading a profile does not award bin15 parts. */
+    assert(mw_career_profile_enter_initial_bin(&current,&sources,&trial));publish(&sources);
+    assert(!current.unlock_initial_pending&&current.unlock_entered_mask==(1u<<14));
+    MwShopUnlockBank expected;mw_shop_unlock_default(&expected);assert(mw_shop_baseline_apply_parts(&baseline,&awards,15,&expected,&expected));
+    assert(!memcmp(expected.records,current.unlocks.records,sizeof(expected.records))&&!memcmp(expected.maximum,current.unlocks.maximum,sizeof(expected.maximum)));
+    assert(!mw_career_profile_enter_initial_bin(&current,&sources,&trial));
     MwCareerGarageCar car;uint32_t handle;
     assert(mw_career_garage_get(&current.garage,0,&car)&&car.kind==MW_GARAGE_FACTORY&&!strcmp(car.car.model,"COBALTSS")&&car.frontend_key==opening.owned_car&&car.filter_bits==0x000f0002);
     assert(!mw_career_garage_get(&current.garage,1,&car));
@@ -116,6 +135,9 @@ int main(int argc,char **argv){
     assert(current.rewards.defeated_bin==15&&!current.rewards.selected_mask&&current.source_prng==current.rewards.prng_after);
     assert(mw_career_profile_accept_rival_done(&current,&sources,&trial));publish(&sources);
     assert(current.ledger.current_bin==14&&current.ledger.phase==MW_LEDGER_MARKERS);offer_before=current;
+    assert(current.unlock_entered_mask==((1u<<14)|(1u<<13)));
+    assert(mw_shop_baseline_apply_parts(&baseline,&awards,14,&expected,&expected));
+    assert(!memcmp(expected.records,current.unlocks.records,sizeof(expected.records)));
     assert(!mw_career_profile_flow_finished(&current,&sources,true,&trial)&&!mw_career_profile_confirm_rewards(&current,&sources,true,&trial));
     /* An explicit source-owned fixture tests the original25-car admission cap. */
     full=offer_before;for(unsigned i=1;i<25;i++)full.garage.cars[i]=full.garage.cars[0];full.garage.count=25;
@@ -157,7 +179,7 @@ int main(int argc,char **argv){
     roundtrip(&current,&sources);memset(&sentinel,0x5a,sizeof(sentinel));full=sentinel;
     assert(!mw_career_profile_load(&sentinel,&sources,72,encoded,sizeof(encoded))&&!memcmp(&sentinel,&full,sizeof(full)));
     for(unsigned i=0;i<sizeof(encoded);i+=31){memcpy(bad,encoded,sizeof(bad));bad[i]^=1;reject(&sources);}
-    const unsigned lengths[]={0,128,2176,3200,22527};
+    const unsigned lengths[]={0,128,2176,3200,22527,22528,23103};
     for(unsigned i=0;i<sizeof(lengths)/sizeof(*lengths);i++)assert(!mw_career_profile_load(&sentinel,&sources,71,encoded,lengths[i])&&!memcmp(&sentinel,&full,sizeof(full)));
     /* Fully recomputed outer CRC cannot invent a read message/unlocked bin. */
     memcpy(bad,encoded,sizeof(bad));put(bad+80,current.challenge_read|1u);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
@@ -171,10 +193,22 @@ int main(int argc,char **argv){
     memcpy(bad,encoded,sizeof(bad));put(bad+128+52,MW_LEDGER_MARKERS);put(bad+128+56,14);fix_section(128,2048);reject(&sources);
     memcpy(bad,encoded,sizeof(bad));put(bad+32,0);put(bad+36,0);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
     memcpy(bad,encoded,sizeof(bad));put(bad+44,0);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
+    /* Repaired CRCs cannot invent bank values, consumed commands or source
+       identities. The profile validates its explicitly recorded bank history. */
+    const unsigned unlock_offsets[]={16,20,24,28,32,488};
+    for(unsigned i=0;i<sizeof(unlock_offsets)/sizeof(*unlock_offsets);i++){
+        memcpy(bad,encoded,sizeof(bad));bad[MW_CAREER_PROFILE_LEGACY_SAVE_BYTES+unlock_offsets[i]]^=1;
+        fix_section(MW_CAREER_PROFILE_LEGACY_SAVE_BYTES,576);reject(&sources);
+    }
+    memcpy(bad,encoded,sizeof(bad));put(bad+120,0);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
+    /* A late legacy save remains usable with unknown bank history; it is not
+       reconstructed from the saved bin or sorted won-event list. */
+    legacy_copy();assert(mw_career_profile_load(&loaded,&sources,71,legacy_encoded,sizeof(legacy_encoded))&&!loaded.unlocks_present);
+    assert(loaded.ledger.current_bin==14&&loaded.ledger.cash==current.ledger.cash&&loaded.ledger.won_count==current.ledger.won_count);
     /* Immutable before is preserved until a complete serialized trial is
        accepted. Reloading its old file contains neither half of a new claim. */
     assert(mw_career_profile_save(&offer_before,&sources,bad,sizeof(bad))&&mw_career_profile_load(&loaded,&sources,71,bad,sizeof(bad)));
     assert(loaded.garage.count==1&&loaded.ledger.cash==15000&&!loaded.rewards.selected_mask);
-    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);free(nch);
+    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);free(nch);free(nsb);free(nsa);
     puts("career profile: opening purchase, source race/reward flow, full preset ownership+cash once, combined Alias save, capacity and cross-component rollback PASS");return 0;
 }

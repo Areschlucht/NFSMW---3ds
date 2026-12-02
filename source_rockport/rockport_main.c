@@ -34,6 +34,8 @@
 #include "mw_career.h"
 #include "mw_career_progression.h"
 #include "mw_career_profile.h"
+#include "mw_shop_awards.h"
+#include "mw_upgrade_parts.h"
 #include "mw_playable_race.h"
 #include "mw_cinema.h"
 #include "mw_chase_source.h"
@@ -91,7 +93,7 @@ static MwTrafficCar street_cars[4];
 static WheelMotion street_wheels[4];
 static float traffic_half_extent,traffic_ground_offset,traffic_accumulator;
 static const char *active_car_id="BMWM3GTRE46";
-typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN } FrontendPage;
+typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES } FrontendPage;
 static FrontendPage frontend_page=FE_TITLE;
 static MwAliasStore aliases;
 static unsigned frontend_selected;
@@ -114,6 +116,11 @@ static bool source_text_bio,source_text_last,source_text_presented,source_text_f
 static char source_text_lines[6][40];
 static MwCareerRewardsPack career_rewards;
 static unsigned char *career_rewards_bytes;
+static MwShopPrices shop_prices;
+static MwShopBaseline shop_baseline;
+static MwShopAwards shop_awards;
+static MwUpgradeParts upgrade_parts;
+static unsigned char *shop_prices_bytes,*shop_baseline_bytes,*shop_awards_bytes,*upgrade_parts_bytes;
 static MwCareerProfileSources career_sources;
 static MwCareerProfile career_profile,career_trial,career_verify;
 static unsigned challenge_bin_at(unsigned row)
@@ -214,6 +221,9 @@ static Mesh destination_meshes[5];
 static const unsigned destination_icon_types[5]={8,10,9,1,2};
 static uint32_t frontend_event_key;
 static const char *shop_section;
+static unsigned shop_kind,shop_performance_type;
+static char shop_price_lines[6][64],shop_status[96];
+static const char *shop_performance_names[]={"TIRES","BRAKES","SUSPENSION","TRANSMISSION","ENGINE","INDUCTION","NITROUS","BACK"};
 static bool race_from_drive;
 static FrontendPage career_back=FE_MAIN;
 static MwMenuLayout menu_layout;
@@ -338,6 +348,39 @@ static void edit_alias(bool rename_existing)
     if(!valid){frontend_notice="INVALID OR DUPLICATE ALIAS";return;}
     if(save_aliases(&next)){frontend_page=FE_MAIN;frontend_selected=0;}
 }
+static bool source_player_physical(uint32_t *out);
+static bool shop_vehicle_part(MwUpgradePart *part)
+{
+    uint32_t key;
+    return source_player_physical(&key)&&mw_upgrade_parts_get(&upgrade_parts,key,shop_performance_type,part);
+}
+static bool shop_quote_at(unsigned row,MwShopPrice *out)
+{
+    uint32_t entity=mw_shop_performance_entity((int32_t)shop_performance_type);
+    MwUpgradePart part;if(!shop_vehicle_part(&part))return false;
+    for(uint32_t i=0;i<shop_prices.count;i++){
+        MwShopPrice price;if(!mw_shop_prices_get(&shop_prices,i,&price))return false;
+        /* Stock and supported ordinary package levels only. Level7 belongs
+           to distinct original backroom/Junkman ownership, not this screen. */
+        if(price.entity==entity&&price.level<7&&(int32_t)price.level<=part.maximum_level){
+            MwUpgradeResolved resolved;
+            if(price.level&&!mw_upgrade_parts_plan(&upgrade_parts,part.physical_key,shop_performance_type,0,(int32_t)price.level,&resolved))continue;
+            if(!row){*out=price;return true;}row--;
+        }
+    }
+    return false;
+}
+static unsigned shop_quote_count(void)
+{
+    unsigned count=0;MwShopPrice price;while(shop_quote_at(count,&price))count++;return count;
+}
+static bool shop_career_unlocked(const MwShopPrice *price,bool *unlocked)
+{
+    if(!career_profile_loaded||career_profile.ledger.alias_id!=aliases.selected||!career_profile.unlocks_present||career_profile.unlock_initial_pending)return false;
+    MwShopUnlockState state;
+    return mw_shop_career_state(&career_profile.unlocks,price->entity,false,false,false,&state)&&
+        mw_shop_career_level_unlocked(&state,(int32_t)price->level,false,unlocked);
+}
 static unsigned frontend_rows(void)
 {
     if(frontend_page==FE_TITLE)return 0;
@@ -348,6 +391,8 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_RIVAL)return 4;
     if(frontend_page==FE_CAREER_FLOW)return 1;
     if(frontend_page==FE_SOURCE_TEXT)return 6;
+    if(frontend_page==FE_SHOP_SECTION)return shop_kind==1?8:1;
+    if(frontend_page==FE_SHOP_PACKAGES)return shop_quote_count()+1;
     if(frontend_page==FE_INBOX){unsigned n=1;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n;}
     if(frontend_page==FE_ALIASES)return aliases.count+1;
     if(frontend_page==FE_MAIN)return 6;
@@ -381,7 +426,7 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_icons()){ui->icon_menu=&menu_layout;ui->menu_icons=&menu_icons;}
     ui->alias_name=mw_alias_selected_name(&aliases);
     if(frontend_page==FE_DELETE)for(unsigned i=0;i<aliases.count;i++)if(aliases.aliases[i].id==alias_delete_id)ui->alias_name=aliases.aliases[i].name;
-    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY"}[frontend_page];
+    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE"}[frontend_page];
     if(frontend_page==FE_SOURCE_TEXT){
         MwCareerRival rival;
         if(mw_career_rivals_get(&career_rivals,source_text_bin,&rival)){
@@ -414,7 +459,7 @@ static void frontend_model(MwUiModel *ui)
             frontend_page==FE_PAUSE?(const char*[]){"RESUME","JUMP TO SAFE HOUSE","MAIN MENU"}[row]:
             frontend_page==FE_SAFEHOUSE?(const char*[]){"CAREER","MY CARS","RESUME FREE ROAM","MAIN MENU"}[row]:
             frontend_page==FE_SHOP?shop_categories[row]:
-            frontend_page==FE_SHOP_SECTION?"UPGRADES NOT AVAILABLE YET":
+            frontend_page==FE_SHOP_SECTION?(shop_kind==1?shop_performance_names[row]:"UPGRADES NOT AVAILABLE YET"):
             frontend_page==FE_CAREER?(row?"RESUME CAREER":"NEW CAREER"):
             frontend_page==FE_PURCHASE?(row?"CANCEL":"BUY THIS CAR"):
             frontend_page==FE_RACE_RESULT?(const char*[]){"CONTINUE","RETRY","MAIN MENU"}[row]:
@@ -436,12 +481,22 @@ static void frontend_model(MwUiModel *ui)
         if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"RIVAL DETAILS":row==2?"MESSAGES":"BACK";
         if(frontend_page==FE_INBOX){unsigned bin=challenge_bin_at(row);MwCareerRival rival;ui->frontend_rows[i]=bin&&mw_career_rivals_get(&career_rivals,bin,&rival)?rival.text[MW_RIVAL_SMS_SUBJECT]:"BACK";}
         if(frontend_page==FE_SOURCE_TEXT)ui->frontend_rows[i]=source_text_lines[row];
+        if(frontend_page==FE_SHOP_PACKAGES){
+            MwShopPrice price;
+            if(!shop_quote_at(row,&price))ui->frontend_rows[i]="BACK";
+            else{
+                bool unlocked=false,known=shop_career_unlocked(&price,&unlocked);
+                snprintf(shop_price_lines[i],sizeof(shop_price_lines[i]),"LEVEL %lu  $%lu%s",(unsigned long)price.level,(unsigned long)price.cost,known&&!unlocked?"  LOCKED":"");
+                ui->frontend_rows[i]=shop_price_lines[i];
+            }
+        }
         if(frontend_page==FE_CAREER_FLOW)ui->frontend_rows[i]="CONTINUE";
         if(frontend_page==FE_CAR_CHOICE){MwCareerCar car;MwVehicleSpec spec;if(mw_career_car(&career_pack,row,&car)&&mw_vehicle_catalog_find_frontend(&vehicle_catalog,car.key,&spec))ui->frontend_rows[i]=spec.display_name;}
         if(frontend_page==FE_QUICK&&quick_event_count){MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,quick_event_keys[row],&event))ui->frontend_rows[i]=event.display_title;}
     }
     if(frontend_page==FE_RACE_SETUP){ui->frontend_title_body=true;MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,frontend_event_key,&event))ui->frontend_title=event.display_title;}
     if(frontend_page==FE_SHOP_SECTION)ui->frontend_title=shop_section;
+    if(frontend_page==FE_SHOP_PACKAGES)ui->frontend_title=shop_performance_names[shop_performance_type];
     ui->frontend_hint=frontend_notice?frontend_notice:frontend_page==FE_ALIASES?"A: LOAD  X: RENAME  Y: DELETE":
         frontend_page==FE_MAIN?"A: SELECT  Y: EXPLORE ROCKPORT":"A: SELECT  B: BACK";
     if(frontend_page==FE_CAR_BROWSER&&!frontend_notice)ui->frontend_hint="A: VIEW CAR  Y: EXPLORE  B: BACK";
@@ -456,11 +511,17 @@ static void frontend_model(MwUiModel *ui)
     }
     if(frontend_page==FE_SOURCE_TEXT&&!frontend_notice)ui->frontend_hint=source_text_last?"A: CLOSE  X: PREVIOUS PAGE":"A: NEXT PAGE  X: PREVIOUS PAGE";
     if(ui->rival_dossier)ui->frontend_hint=frontend_notice;
+    if(frontend_page==FE_SHOP_PACKAGES&&!frontend_notice){
+        if(!career_profile_loaded||!career_profile.unlocks_present)ui->frontend_hint="SHOP DATA UNAVAILABLE FOR THIS SAVE";
+        else if(career_profile.unlock_initial_pending)ui->frontend_hint="VIEW YOUR FIRST BLACKLIST RIVAL";
+        else {snprintf(shop_status,sizeof(shop_status),"CASH $%lu  B: BACK",(unsigned long)career_profile.ledger.cash);ui->frontend_hint=shop_status;}
+    }
     if(frontend_page==FE_RIVAL&&!frontend_notice){
         MwCareerLedgerSummary summary;
         if(mw_career_ledger_summary(&career_profile.ledger,&career_progression,career_current_bin(),&summary)){
             snprintf(career_status,sizeof(career_status),"RACES %lu/%lu  MILESTONES %lu/%lu  BOUNTY %lu/%lu",(unsigned long)summary.unique_world_wins,(unsigned long)summary.required_wins,(unsigned long)summary.completed_challenges,(unsigned long)summary.required_challenges,(unsigned long)summary.total_bounty,(unsigned long)summary.required_bounty);ui->frontend_hint=career_status;
         }
+        if(career_profile_loaded&&career_profile.unlock_initial_pending)ui->frontend_hint="OPEN RIVAL DETAILS TO BEGIN CAREER";
     }
     if(frontend_page==FE_REWARDS&&!frontend_notice)ui->frontend_hint=mw_career_rewards_ready_to_confirm(&career_profile.rewards)?"A: CONFIRM YOUR TWO MARKERS":"CHOOSE TWO MARKERS";
     if(frontend_page==FE_CAREER_FLOW){
@@ -645,7 +706,7 @@ static bool refresh_frontend_platform(Screen screen)
     if(screen==DRIVE||screen==QUIT||screen==MOVIE||screen==NIS){
         if(frontend_platform.loaded){C3D_FrameSync();free_mesh(&frontend_platform);}frontend_platform_id=-1;return true;
     }
-    int wanted=frontend_page==FE_SAFEHOUSE||frontend_page==FE_CAREER?1:frontend_page==FE_SHOP||frontend_page==FE_SHOP_SECTION?2:frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE?3:0;
+    int wanted=frontend_page==FE_SAFEHOUSE||frontend_page==FE_CAREER?1:frontend_page==FE_SHOP||frontend_page==FE_SHOP_SECTION||frontend_page==FE_SHOP_PACKAGES?2:frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE?3:0;
     if(frontend_platform_id==wanted)return true;
     C3D_FrameSync();free_mesh(&frontend_platform);frontend_platform_id=-1;
 #ifdef NFS_STREAMED_WORLD
@@ -942,7 +1003,15 @@ static bool initialize(void)
     if(!career_rivals_bytes||!mw_career_rivals_open(&career_rivals,career_rivals_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate career-rivals.ncb");return false;}
     career_series_bytes=read_file(ROOT "career-series.nch",&size);
     if(!career_series_bytes||!mw_career_series_open(&career_series,career_series_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate career-series.nch");return false;}
-    career_sources=(MwCareerProfileSources){.garage={&career_pack,&vehicle_catalog,&career_rewards},.progression=&career_progression,.series=&career_series,.rivals=&career_rivals};
+    shop_prices_bytes=read_file(ROOT "shop-prices.nsp",&size);
+    if(!shop_prices_bytes||!mw_shop_prices_open(&shop_prices,shop_prices_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-prices.nsp");return false;}
+    shop_baseline_bytes=read_file(ROOT "shop-baseline.nsb",&size);
+    if(!shop_baseline_bytes||!mw_shop_baseline_open(&shop_baseline,shop_baseline_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-baseline.nsb");return false;}
+    shop_awards_bytes=read_file(ROOT "shop-awards.nsa",&size);
+    if(!shop_awards_bytes||!mw_shop_awards_open(&shop_awards,shop_awards_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-awards.nsa");return false;}
+    upgrade_parts_bytes=read_file(ROOT "upgrade-parts.nup",&size);
+    if(!upgrade_parts_bytes||!mw_upgrade_parts_open(&upgrade_parts,upgrade_parts_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate upgrade-parts.nup");return false;}
+    career_sources=(MwCareerProfileSources){.garage={&career_pack,&vehicle_catalog,&career_rewards},.progression=&career_progression,.series=&career_series,.rivals=&career_rivals,.baseline=&shop_baseline,.awards=&shop_awards};
     frontend_scene_bytes=read_file(ROOT "frontend-scene.nfp",&size);
     if(!frontend_scene_bytes||!mw_frontend_scene_open(&frontend_scene,frontend_scene_bytes,size)){snprintf(error,sizeof(error),"Invalid frontend-scene.nfp");return false;}
     camera_asset_bytes=read_file(ROOT "camera.ncp",&size);
@@ -2067,6 +2136,9 @@ static void enter_near_destination(Screen *screen,DriveState *car)
     else if(near_destination.kind==MW_DEST_SHOP)frontend_page=FE_SHOP;
     else if(near_destination.kind==MW_DEST_CARLOT){frontend_page=FE_PAUSE;*screen=GARAGE;}
     else {
+        if(career_playing&&career_profile_loaded&&career_profile.unlock_initial_pending){
+            frontend_page=FE_RIVAL;frontend_selected=1;return;
+        }
         frontend_event_key=near_destination.event;race_from_drive=true;
 #ifdef NFS_STREAMED_WORLD
         race_base_bin=world_state.bin;
@@ -2199,6 +2271,7 @@ int main(void)
                 else if(frontend_page==FE_REWARDS||frontend_page==FE_CAREER_FLOW)frontend_notice="FINISH THE CAREER REWARD FLOW";
                 else if(frontend_page==FE_OWNED_CARS||frontend_page==FE_RIVAL)frontend_page=FE_SAFEHOUSE;
                 else if(frontend_page==FE_SHOP_SECTION)frontend_page=FE_SHOP;
+                else if(frontend_page==FE_SHOP_PACKAGES)frontend_page=FE_SHOP_SECTION;
                 else if(frontend_page==FE_SHOP||frontend_page==FE_SAFEHOUSE)frontend_page=FE_PAUSE;
                 else frontend_page=aliases.count?FE_MAIN:FE_TITLE;
                 frontend_selected=0;frontend_notice=NULL;
@@ -2246,8 +2319,12 @@ int main(void)
                     else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_flow=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
                 }else if(frontend_page==FE_RIVAL){
                     if(frontend_selected==1){
-                        source_text_bin=career_current_bin();source_text_page=0;source_text_bio=true;source_text_flow=false;source_text_presented=false;
-                        frontend_page=FE_SOURCE_TEXT;frontend_selected=0;frontend_notice=NULL;
+                        if(career_profile_loaded&&career_profile.unlock_initial_pending&&
+                           (!mw_career_profile_enter_initial_bin(&career_profile,&career_sources,&career_trial)||!career_commit_profile(&career_trial)))frontend_notice="BLACKLIST PROGRESS COULD NOT BE SAVED";
+                        else {
+                            source_text_bin=career_current_bin();source_text_page=0;source_text_bio=true;source_text_flow=false;source_text_presented=false;
+                            frontend_page=FE_SOURCE_TEXT;frontend_selected=0;frontend_notice=NULL;
+                        }
                     }else if(frontend_selected==2){frontend_page=FE_INBOX;frontend_selected=0;}
                     else if(frontend_selected==3){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
                     else if(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE){
@@ -2297,10 +2374,10 @@ int main(void)
                     else if(frontend_selected==1){if(career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected)frontend_page=FE_OWNED_CARS;else frontend_notice="RESUME CAREER TO LOAD OWNED CARS";}
                     else if(frontend_selected==2){screen=DRIVE;resume_drive=true;}
                     else frontend_page=FE_MAIN;
-                    frontend_selected=0;
+                    frontend_selected=frontend_page==FE_RIVAL&&career_profile.unlock_initial_pending?1:0;
                 }else if(frontend_page==FE_SHOP){
                     if(frontend_selected==3)frontend_page=FE_PAUSE;
-                    else {shop_section=shop_categories[frontend_selected];frontend_page=FE_SHOP_SECTION;}
+                    else {shop_kind=frontend_selected;shop_section=shop_categories[frontend_selected];frontend_page=FE_SHOP_SECTION;}
                     frontend_selected=0;
                 }else if(frontend_page==FE_CAREER){
                     if(start_or_resume_career(frontend_selected==1)){frontend_notice=NULL;ui_changed=true;}
@@ -2353,7 +2430,16 @@ int main(void)
                             (void)mw_career_retry(&career,&career_pack);loaded_career_step=UINT32_MAX;career_phase_pending=true;
                         }else if(start_native_race(frontend_event_key,false,(uintptr_t)&car)){race_results_showing=false;screen=DRIVE;resume_drive=true;}
                     }else {if(cancel_race()){frontend_page=FE_MAIN;frontend_selected=0;}}
-                }else if(frontend_page==FE_SHOP_SECTION){frontend_page=FE_SHOP;frontend_selected=0;
+                }else if(frontend_page==FE_SHOP_SECTION){
+                    if(shop_kind==1&&frontend_selected<7){shop_performance_type=frontend_selected;frontend_page=FE_SHOP_PACKAGES;}
+                    else frontend_page=FE_SHOP;
+                    frontend_selected=0;frontend_notice=NULL;
+                }else if(frontend_page==FE_SHOP_PACKAGES){
+                    MwShopPrice price;bool unlocked;
+                    if(!shop_quote_at(frontend_selected,&price)){frontend_page=FE_SHOP_SECTION;frontend_selected=shop_performance_type;frontend_notice=NULL;}
+                    else if(!shop_career_unlocked(&price,&unlocked))frontend_notice="SHOP DATA IS NOT READY FOR THIS SAVE";
+                    else if(!unlocked)frontend_notice="THIS PACKAGE IS LOCKED";
+                    else frontend_notice="PACKAGE INSTALLATION IS NOT READY";
                 }else if(frontend_page==FE_DELETE){
                     if(!frontend_selected){MwAliasStore next=aliases;if(mw_alias_remove(&next,alias_delete_id))save_aliases(&next);}
                     frontend_page=FE_ALIASES;frontend_selected=0;
@@ -2811,6 +2897,7 @@ int main(void)
         C3D_Fini();
     }
     free(opponent_pack_bytes);free(opponent_pool_bytes);free(ai_potential_bytes);free(race_knockout_bytes);free(pursuit_pack_bytes);free(career_pack_bytes);free(career_progression_bytes);free(career_rewards_bytes);free(career_rivals_bytes);free(career_series_bytes);
+    free(shop_prices_bytes);free(shop_baseline_bytes);free(shop_awards_bytes);free(upgrade_parts_bytes);
     free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
     free(traffic_world_bytes);free(vehicle_catalog_bytes);free(menu_icon_bytes);
     free(destination_icon_bytes);free(free_roam_bytes);free(frontend_art_bytes);free(event_catalog_bytes);
