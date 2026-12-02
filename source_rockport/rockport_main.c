@@ -207,6 +207,7 @@ static MwDestinationIcons destination_icons;
 static unsigned char *destination_icon_bytes;
 static MwDestination near_destination;
 static bool has_near_destination;
+static bool race_active(void);
 static uint32_t frontend_event_key;
 static const char *shop_section;
 static bool race_from_drive;
@@ -1353,7 +1354,8 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
     if(screen==MENU)frontend_model(&ui);
     if(screen==DRIVE)ui.audio_status=story_audio.active?"PHONE CALL":music_failed||mw_game_audio_muted(&game_audio)?"AUDIO UNAVAILABLE":mw_game_audio_issued(&game_audio)?"DOWN: NEXT MUSIC TRACK":NULL;
     if(screen==MOVIE)ui.movie_muted=cinema.audio.muted_fallback;
-    if(screen==DRIVE&&has_near_destination)ui.interaction_prompt=near_destination.kind==MW_DEST_SAFEHOUSE?"UP: ENTER SAFE HOUSE":near_destination.kind==MW_DEST_SHOP?"UP: ENTER PARTS SHOP":near_destination.kind==MW_DEST_CARLOT?"UP: ENTER CAR LOT":"UP: ENTER RACE";
+    ui.destination_can_enter=screen==DRIVE&&has_near_destination&&!race_active();
+    if(ui.destination_can_enter)ui.interaction_prompt=near_destination.kind==MW_DEST_SAFEHOUSE?"UP / TAP: ENTER SAFE HOUSE":near_destination.kind==MW_DEST_SHOP?"UP / TAP: ENTER PARTS SHOP":near_destination.kind==MW_DEST_CARLOT?"UP / TAP: ENTER CAR LOT":"UP / TAP: ENTER RACE";
     if(screen==DRIVE&&playable_race.phase==MW_PLAYABLE_COUNTDOWN){
         int number=playable_race.countdown.value;
         snprintf(career_status,sizeof(career_status),"%d",number==4?3:number);ui.interaction_prompt=career_status;
@@ -1957,6 +1959,22 @@ static bool race_active(void)
 {
     return scripted_opening()||(playable_race.phase!=MW_PLAYABLE_EMPTY&&playable_race.phase!=MW_PLAYABLE_CANCELLED&&playable_race.phase!=MW_PLAYABLE_FINISHED);
 }
+static void enter_near_destination(Screen *screen,DriveState *car)
+{
+    if(!screen||!car||*screen!=DRIVE||!has_near_destination||race_active())return;
+    *screen=MENU;frontend_selected=0;frontend_notice=NULL;
+    if(near_destination.kind==MW_DEST_SAFEHOUSE)frontend_page=FE_SAFEHOUSE;
+    else if(near_destination.kind==MW_DEST_SHOP)frontend_page=FE_SHOP;
+    else if(near_destination.kind==MW_DEST_CARLOT){frontend_page=FE_PAUSE;*screen=GARAGE;}
+    else {
+        frontend_event_key=near_destination.event;race_from_drive=true;
+#ifdef NFS_STREAMED_WORLD
+        race_base_bin=world_state.bin;
+#endif
+        if(prepare_race_setup(frontend_event_key,(uintptr_t)car))frontend_page=FE_RACE_SETUP;
+        else {frontend_page=FE_PAUSE;frontend_notice="RACE RULES NOT AVAILABLE YET";}
+    }
+}
 #ifdef NFS_STREAMED_WORLD
 #include "mw_pursuit_runtime.inc"
 #endif
@@ -2239,21 +2257,7 @@ int main(void)
                 if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)(void)mw_playable_race_pause(&playable_race);
                 screen=MENU;frontend_page=FE_PAUSE;frontend_selected=0;
             }
-            else if((down&KEY_UP)&&has_near_destination&&!race_active()){
-                screen=MENU;frontend_selected=0;
-                if(near_destination.kind==MW_DEST_SAFEHOUSE)frontend_page=FE_SAFEHOUSE;
-                else if(near_destination.kind==MW_DEST_SHOP)frontend_page=FE_SHOP;
-                else if(near_destination.kind==MW_DEST_CARLOT){frontend_page=FE_PAUSE;screen=GARAGE;}
-                else {
-                    frontend_event_key=near_destination.event;race_from_drive=true;
-#ifdef NFS_STREAMED_WORLD
-                    race_base_bin=world_state.bin;
-#endif
-                    if(prepare_race_setup(frontend_event_key,(uintptr_t)&car)){
-                        frontend_page=FE_RACE_SETUP;frontend_notice=NULL;
-                    }else {frontend_page=FE_PAUSE;frontend_notice="RACE RULES NOT AVAILABLE YET";}
-                }
-            }
+            else if(down&KEY_UP)enter_near_destination(&screen,&car);
         } else if(screen==MOVIE){
             int status=mw_cinema_update(&cinema);
             if(status==1||((down&KEY_START)&&cinema.frame!=UINT32_MAX)){
@@ -2275,6 +2279,7 @@ int main(void)
             MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,held);
             MwUiAction action=mw_ui_touch(&ui,touch.px,touch.py);
             switch (action) {
+            case MW_UI_ENTER_DESTINATION:enter_near_destination(&screen,&car);break;
             case MW_UI_OPEN_MENU:screen=MENU;if(before==DRIVE){frontend_page=FE_PAUSE;frontend_selected=0;}break;
             case MW_UI_SELECT_DRIVE:selected=0;screen=DRIVE;break;
             case MW_UI_SELECT_GARAGE:selected=1;screen=GARAGE;break;

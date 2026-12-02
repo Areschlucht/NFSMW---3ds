@@ -2,6 +2,17 @@
 
 ## December 2 update (supersedes stale details below)
 
+Current requested milestone: complete playable opening, working free-roam
+safehouse/shop/race destinations, source starter cars and handling fidelity;
+user requests a private3DSbuild AFTER that integration is finished. Do not label
+the internal opening-integration-dev build as meeting that milestone.
+Destination prompts now accept touch through the same main dispatch as UP;
+input is gated by actual near-destination, no active race and loaded-map status.
+This does not implement original3D marker emitters or parts-shop purchases.
+Source starter runtime suite confirms all5beginning physical profiles move;
+opening purchase/save tests cover all4starters. See opening-flow-integration-audit
+and starter-car-runtime-audit. Live police/AI remains a critical opening blocker.
+
 - Current source is intact on branch work. Public backups continue on
   codex/v018-checkpoint-20261103. Keep private assets and original-racer out
   of Git. The user requested and received a private November30 install ZIP;

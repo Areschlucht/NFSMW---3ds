@@ -282,7 +282,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         static const char *messages[]={"COLONIAL - LOADED ROAD","ROAD EDGE AHEAD","ROAD EDGE BEHIND","EDGE REACHED - REVERSE OR RESET","MAP LOAD FAILED - X RESET","LOADING ORIGINAL ROCKPORT"};
         const char *status=m->road_status==MW_UI_ROAD_LOADED&&m->streamed_map?(m->exploration?"ROCKPORT - UNLOCKED EXPLORATION":"ROCKPORT - ORIGINAL COLLISION"):messages[m->road_status];
         if(m->road_status==MW_UI_ROAD_LOADED&&m->interaction_prompt)status=m->interaction_prompt;
-        text(c,8,179,status,1,m->road_status?ALERT:TEXT);
+        if(m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED)
+            rect(fb,6,171,308,20,PANEL);
+        text(c,8,179,status,1,m->destination_can_enter?ACCENT:m->road_status?ALERT:TEXT);
         text(c,8,194,m->audio_status?m->audio_status:"PARTIAL MINIMAP / PROTOTYPE PHYSICS",1,MUTED);
         button(c,6,96,"MENU",false);button(c,108,100,"HELP",m->panel==MW_UI_HELP);
         button(c,214,100,"STATS",m->panel==MW_UI_DIAGNOSTICS);
@@ -322,6 +324,8 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
 MwUiAction mw_ui_touch(const MwUiModel *m,unsigned x,unsigned y)
 {
     if (!valid(m) || x>=320 || y>=240) return MW_UI_NONE;
+    if(m->mode==MW_UI_DRIVE&&m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED&&
+       x>=6&&x<314&&y>=171&&y<191)return MW_UI_ENTER_DESTINATION;
     if (m->mode==MW_UI_MENU && x>=12 && x<308 && y>=54 && y<171) {
         static const MwUiAction actions[]={MW_UI_SELECT_DRIVE,MW_UI_SELECT_GARAGE,
             MW_UI_SELECT_CONTROLS,MW_UI_SELECT_DISPLAY,MW_UI_QUIT};
