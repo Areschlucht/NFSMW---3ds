@@ -6,6 +6,12 @@ from vehicle_object_react_reference import Ref,ROOT
 from vehicle_dolphin_frsqrte import DolphinFrsqrteReference
 from verify_source_wheel_world import Entry,Face,instances
 class RayReference(Ref):
+ def _hook(self,u,address,size,user):
+  if address==0x802efb7c:
+   self.last_ray_triangle=bytes(u.mem_read(u.reg_read(self.reg.UC_PPC_REG_4),48))
+  if address==0x80307cc8:
+   self.last_ray_normal=bytes(u.mem_read(u.reg_read(self.reg.UC_PPC_REG_3),12))
+  return super()._hook(u,address,size,user)
  def __init__(self,*args):
   super().__init__(*args);self.extra_allowed+=((0x80307e0c,0x80308040),(0x802f0818,0x802f0db4),(0x802efb7c,0x802f0364),(0x8019304c,0x801934ec),(0x801917d0,0x80191810),(0x80191810,0x801918a0))
  def matrix(self,start,end):
@@ -31,7 +37,10 @@ def main():
    if hit!=eh:errors.append(dict(case=case,stage='face_hit',hit=[hit,eh]));continue
    if hit:
     words=[(i,struct.pack('>f',value),ef[i*4:i*4+4])for i,value in enumerate(struct.unpack('=12f',bytes(face)))if i not in [3,7,11]];bad=[i for i,x,y in words if x!=y]
-    if bad or(face.mat,face.attr)!=(ef[44],ef[45])or struct.pack('>f',gap.value)!=eg:errors.append(dict(case=case,stage='face',words=bad,material=[face.mat,ef[44]],attributes=[face.attr,ef[45]],gap=[struct.pack('>f',gap.value).hex(),eg.hex()]))
+    if bad or(face.mat,face.attr)!=(ef[44],ef[45])or struct.pack('>f',gap.value)!=eg:
+     triangle=(C.c_float*9)(*[struct.unpack_from('>f',ref.last_ray_triangle,i*16+k*4)[0]for i in range(3)for k in range(3)])
+     normal=(C.c_float*3)();lib.world_collision_ground_query_normal(triangle,normal)
+     errors.append(dict(case=case,stage='face',words=bad,material=[face.mat,ef[44]],attributes=[face.attr,ef[45]],gap=[struct.pack('>f',gap.value).hex(),eg.hex()],normal=[struct.pack('>3f',*normal).hex(),ref.last_ray_normal.hex()]))
   report=dict(cases=args.cases,matrix_cases=matrix_cases,hits=hits,mismatches=len(errors),first=errors[:4],scope='Unchanged original MakeSegSpaceMatrix80307E0C and general FindFaceInCInst802F0818/FindFaceInTriStrip802EFCB0 on actual NWC identities/strips. Exact matrices, selected triangle xyz/attributes/materialindex/gap. Static identity CI scope; global segment admission and CheckHitWorld caller separate.')
   args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
   if errors:raise SystemExit(1)
