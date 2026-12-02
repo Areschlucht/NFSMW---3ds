@@ -62,6 +62,24 @@ These are real mutable state operations, but the game still needs actual
 career/script unlock-command delivery, source order and save/reload ownership.
 The default bank alone is not the fully admitted bin15 unlock state.
 
+## Award command consumer
+
+mw_shop_award_upgrade now reproduces AwardUnlockUpgrade8017C528 and its
+case-sensitive type mapper8017C4C0. Supplied gameplay field3C2FDAAB selects
+the original part category, D267FACC supplies the level, and the command uses
+career filter2. Decals level1/2/3 maps to entity44/46/48; other levels retain
+the generic decals entity50. Unknown strings are completed no-ops.
+
+An additional140unchanged-original executions compare the complete513-byte
+unlock bank/maxima after each command, including all18known categories,
+unknown/case-mismatched names and signed/byte-boundary levels. GetFieldData
+is an explicit supplied typed-field boundary; mapping, bStrCmp, dispatch and
+the actual bank mutation execute original instructions. Zero mismatches.
+Report: source-prices-v1/award-verification.json. This does not yet deliver
+the commands from live EEnterBin/reward events or persist them in NPS.
+Original bin entry also invokes ClearAllNewStatus before its ordered baseline
+awards; do not reconstruct those effects by simply taking a maximum level.
+
 ## Verification and limits
 
 `verify_shop_prices.py` passes125source-row comparisons and99unchanged-original

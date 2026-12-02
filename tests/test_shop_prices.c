@@ -28,6 +28,12 @@ int main(void){
  assert(mw_shop_career_level_unlocked(&state,7,true,&unlocked)&&unlocked);
  assert(mw_shop_unlock_apply(&bank,4,3,1)&&bank.records[4][0]==3&&bank.records[4][4]==1);
  MwShopUnlockBank saved_bank=bank;assert(!mw_shop_unlock_apply(&bank,57,2,1)&&!memcmp(&bank,&saved_bank,sizeof(bank)));
+ bool applied=false;assert(mw_shop_award_upgrade(&bank,"engine",2,&applied)&&applied&&bank.records[8][0]==2);
+ assert(mw_shop_award_upgrade(&bank,"decals",1,&applied)&&applied&&bank.records[44][0]==1);
+ assert(mw_shop_award_upgrade(&bank,"decals",2,&applied)&&applied&&bank.records[46][0]==2);
+ assert(mw_shop_award_upgrade(&bank,"decals",3,&applied)&&applied&&bank.records[48][0]==3);
+ saved_bank=bank;assert(mw_shop_award_upgrade(&bank,"Engine",2,&applied)&&!applied&&!memcmp(&bank,&saved_bank,sizeof(bank)));
+ applied=true;assert(!mw_shop_award_upgrade(&bank,NULL,2,&applied)&&applied&&!memcmp(&bank,&saved_bank,sizeof(bank)));
  MwShopPrices saved=p;raw[159]^=1;assert(!mw_shop_prices_open(&p,raw,sizeof(raw))&&!memcmp(&p,&saved,sizeof(p)));raw[159]^=1;
  u32(raw+144,4);u32(raw+148,1);seal(raw,sizeof(raw));assert(!mw_shop_prices_open(&p,raw,sizeof(raw)));
  u32(raw+144,8);u32(raw+148,2);u32(raw+156,0x7fc00000);seal(raw,sizeof(raw));assert(!mw_shop_prices_open(&p,raw,sizeof(raw)));

@@ -35,6 +35,11 @@ void mw_shop_unlock_default(MwShopUnlockBank *);
    their low byte, filter bit1 takes precedence over bit2. Source command
    delivery/order and persistence remain caller-owned; no bin inference. */
 bool mw_shop_unlock_apply(MwShopUnlockBank *,uint32_t entity,uint32_t source_filter,int32_t source_level);
+/* AwardUnlockUpgrade8017C528: actual gameplay upgrade-type string and level,
+   including decals1/2/3 entity remapping; source career filter2. Unknown types
+   are a completed no-op. Invalid ownership leaves bank/applied unchanged. */
+bool mw_shop_award_upgrade(MwShopUnlockBank *,const char *source_type,
+    int32_t source_level,bool *applied);
 bool mw_shop_career_state(const MwShopUnlockBank *,uint32_t entity,bool global_8041eeb0,
  bool profile_e8_bit14,bool profile_9118,MwShopUnlockState *);
 #endif

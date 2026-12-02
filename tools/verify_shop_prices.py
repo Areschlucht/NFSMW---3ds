@@ -27,7 +27,15 @@ class Reference(OriginalContactReference):
     def __init__(self,raw):
         if hashlib.sha256(raw).hexdigest()!=DOL_SHA256:raise ValueError('Unexpected original DOL')
         super().__init__(raw,None);self.extra_allowed+=((0x8017ba68,0x8017bad4),(0x8017b7d4,0x8017b850),(0x8017a6b8,0x8017a834),(0x80179724,0x8017982c))
+        self.extra_allowed+=((0x8017c4c0,0x8017c624),(0x80063034,0x80063098))
+        self.awarding=False
     def _hook(self,u,pc,size,user):
+        if self.awarding and pc==0x80057250:
+            key=u.reg_read(self.reg.UC_PPC_REG_4)
+            addresses={0xc385f75d:0x60001400,0x3c2fdaab:0x60001000,0xd267facc:0x60001100}
+            if key not in addresses:raise ValueError('Unexpected original award field')
+            u.reg_write(self.reg.UC_PPC_REG_3,addresses[key])
+            u.reg_write(self.reg.UC_PPC_REG_PC,u.reg_read(self.reg.UC_PPC_REG_LR));return
         if pc==0x8005e168:
             r=self.reg;at=u.reg_read(r.UC_PPC_REG_3);value=u.reg_read(r.UC_PPC_REG_4);size=u.reg_read(r.UC_PPC_REG_5)
             assert (at,size)in((0x80473ac4,456),(0x80473c8c,57))and value==0
@@ -62,6 +70,16 @@ class Reference(OriginalContactReference):
         for n,v in [(1,0x7000f000),(3,entity or 0),(4,filters),(5,level&0xffffffff),(6,0)]:u.reg_write(r.UC_PPC_REG_0+n,v)
         u.reg_write(r.UC_PPC_REG_LR,0x6000fff0)
         u.emu_start(0x80179724 if entity is None else 0x801797c4,0x6000fff0,count=1000,timeout=1000000)
+        assert u.reg_read(r.UC_PPC_REG_PC)==0x6000fff0
+        return bytes(u.mem_read(0x80473ac4,456))+bytes(u.mem_read(0x80473c8c,57))
+    def award(self,name,level):
+        self.instructions=0;self.pair1={};u=self.u;r=self.reg
+        u.mem_write(0x60001000,struct.pack('>I',0x60001200));u.mem_write(0x60001100,struct.pack('>I',level&0xffffffff))
+        u.mem_write(0x60001200,name.encode()+b'\0');u.mem_write(0x60001400,bytes(4))
+        for n,v in [(1,0x7000f000),(3,0x60005000)]:u.reg_write(r.UC_PPC_REG_0+n,v)
+        u.reg_write(r.UC_PPC_REG_LR,0x6000fff0);self.awarding=True
+        try:u.emu_start(0x8017c528,0x6000fff0,count=10000,timeout=1000000)
+        finally:self.awarding=False
         assert u.reg_read(r.UC_PPC_REG_PC)==0x6000fff0
         return bytes(u.mem_read(0x80473ac4,456))+bytes(u.mem_read(0x80473c8c,57))
 def verify(a):
@@ -109,7 +127,16 @@ def verify(a):
                     assert lib.mw_shop_unlock_apply(C.byref(bank),entity,flags,level)
                     assert bytes(bank)[:513]==ref.bank(entity,flags,level),(entity,flags,level)
                     bank_cases+=1
-        return dict(source_rows=rows,original_performance_price_cases=cases,original_career_unlock_cases=unlock_cases,original_unlock_bank_cases=bank_cases,mismatches=0,
+        lib.mw_shop_award_upgrade.argtypes=[C.POINTER(UnlockBank),C.c_char_p,C.c_int32,C.POINTER(C.c_bool)]
+        lib.mw_shop_award_upgrade.restype=C.c_bool;award_cases=0
+        names=['brakes','chassis','engine','induction','nos','tires','transmission','bodykit','decals',
+               'hood','hud','numbers','paint','rims','roofscoop','spoiler','tint','vinyls','Engine','']
+        for name in names:
+            for level in (-1,0,1,2,3,7,256):
+                applied=C.c_bool();assert lib.mw_shop_award_upgrade(C.byref(bank),name.encode(),level,C.byref(applied))
+                assert bytes(bank)[:513]==ref.award(name,level),(name,level)
+                award_cases+=1
+        return dict(source_rows=rows,original_performance_price_cases=cases,original_career_unlock_cases=unlock_cases,original_unlock_bank_cases=bank_cases,original_award_upgrade_cases=award_cases,mismatches=0,
                     limits=['Original collection lookup is an explicit source-provenanced record boundary',
                             'Default bank reset calls use external memset ownership boundary; original assignment/apply code unchanged',
                             'No live unlock command delivery/persistence, compatibility, purchase, installed performance or shop UI claim'])

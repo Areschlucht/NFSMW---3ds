@@ -15,6 +15,14 @@ destination-runtime-integration.md: Radius triggers are type3, NOT the new
 type2sphere helper; preserve this distinction before changing proximity.
 Original shop prices/unlock-bank numerical consumer is recovered separately;
 source career command delivery/save/physical install still need integration.
+Further shop work: AwardUnlockUpgrade source string/category/level dispatch
+passes140full original bank comparisons. Numeric upgrade plan/blending helpers
+pass1024plans+3072field comparisons; actual Attrib graph mutation and installed
+profile export remain missing. New original-AI physics bridge stages accepted
+gear changes and binds normalized source output once, with actual-profile
+fixture; live strategy/task/current-road/occlusion owners still missing.
+See parts-shop-prices.md, upgrade-profile-blending.md and
+original-ai-physics-bridge.md. No live purchase or opening-chase completion claim.
 Source starter runtime suite confirms all5beginning physical profiles move;
 opening purchase/save tests cover all4starters. See opening-flow-integration-audit
 and starter-car-runtime-audit. Live police/AI remains a critical opening blocker.

@@ -65,6 +65,20 @@ bool mw_shop_unlock_apply(MwShopUnlockBank *bank,uint32_t entity,uint32_t filter
  else if(filter&2){r[5]=value;r[1]=value;r[4]=value;r[0]=value;}
  return true;
 }
+bool mw_shop_award_upgrade(MwShopUnlockBank *bank,const char *type,int32_t level,bool *applied){
+ if(!bank||!bank->initialized||!type||!applied)return false;
+ static const struct {const char *name;uint32_t entity;} types[]={
+  {"brakes",5},{"chassis",6},{"engine",8},{"induction",9},{"nos",10},
+  {"tires",4},{"transmission",7},{"bodykit",11},{"decals",50},
+  {"hood",14},{"hud",17},{"numbers",43},{"paint",23},{"rims",13},
+  {"roofscoop",15},{"spoiler",12},{"tint",18},{"vinyls",40}};
+ uint32_t entity=0;
+ for(size_t i=0;i<sizeof(types)/sizeof(types[0]);i++)if(!strcmp(type,types[i].name)){entity=types[i].entity;break;}
+ if(!entity){*applied=false;return true;}
+ if(entity==50){if(level==1)entity=44;else if(level==2)entity=46;else if(level==3)entity=48;}
+ if(!mw_shop_unlock_apply(bank,entity,2,level))return false;
+ *applied=true;return true;
+}
 bool mw_shop_career_state(const MwShopUnlockBank *bank,uint32_t entity,bool global,bool bit14,bool flag9118,MwShopUnlockState *out){
  if(!bank||!bank->initialized||entity>=MW_SHOP_UNLOCK_ENTITIES||!out)return false;
  /* Converting via subtraction makes the source extsb independent of the
