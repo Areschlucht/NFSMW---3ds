@@ -90,11 +90,19 @@ def verify(a):
             *[str(ROOT/'source_bmw'/n) for n in ('mw_original_ai_roads.c','mw_original_ai_navigation.c','mw_original_road_nav.c','mw_original_race_ai.c','mw_ai_adaptive_pid.c','mw_gekko_math.c')],'-lm','-o',str(so)],check=True)
         lib=C.CDLL(str(so));load=lib.mw_original_road_network_open;load.argtypes=[C.POINTER(Network),C.c_void_p,C.c_size_t];load.restype=C.c_bool
         buffer=C.create_string_buffer(raw);network=Network();assert load(C.byref(network),buffer,len(raw))
-        init=lib.mw_original_ai_path_spot_init;init.argtypes=[C.POINTER(Network),C.POINTER(Spot),C.POINTER(Nav),C.POINTER(Cookies)];init.restype=C.c_bool
-        target_init=lib.mw_original_ai_path_spot_target;target_init.argtypes=[C.POINTER(Network),C.POINTER(Spot),C.POINTER(C.c_float),C.POINTER(Nav),C.POINTER(Cookies)];target_init.restype=C.c_bool
-        fn=lib.mw_original_ai_roads_update;fn.argtypes=[C.POINTER(Network),C.POINTER(State),C.POINTER(World),C.POINTER(Input),Walk,C.c_void_p];fn.restype=C.c_bool
+        allocations=[];sizes={}
+        def working(name,types,prefix):
+            length=getattr(lib,prefix+'_workspace_bytes');length.restype=C.c_size_t
+            alignment=getattr(lib,prefix+'_workspace_alignment');alignment.restype=C.c_size_t
+            size=length();align=alignment();raw=C.create_string_buffer(size+align-1);allocations.append(raw)
+            at=(C.addressof(raw)+align-1)//align*align;sizes[prefix]=size
+            call=getattr(lib,name);call.argtypes=types+[C.c_void_p,C.c_size_t];call.restype=C.c_bool
+            return lambda *args:call(*args,at,size)
+        init=working('mw_original_ai_path_spot_init_work',[C.POINTER(Network),C.POINTER(Spot),C.POINTER(Nav),C.POINTER(Cookies)],'mw_original_ai_path')
+        target_init=working('mw_original_ai_path_spot_target_work',[C.POINTER(Network),C.POINTER(Spot),C.POINTER(C.c_float),C.POINTER(Nav),C.POINTER(Cookies)],'mw_original_ai_path')
+        fn=working('mw_original_ai_roads_update_work',[C.POINTER(Network),C.POINTER(State),C.POINTER(World),C.POINTER(Input),Walk,C.c_void_p],'mw_original_ai_roads')
         from vehicle_race_ai_seek_reference import State as SeekState,Input as SeekInput
-        combined=lib.mw_original_ai_roads_seek;combined.argtypes=[C.POINTER(Network),C.POINTER(State),C.POINTER(World),C.POINTER(SeekState),C.POINTER(Input),C.POINTER(SeekInput),Walk,C.c_void_p,C.POINTER(C.c_bool)];combined.restype=C.c_bool
+        combined=working('mw_original_ai_roads_seek_work',[C.POINTER(Network),C.POINTER(State),C.POINTER(World),C.POINTER(SeekState),C.POINTER(Input),C.POINTER(SeekInput),Walk,C.c_void_p,C.POINTER(C.c_bool)],'mw_original_ai_roads_seek')
         ref=Reference(a.dol.read_bytes(),sqrt,a.roads.read_bytes(),segments,records);rng=random.Random(0x21a28)
         for i in range(a.cases):
             spots=(Spot*3)(*[Spot((i*127+j*17)%counts[1],(i+j)%2,rng.random(),rng.uniform(-5,5)) for j in range(3)])
@@ -142,7 +150,7 @@ def verify(a):
                 assert combined(C.byref(network),C.byref(state),C.byref(world),C.byref(seek),C.byref(x),C.byref(seek_input),walk,None,C.byref(changed))
                 if bytes(state)!=bytes(expected_owner) or world.random_seed!=seed or observed!=events or struct.pack('>f3f',seek.last_update,*seek.position)!=expected_seek:
                     raise AssertionError((i,'combined owner/seek mismatch',bytes(state)==bytes(expected_owner),world.random_seed,seed,struct.pack('>f3f',seek.last_update,*seek.position).hex(),expected_seek.hex()))
-        report=dict(source_dol_sha256=DOL_SHA256,complete_original_UpdateRoads_calls=a.cases,complete_original_target_init_nav_calls=a.cases,complete_original_combined_owner_and_seek_calls=min(a.cases,32),float_bit_state_rng_or_dispatch_mismatches=0,coverage=coverage,
+        report=dict(source_dol_sha256=DOL_SHA256,native_entry='caller-owned workspace',host_workspace_bytes=sizes,complete_original_UpdateRoads_calls=a.cases,complete_original_target_init_nav_calls=a.cases,complete_original_combined_owner_and_seek_calls=min(a.cases,32),float_bit_state_rng_or_dispatch_mismatches=0,coverage=coverage,
             limits=['Actual road_walker::walk_road path search remains supplied boundary; all path_spot/nav consumers execute unchanged original code',
                     'No main AI activation, owner constructor, avoidance or full trajectory claim'])
         a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(report,indent=2)+'\n');return report

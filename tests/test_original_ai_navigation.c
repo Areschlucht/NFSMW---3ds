@@ -1,6 +1,7 @@
 #include "mw_original_ai_navigation.h"
 #include <assert.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 typedef struct {unsigned calls,mode;} Owner;
 static bool update(void *context,const MwOriginalRoadNetwork *network,MwOriginalRoadNav *current){
@@ -48,10 +49,14 @@ int main(void){
     assert(!mw_original_ai_navigation_seek(&network,&current,&world,&state,&input,update,&owner,&refreshed));
     assert(owner.calls==calls&&refreshed);
     input.source_clock=1.1f;state.last_update=1;owner.mode=0;world.random_seed=123;
-    assert(mw_original_ai_navigation_seek_world(&network,&current,&world,&state,&input,update_world,&owner,&refreshed));
+    size_t work_bytes=mw_original_ai_navigation_workspace_bytes();void *work=malloc(work_bytes+mw_original_ai_navigation_workspace_alignment());assert(work);
+    calls=owner.calls;
+    assert(!mw_original_ai_navigation_seek_world_work(&network,&current,&world,&state,&input,update_world,&owner,&refreshed,work,work_bytes-1)&&owner.calls==calls);
+    assert(!mw_original_ai_navigation_seek_world_work(&network,&current,&world,&state,&input,update_world,&owner,&refreshed,(unsigned char *)work+1,work_bytes)&&owner.calls==calls);
+    assert(mw_original_ai_navigation_seek_world_work(&network,&current,&world,&state,&input,update_world,&owner,&refreshed,work,work_bytes));
     assert(!refreshed&&world.random_seed==456);
     saved_nav=current;saved_world=world;saved_state=state;input.source_clock=3;owner.mode=2;
-    assert(!mw_original_ai_navigation_seek_world(&network,&current,&world,&state,&input,update_world,&owner,&refreshed));
+    assert(!mw_original_ai_navigation_seek_world_work(&network,&current,&world,&state,&input,update_world,&owner,&refreshed,work,work_bytes));
     assert(!memcmp(&current,&saved_nav,sizeof(current))&&!memcmp(&world,&saved_world,sizeof(world))&&!memcmp(&state,&saved_state,sizeof(state)));
-    return 0;
+    free(work);return 0;
 }

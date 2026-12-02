@@ -15,6 +15,19 @@ bool mw_original_road_project_segment(const MwOriginalRoadNetwork *,
 bool mw_original_road_project_reverse(const MwOriginalRoadNetwork *,
     MwOriginalRoadNav *,MwOriginalRoadCookies *,bool actual_filter_global,
     bool actual_is_on_race_path);
+/* Allocate aligned storage once before simulation. Work entries borrow it
+   non-reentrantly; it must not overlap navigation, cookies or input vectors.
+   Capacity/alignment/alias rejection preserves tracked state and outputs.
+   Old wrappers above retain their automatic-storage convenience behavior. */
+size_t mw_original_road_project_workspace_bytes(void);
+size_t mw_original_road_project_workspace_alignment(void);
+bool mw_original_road_project_segment_work(const MwOriginalRoadNetwork *,
+    MwOriginalRoadNav *,MwOriginalRoadCookies *,uint16_t segment,
+    const float position[3],const float direction[3],bool keep_centre,
+    void *workspace,size_t bytes);
+bool mw_original_road_project_reverse_work(const MwOriginalRoadNetwork *,
+    MwOriginalRoadNav *,MwOriginalRoadCookies *,bool actual_filter_global,
+    bool actual_is_on_race_path,void *workspace,size_t bytes);
 bool mw_original_road_project_snap(const MwOriginalRoadNetwork *,
     const MwOriginalRoadNav *,float requested_offset,float *);
 #endif

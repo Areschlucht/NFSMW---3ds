@@ -22,4 +22,13 @@ bool mw_original_ai_navigation_seek(const MwOriginalRoadNetwork *,
 bool mw_original_ai_navigation_seek_world(const MwOriginalRoadNetwork *,
     MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,
     const MwOriginalRaceAISeekInput *,MwOriginalAIUpdateRoadsWorld,void *,bool *refreshed);
+/* Reusable caller-owned storage, allocated before simulation. Storage must be
+   aligned as reported, must not alias state/input/output, and is not reentrant.
+   No initialization is needed. The work entry avoids a large stack trial. */
+size_t mw_original_ai_navigation_workspace_bytes(void);
+size_t mw_original_ai_navigation_workspace_alignment(void);
+bool mw_original_ai_navigation_seek_world_work(const MwOriginalRoadNetwork *,
+    MwOriginalRoadNav *current,MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,
+    const MwOriginalRaceAISeekInput *,MwOriginalAIUpdateRoadsWorld,void *,bool *refreshed,
+    void *workspace,size_t bytes);
 #endif

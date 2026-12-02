@@ -28,6 +28,12 @@ bool mw_original_ai_path_spot_init(const MwOriginalRoadNetwork *,const MwOrigina
    through InitLaneOffset before snapping. It does not choose a nearest road. */
 bool mw_original_ai_path_spot_target(const MwOriginalRoadNetwork *,const MwOriginalAIPathSpot *,
     const float target[3],MwOriginalRoadNav *,MwOriginalRoadCookies *);
+size_t mw_original_ai_path_workspace_bytes(void);
+size_t mw_original_ai_path_workspace_alignment(void);
+bool mw_original_ai_path_spot_init_work(const MwOriginalRoadNetwork *,const MwOriginalAIPathSpot *,
+    MwOriginalRoadNav *,MwOriginalRoadCookies *,void *workspace,size_t bytes);
+bool mw_original_ai_path_spot_target_work(const MwOriginalRoadNetwork *,const MwOriginalAIPathSpot *,
+    const float target[3],MwOriginalRoadNav *,MwOriginalRoadCookies *,void *workspace,size_t bytes);
 /* Complete UpdateRoads80021A28 owner scheduling/corrections/full-result install.
    Required source walker acquisition remains explicit. Failed execution rolls
    back state and RNG; found=false is a successful source outcome and retains
@@ -41,4 +47,19 @@ bool mw_original_ai_roads_update(const MwOriginalRoadNetwork *,MwOriginalAIRoads
 bool mw_original_ai_roads_seek(const MwOriginalRoadNetwork *,MwOriginalAIRoadsState *,
     MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,const MwOriginalAIRoadsInput *,
     const MwOriginalRaceAISeekInput *,MwOriginalAIRoadWalker,void *,bool *refreshed);
+/* Work entries borrow aligned, non-aliasing, non-reentrant caller storage.
+   Allocate once before simulation; no initialization or runtime allocation.
+   Separate actors/threads need separate workspaces. All capacity/alignment
+   rejections preserve committed state, RNG and output. */
+size_t mw_original_ai_roads_workspace_bytes(void);
+size_t mw_original_ai_roads_workspace_alignment(void);
+size_t mw_original_ai_roads_seek_workspace_bytes(void);
+size_t mw_original_ai_roads_seek_workspace_alignment(void);
+bool mw_original_ai_roads_update_work(const MwOriginalRoadNetwork *,MwOriginalAIRoadsState *,
+    MwOriginalRoadRouteWorld *,const MwOriginalAIRoadsInput *,MwOriginalAIRoadWalker,void *,
+    void *workspace,size_t bytes);
+bool mw_original_ai_roads_seek_work(const MwOriginalRoadNetwork *,MwOriginalAIRoadsState *,
+    MwOriginalRoadRouteWorld *,MwOriginalRaceAISeekState *,const MwOriginalAIRoadsInput *,
+    const MwOriginalRaceAISeekInput *,MwOriginalAIRoadWalker,void *,bool *refreshed,
+    void *workspace,size_t bytes);
 #endif

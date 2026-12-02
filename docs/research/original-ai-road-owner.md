@@ -48,11 +48,12 @@ from different ticks. Shared body/time/race-filter observations in the composed
 entry come from the supplied actual road-owner input. Original pursuit state
 still comes from its actual seek observation.
 
-All native helpers use bounded automatic storage and allocate no runtime heap.
-The combined owner, seek and numerical navigation stack must be budgeted when
-binding main opponents; host static usage is approximately5.3KB for the outer
-composition,3.2KB for seek and8.2KB for UpdateRoads before nested consumers and
-walker scratch. This is measured storage, not a hardware performance claim.
+The live integration uses caller-owned workspace entries described in
+`original-ai-workspaces.md`. These stage the complete owner and navigation
+outside the call stack, reuse path scratch and avoid duplicated full owner
+copies in the composed entry. Main opponents must use these entries; the
+original stack-based convenience wrappers remain available for host callers.
+No helper allocates runtime heap storage.
 
 ## Verification
 

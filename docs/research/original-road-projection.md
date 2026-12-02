@@ -65,3 +65,46 @@ rejection. It verifies unchanged navigation and cookie output on rejection.
 This is the actual candidate projection provider for the recovered road walker.
 It does not itself activate main race AI, traffic AI, a source owner/task or
 the grid-query/walker search that supplies the candidate segment.
+
+## Caller-owned projection workspace
+
+The simulation-facing `mw_original_road_project_segment_work` and
+`mw_original_road_project_reverse_work` entries borrow one reusable trial block
+instead of placing the full navigation/cookie copy on the thread stack. Query
+its required bytes/alignment through `mw_original_road_project_workspace_*`;
+allocate aligned storage once before simulation, keep it separate from the
+navigation, cookies and input vectors, and do not reuse it concurrently or
+reentrantly. No initialization or per-call allocation is needed. A road walker
+may share it sequentially with another helper's adequately sized/aligned scratch.
+
+The old function names remain convenience wrappers using automatic storage.
+They call the same work implementation and retain their original numerical and
+transactional behavior. Runtime owners must use the work entries to realize
+the stack reduction. The snap wrapper remains unchanged.
+
+The refactor re-ran all512 original candidate InitAtSegment and512 Reverse
+comparisons without a float-bit or semantic-state difference. ASan/UBSan tests
+also compare work versus wrapper publication, reject undersized/misaligned or
+state/input-overlapping storage, and preserve both outputs after late cookie
+failure. Report: `/workspace/port-research/race-ai/road-projection-workspace-verification.json`.
+
+Pinned devkitARM ARMv6K/MPcore `-O2`, hard-float, `-ffp-contract=off` object
+compilation with `-fstack-usage` gives the following **individual function
+frames**, not the complete nested simulation call-chain peak:
+
+| Entry | Stack bytes |
+| --- | ---: |
+| Previous candidate projection | 2872 |
+| Candidate projection work entry | 336 |
+| Previous Reverse | 2632 |
+| Reverse work entry | 104 |
+| Retained candidate convenience wrapper | 2576 |
+| Retained Reverse convenience wrapper | 2568 |
+| Unchanged snap entry | 80 |
+
+The ARM workspace query returns2540bytes and4-byte alignment. The compiled
+objects and `.su` evidence are private under
+`/workspace/port-research/race-ai/projection-workspace-dec02/`; the comparison
+object uses the pre-refactor source from commit8a3b0d1. Existing nested road
+geometry/cookie operations still have their own frames. These measurements do
+not establish whole-thread stack safety, hardware FPS or main AI activation.

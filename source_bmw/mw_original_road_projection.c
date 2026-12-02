@@ -7,6 +7,17 @@ static float f32(float v){volatile float r=v;return r;}
 static unsigned be16(const unsigned char *p){return (unsigned)p[0]<<8|p[1];}
 static float befloat(const unsigned char *p){uint32_t b=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];float v;memcpy(&v,&b,4);return v;}
 static bool finite3(const float v[3]){return isfinite(v[0])&&isfinite(v[1])&&isfinite(v[2]);}
+typedef struct {MwOriginalRoadNav nav;MwOriginalRoadCookies cookies;} ProjectionWorkspace;
+size_t mw_original_road_project_workspace_bytes(void){return sizeof(ProjectionWorkspace);}
+size_t mw_original_road_project_workspace_alignment(void){return _Alignof(ProjectionWorkspace);}
+static bool overlap(const void *a,size_t na,const void *b,size_t nb){
+ uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;return x<=y?y-x<na:x-y<nb;
+}
+static bool workspace_valid(void *workspace,size_t bytes,const MwOriginalRoadNav *nav,const MwOriginalRoadCookies *cookies){
+ return workspace&&bytes>=sizeof(ProjectionWorkspace)&&(uintptr_t)workspace%_Alignof(ProjectionWorkspace)==0&&
+    !overlap(workspace,sizeof(ProjectionWorkspace),nav,sizeof(*nav))&&
+    !overlap(workspace,sizeof(ProjectionWorkspace),cookies,sizeof(*cookies));
+}
 static float dot(const float a[3],const float b[3]){return fmaf(a[2],b[2],f32(f32(a[0]*b[0])+f32(a[1]*b[1])));}
 static float length(const float a[3]){return mw_gekko_sqrt_newton1(dot(a,a));}
 static void unit(float a[3]){float l=length(a),s=l==0?0:f32(1/l);for(unsigned i=0;i<3;i++)a[i]=f32(a[i]*s);}
@@ -78,12 +89,16 @@ static bool closest_spline(const MwOriginalRoadBoundContext *c,const float point
  }
  return true;
 }
-bool mw_original_road_project_segment(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,
- MwOriginalRoadCookies *cookies,uint16_t segment,const float position[3],const float direction[3],bool keep_centre){
+bool mw_original_road_project_segment_work(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,
+ MwOriginalRoadCookies *cookies,uint16_t segment,const float position[3],const float direction[3],bool keep_centre,
+ void *workspace,size_t bytes){
  if(!state||!cookies||!position||!direction||!finite3(position)||!finite3(direction)||
-    state->route.nav_type==1||state->route.nav_type>3||state->route.lane_type>=8||!isfinite(state->route.vehicle_half_width))return false;
- MwOriginalRoadNav next=*state;MwOriginalRoadCookies trail=*cookies;MwOriginalRoadBoundContext c;
- if(!context(n,&next,segment,1,&c))return false;
+    state->route.nav_type==1||state->route.nav_type>3||state->route.lane_type>=8||!isfinite(state->route.vehicle_half_width)||
+    !workspace_valid(workspace,bytes,state,cookies)||overlap(workspace,sizeof(ProjectionWorkspace),position,12)||
+    overlap(workspace,sizeof(ProjectionWorkspace),direction,12))return false;
+ ProjectionWorkspace *w=workspace;w->nav=*state;w->cookies=*cookies;
+ MwOriginalRoadNav *next=&w->nav;MwOriginalRoadCookies *trail=&w->cookies;MwOriginalRoadBoundContext c;
+ if(!context(n,next,segment,1,&c))return false;
  float closest[3],parameter;
  if(!line_point(c.node_position,position,closest,&parameter))return false;
  unsigned flags=be16(c.segment+10);
@@ -95,34 +110,45 @@ bool mw_original_road_project_segment(const MwOriginalRoadNetwork *n,MwOriginalR
      !closest_spline(&c,points,position,.25f,closest,&parameter))return false;
  }
  float forward[3];subtract(c.node_position[1],c.node_position[0],forward);unit(forward);
- bool reverse=next.route.race_filter?!(flags&4):dot(direction,forward)<0;
- next.dead_end=false;next.route.valid=true;next.route.segment=segment;
- next.route.node_index=reverse?0:1;
- next.geometry.parameter=reverse?fabsf(f32(1-parameter)):parameter;
- next.geometry.from_lane_offset=next.geometry.lane_offset=next.geometry.to_lane_offset=0;next.route.lane_offset=0;
- c.node_index=next.route.node_index;
- if(!rebuild(&next,&c,0,0))return false;
+ bool reverse=next->route.race_filter?!(flags&4):dot(direction,forward)<0;
+ next->dead_end=false;next->route.valid=true;next->route.segment=segment;
+ next->route.node_index=reverse?0:1;
+ next->geometry.parameter=reverse?fabsf(f32(1-parameter)):parameter;
+ next->geometry.from_lane_offset=next->geometry.lane_offset=next->geometry.to_lane_offset=0;next->route.lane_offset=0;
+ c.node_index=next->route.node_index;
+ if(!rebuild(next,&c,0,0))return false;
  if(!keep_centre){
-  memcpy(forward,next.geometry.forward,12);unit(forward);
-  float delta[3];subtract(position,next.geometry.position[0],delta);
+  memcpy(forward,next->geometry.forward,12);unit(forward);
+  float delta[3];subtract(position,next->geometry.position[0],delta);
   float offset=fmaf(delta[0],forward[2],-f32(forward[0]*delta[2]));
-  next.geometry.from_lane_offset=next.geometry.lane_offset=next.geometry.to_lane_offset=offset;
-  next.route.lane_offset=offset;
-  if(!rebuild(&next,&c,offset,offset))return false;
+  next->geometry.from_lane_offset=next->geometry.lane_offset=next->geometry.to_lane_offset=offset;
+  next->route.lane_offset=offset;
+  if(!rebuild(next,&c,offset,offset))return false;
  }
- if(!reset_trail(&next,&trail))return false;
- *state=next;*cookies=trail;return true;
+ if(!reset_trail(next,trail))return false;
+ *state=*next;*cookies=*trail;return true;
+}
+bool mw_original_road_project_segment(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,
+ MwOriginalRoadCookies *cookies,uint16_t segment,const float position[3],const float direction[3],bool keep_centre){
+ ProjectionWorkspace workspace;
+ return mw_original_road_project_segment_work(n,state,cookies,segment,position,direction,keep_centre,&workspace,sizeof(workspace));
+}
+bool mw_original_road_project_reverse_work(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,
+ MwOriginalRoadCookies *cookies,bool filter_global,bool on_race_path,void *workspace,size_t bytes){
+ if(!state||!cookies||!workspace_valid(workspace,bytes,state,cookies))return false;
+ if(state->route.race_filter&&filter_global&&!on_race_path&&(state->route.path_type==2||state->route.path_type==4))return true;
+ ProjectionWorkspace *w=workspace;w->nav=*state;w->cookies=*cookies;
+ MwOriginalRoadNav *next=&w->nav;MwOriginalRoadCookies *trail=&w->cookies;MwOriginalRoadBoundContext c;
+ if(next->route.node_index>1||!isfinite(next->geometry.parameter)||!isfinite(next->geometry.lane_offset))return false;
+ next->route.node_index^=1;next->geometry.parameter=f32(1-next->geometry.parameter);
+ if(!context(n,next,next->route.segment,next->route.node_index,&c)||
+    !rebuild(next,&c,next->geometry.lane_offset,next->geometry.lane_offset)||!reset_trail(next,trail))return false;
+ *state=*next;*cookies=*trail;return true;
 }
 bool mw_original_road_project_reverse(const MwOriginalRoadNetwork *n,MwOriginalRoadNav *state,
  MwOriginalRoadCookies *cookies,bool filter_global,bool on_race_path){
- if(!state||!cookies)return false;
- if(state->route.race_filter&&filter_global&&!on_race_path&&(state->route.path_type==2||state->route.path_type==4))return true;
- MwOriginalRoadNav next=*state;MwOriginalRoadCookies trail=*cookies;MwOriginalRoadBoundContext c;
- if(next.route.node_index>1||!isfinite(next.geometry.parameter)||!isfinite(next.geometry.lane_offset))return false;
- next.route.node_index^=1;next.geometry.parameter=f32(1-next.geometry.parameter);
- if(!context(n,&next,next.route.segment,next.route.node_index,&c)||
-    !rebuild(&next,&c,next.geometry.lane_offset,next.geometry.lane_offset)||!reset_trail(&next,&trail))return false;
- *state=next;*cookies=trail;return true;
+ ProjectionWorkspace workspace;
+ return mw_original_road_project_reverse_work(n,state,cookies,filter_global,on_race_path,&workspace,sizeof(workspace));
 }
 bool mw_original_road_project_snap(const MwOriginalRoadNetwork *n,const MwOriginalRoadNav *nav,float requested,float *out){
  if(!nav||!out)return false;

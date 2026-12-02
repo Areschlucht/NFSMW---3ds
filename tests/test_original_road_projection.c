@@ -1,6 +1,7 @@
 #include "mw_original_road_projection.h"
 #include <assert.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 static void put_float(unsigned char *p,float value){uint32_t b;memcpy(&b,&value,4);p[0]=(unsigned char)(b>>24);p[1]=(unsigned char)(b>>16);p[2]=(unsigned char)(b>>8);p[3]=(unsigned char)b;}
 int main(void){
@@ -35,5 +36,32 @@ int main(void){
  nav.route.nav_type=1;before=nav;
  assert(!mw_original_road_project_segment(&network,&nav,&cookies,0,position,forward,false));
  assert(!memcmp(&nav,&before,sizeof(nav))&&!memcmp(&cookies,&trail,sizeof(cookies)));
+ /* The simulation-facing work entries share one preallocated aligned trial;
+    wrapper and work variants must publish the same complete state. */
+ size_t bytes=mw_original_road_project_workspace_bytes(),alignment=mw_original_road_project_workspace_alignment();
+ void *workspace=malloc(bytes+alignment);assert(workspace&&alignment>1&&(uintptr_t)workspace%alignment==0);
+ memset(workspace,0,bytes+alignment);
+ nav.route.nav_type=2;cookies.cursor=-1;cookies.count=0;cookies.present=false;
+ before=nav;trail=cookies;
+ assert(mw_original_road_project_segment(&network,&nav,&cookies,0,position,forward,false));
+ assert(mw_original_road_project_segment_work(&network,&before,&trail,0,position,forward,false,workspace,bytes));
+ assert(!memcmp(&nav,&before,sizeof(nav))&&!memcmp(&cookies,&trail,sizeof(cookies)));
+ assert(mw_original_road_project_reverse(&network,&nav,&cookies,false,false));
+ assert(mw_original_road_project_reverse_work(&network,&before,&trail,false,false,workspace,bytes));
+ assert(!memcmp(&nav,&before,sizeof(nav))&&!memcmp(&cookies,&trail,sizeof(cookies)));
+ before=nav;trail=cookies;
+ assert(!mw_original_road_project_segment_work(&network,&nav,&cookies,0,position,forward,false,workspace,bytes-1));
+ assert(!mw_original_road_project_reverse_work(&network,&nav,&cookies,false,false,workspace,bytes-1));
+ assert(!mw_original_road_project_segment_work(&network,&nav,&cookies,0,position,forward,false,(unsigned char *)workspace+1,bytes));
+ assert(!mw_original_road_project_reverse_work(&network,&nav,&cookies,false,false,(unsigned char *)workspace+1,bytes));
+ assert(!mw_original_road_project_segment_work(&network,&nav,&cookies,0,position,forward,false,&nav,bytes));
+ assert(!mw_original_road_project_reverse_work(&network,&nav,&cookies,false,false,&cookies,bytes));
+ memset(workspace,0,bytes+alignment);
+ assert(!mw_original_road_project_segment_work(&network,&nav,&cookies,0,workspace,forward,false,workspace,bytes));
+ assert(!memcmp(&nav,&before,sizeof(nav))&&!memcmp(&cookies,&trail,sizeof(cookies)));
+ cookies.cursor=0;cookies.count=0;before=nav;trail=cookies;
+ assert(!mw_original_road_project_segment_work(&network,&nav,&cookies,0,position,forward,false,workspace,bytes));
+ assert(!memcmp(&nav,&before,sizeof(nav))&&!memcmp(&cookies,&trail,sizeof(cookies)));
+ free(workspace);
  return 0;
 }
