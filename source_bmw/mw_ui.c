@@ -215,6 +215,46 @@ static void stat(UiCanvas *c,int y,const char *label,float number)
     /* Keep the whole reading within the panel with the proportional font. */
     text(c,118,y,s,text_width(c,s,2)>188?1:2,TEXT);
 }
+static void fitted_text(UiCanvas *c,int x,int y,const char *value,int width,unsigned color)
+{
+    char line[128];snprintf(line,sizeof(line),"%s",value?value:"");
+    size_t n=strlen(line);
+    if(text_width(c,line,1)>width){
+        while(n&&text_width(c,line,1)>width-text_width(c,"...",1))line[--n]=0;
+        memcpy(line+n,"...",4);
+    }
+    text(c,x,y,line,1,color);
+}
+static void rival_dossier(UiCanvas *c,const MwUiModel *m)
+{
+    unsigned char *fb=c->fb;char number[24];
+    /* A continuous dossier, rather than selectable strips of biography text.
+       Keep the extracted graffiti backdrop at the edges; dark paper supports
+       the original body font at the bottom screen's native resolution. */
+    rect(fb,8,27,304,176,BG);rect(fb,8,27,3,176,ACCENT);
+    rect(fb,0,0,320,24,BG);
+    title_text(c,12,2,"BLACKLIST",2,TEXT);
+    snprintf(number,sizeof(number),"#%02u",m->rival_rank<=15?m->rival_rank:0);
+    angled(fb,258,1,54,22,ACCENT);text(c,274,7,number,1,BG);
+    const char *aka=m->frontend_title?m->frontend_title:"";
+    text(c,20,33,aka,text_width(c,aka,2)<=280?2:1,TEXT);
+    fitted_text(c,20,54,m->rival_name,280,MUTED);
+    rect(fb,20,69,280,1,LINE);
+    text(c,20,76,"CAR",1,MUTED);fitted_text(c,92,76,m->rival_car,208,TEXT);
+    text(c,20,93,"STRENGTH",1,MUTED);fitted_text(c,92,93,m->rival_strength,208,TEXT);
+    text(c,20,115,"BIO",1,ACCENT);
+    snprintf(number,sizeof(number),"PAGE %u",m->rival_page+1);
+    text(c,300-text_width(c,number,1),115,number,1,MUTED);
+    rect(fb,20,128,280,1,LINE);
+    for(unsigned i=0;i<m->frontend_count;i++)
+        text(c,20,133+(int)i*11,m->frontend_rows[i]?m->frontend_rows[i]:"",1,TEXT);
+    angled(fb,12,208,142,19,m->rival_page?PANEL:BG);
+    text(c,23,213,"X  PREVIOUS",1,m->rival_page?TEXT:MUTED);
+    angled(fb,166,208,142,19,ACCENT);
+    text(c,178,213,m->rival_last_page?"A  CLOSE":"A  NEXT",1,BG);
+    if(m->frontend_hint)fitted_text(c,12,231,m->frontend_hint,296,ALERT);
+    else if(m->rival_can_back)text(c,12,231,"B  BACK",1,MUTED);
+}
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
@@ -241,6 +281,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         text(c,18,179,m->movie_muted?"VIDEO AUDIO UNAVAILABLE":"",1,MUTED);
         text(c,18,218,"START: SKIP MOVIE",1,TEXT);
     } else if (m->mode==MW_UI_FRONTEND) {
+        if(m->rival_dossier){rival_dossier(c,m);return true;}
         const char *heading=m->frontend_title?m->frontend_title:"MAIN MENU";
         if(m->frontend_title_body)text(c,12,36,heading,1,TEXT);
         else title_text(c,12,33,heading,2,TEXT);

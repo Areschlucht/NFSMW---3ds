@@ -26,3 +26,24 @@ a career save; it was removed after the check. Captures are private under
 `rival-details-back.png`. Actual pending career-flow/save interaction still
 needs a post-purchase save check. This change does not establish complete
 original frontend or story parity.
+
+## Biography layout revision
+
+The biography now has a dedicated dossier layout instead of six selectable menu
+rows. It keeps the Blacklist number, alias, real name, car and strength visible
+above a continuous six-line paragraph. Source text pagination starts directly
+on the biography rather than requiring a separate metadata page. Dedicated
+Previous/Next-or-Close touch targets use the existing page/acknowledgment logic;
+touching the paragraph does not acknowledge the biography. Mandatory flow still
+owns completion and cannot be bypassed with Back.
+
+This revision uses the already extracted original backdrop and font atlases.
+Google search was attempted, including a normal rendered page, but returned a
+traffic-verification page. Other reference pages were also unavailable. No
+external reference screenshot was successfully inspected, so this is a native
+adaptation, not a claimed copy of the original biography screen.
+
+The 3DS SDK build, rival-text tests and destination-touch regression pass. An
+isolated emulator capture of Sonny's complete first page is saved as
+`rival-dossier-v2.png` in the same private QA directory. The temporary startup
+hook used to reach this screen was removed from the production source.

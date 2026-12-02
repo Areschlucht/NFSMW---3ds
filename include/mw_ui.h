@@ -35,6 +35,9 @@ typedef struct {
     const char *frontend_rows[6];
     unsigned frontend_count;
     bool frontend_title_body; /* Localized route names need the full body atlas. */
+    bool rival_dossier,rival_can_back,rival_last_page;
+    unsigned rival_rank,rival_page;
+    const char *rival_name,*rival_car,*rival_strength;
     const char *interaction_prompt,*audio_status;
     const MwMenuLayout *icon_menu;
     const MwMenuIcons *menu_icons;

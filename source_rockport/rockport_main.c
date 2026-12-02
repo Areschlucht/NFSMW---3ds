@@ -386,7 +386,14 @@ static void frontend_model(MwUiModel *ui)
         MwCareerRival rival;
         if(mw_career_rivals_get(&career_rivals,source_text_bin,&rival)){
             ui->frontend_title=source_text_bio?rival.text[MW_RIVAL_AKA]:rival.text[MW_RIVAL_SMS_SUBJECT];ui->frontend_title_body=true;
-            if(!source_text_page){
+            if(source_text_bio){
+                ui->rival_dossier=true;ui->rival_rank=source_text_bin;ui->rival_page=source_text_page;
+                ui->rival_can_back=!source_text_flow;
+                ui->rival_name=rival.text[MW_RIVAL_NAME];ui->rival_car=rival.text[MW_RIVAL_CAR];
+                ui->rival_strength=rival.text[MW_RIVAL_STRENGTH];
+                source_text_presented=mw_career_rivals_text_page(rival.text[MW_RIVAL_BIO],source_text_page,source_text_lines,&source_text_last);
+                ui->rival_last_page=source_text_last;
+            }else if(!source_text_page){
                 memset(source_text_lines,0,sizeof(source_text_lines));char field_lines[6][40];bool last;
                 const unsigned bio_fields[]={MW_RIVAL_NAME,MW_RIVAL_AKA,MW_RIVAL_CAR,MW_RIVAL_STRENGTH};
                 const unsigned sms_fields[]={MW_RIVAL_SMS_FROM,MW_RIVAL_SMS_SUBJECT};
@@ -448,6 +455,7 @@ static void frontend_model(MwUiModel *ui)
         }
     }
     if(frontend_page==FE_SOURCE_TEXT&&!frontend_notice)ui->frontend_hint=source_text_last?"A: CLOSE  X: PREVIOUS PAGE":"A: NEXT PAGE  X: PREVIOUS PAGE";
+    if(ui->rival_dossier)ui->frontend_hint=frontend_notice;
     if(frontend_page==FE_RIVAL&&!frontend_notice){
         MwCareerLedgerSummary summary;
         if(mw_career_ledger_summary(&career_profile.ledger,&career_progression,career_current_bin(),&summary)){
@@ -2133,6 +2141,12 @@ int main(void)
             if((down&KEY_TOUCH)&&!(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
                 touchPosition touch;hidTouchRead(&touch);
                 if(frontend_page==FE_TITLE)accept=true;
+                else if(frontend_page==FE_SOURCE_TEXT&&source_text_bio){
+                    if(touch.py>=208&&touch.py<227){
+                        if(touch.px>=12&&touch.px<154&&source_text_page){source_text_page--;source_text_presented=false;frontend_selected=0;}
+                        else if(touch.px>=166&&touch.px<308)accept=true;
+                    }
+                }
                 else if(frontend_icons()){
                     MwMenuAction action;MwMenuTouch intent=mw_menu_layout_touch(&menu_layout,touch.px,touch.py,&action);
                     if(intent!=MW_MENU_TOUCH_NONE)frontend_selected=menu_layout.selected;
@@ -2147,8 +2161,9 @@ int main(void)
             if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
             else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
             unsigned rows=frontend_rows();
-            if(rows&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
-            if(rows&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
+            bool reading_bio=frontend_page==FE_SOURCE_TEXT&&source_text_bio;
+            if(rows&&!reading_bio&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
+            if(rows&&!reading_bio&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
             if(frontend_icons()&&rows){
                 if(down&(KEY_LEFT|KEY_CPAD_LEFT))frontend_selected=(frontend_selected+rows-1)%rows;
                 if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))frontend_selected=(frontend_selected+1)%rows;
