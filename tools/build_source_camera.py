@@ -7,15 +7,18 @@ from camera_recovery_export import FIELDS
 from vehicle_attributes import VehicleAttributes
 from vehicle_dol import DolImage
 from vehicle_ppc_reference import DOL_SHA256
-
-VEHICLES=('bmwm3gtre46','cobaltss','gti','is300','punto')
+from vehicle_vlt_hash import vlt_hash
 
 def build(attributes,dol,output):
     attrs=attributes.read_bytes();raw=dol.read_bytes()
     if hashlib.sha256(attrs).hexdigest()!=ATTR_SHA or hashlib.sha256(raw).hexdigest()!=DOL_SHA256:raise ValueError('Unexpected USA sources')
     db=VehicleAttributes(attrs,LABELS);im=DolImage(raw);cars=[];rows=[];provenance=[]
-    for name in VEHICLES:
-        vehicle=db.find('ecar',name);profiles=[];evidence=[]
+    # Resolve inherited camera references for every source ecar, including
+    # police/traffic and shared bases. A five-car starter whitelist silently
+    # left later garage selections on the prototype camera.
+    vehicles=[row for row in db.collections.values() if row['class_key']==vlt_hash('ecar')]
+    for vehicle in vehicles:
+        name=db.label(vehicle['key']);profiles=[];evidence=[]
         for mode,key in enumerate(FIELDS):
             ref=db.field_value(vehicle,key);p=ref['value'];row=db.find(p['class_key'],p['collection_key']);fields=db.fields(row);values=[];sources=[]
             for field in ('ANGLE','LAG','HEIGHT','LATOFFSET','FOV','STIFFNESS','TILTING'):

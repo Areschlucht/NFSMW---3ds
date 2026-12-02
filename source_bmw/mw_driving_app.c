@@ -250,6 +250,9 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
        compares actual transmission shift-delay+8C>0. Neither is a request. */
     v.nos_engaged=a->backend.state.engine.nos.activity>=1;
     v.gear_changing=a->backend.state.engine.mechanical.shift_delay>0;
+    /* SuspensionRacer.GetNumWheelsOnGround80268ECC reads owner+0x104.
+       previous_contact_count is that committed DoWheelForces count, not the
+       separate body-contact count. CDActionDrive8006D18C tests it >0. */
     v.camera_grounded=a->backend.state.previous_contact_count>0;
     for(unsigned i=0;i<4;i++){v.wheel_angular_speed[i]=a->backend.state.wheels.wheels[i].tire.brake.angular_speed;
         v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;}

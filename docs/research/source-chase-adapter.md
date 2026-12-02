@@ -21,20 +21,25 @@ existing-camera construction transitions still require closure.
 ## Assets
 
 `build_source_camera.py` resolves all seven original camerainfo references for
-bmwm3gtre46/4e085fb3, cobaltss/5a784095, gti/79054b53, is300/5bff2fb0 and
-punto/a6ee7a11. These are visual ecar identities, not physical pvehicle identities.
+all92original ecar collections, including inherited police/traffic/shared-base
+profiles. Previously it exported only BMW plus four starters; later cars could
+fail binding and retain the prototype camera. All80current native catalog
+models now have exact ecar bindings. These are visual ecar identities, not
+physical pvehicle identities. The stager rejects any uncovered catalog model.
+verify_source_camera_catalog.py compares1,288source profile/cache bindings
+against original instructions; all pass. ASan/UBSan covers644car/mode bindings.
 Unknown keys fail rather than borrowing BMW values. View-state arrays select
 index `(view_state==3)`; only authored 176-byte tuning samples blend with speed.
 
 NCP2 adds the original 257-entry uint16 atan table at 80415FE4 to NCP1's profiles
-and fourteen tuning samples. It is 5,306 bytes. Header48 is its byte offset and
+and fourteen tuning samples. The expanded packet is43,586bytes. Header48 is its byte offset and
 header52 is257; bytes56..63 remain zero. Everything before48 retains NCP1's
 layout. The reader accepts both versions, checks full shape, source digests,
 CRC, finite profiles/tunings and monotonic table endpoints, and borrows immutable
 asset bytes. No source table/profile assets are embedded in authored C. For an
 old NCP1 asset the already verified mathematical table reconstruction is used
 once during camera admission. Current private asset/manifest:
-`/workspace/port-research/menu-reference/source-camera-v2/`.
+`/workspace/port-research/menu-reference/source-camera-v3/`.
 
 ## Actual pose and clock producers
 

@@ -161,7 +161,7 @@ def stage(base, research, destination, attributes=None):
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
-        'camera.ncp': 'menu-reference/source-camera-v2/camera.ncp',
+        'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
         'exploration.nws': 'free-roam-activation/exploration.nws',
         'career-bin15.nws': 'free-roam-activation/career-bin15.nws',
@@ -205,6 +205,16 @@ def stage(base, research, destination, attributes=None):
         sources.append(expanded)
         add(expanded/'coverage.json', 'cars/coverage.json')
     generated['cars/catalog.nvc'] = catalog
+    camera = planned['camera.ncp'].read_bytes()
+    if (camera[:4] != b'NCP2' or struct.unpack_from('<I', camera, 8)[0] != len(camera)
+            or struct.unpack_from('<I', camera, 12)[0] != zlib.crc32(camera[16:])):
+        raise ValueError('Invalid source camera packet')
+    camera_count, camera_at, camera_stride = struct.unpack_from('<3I', camera, 16)
+    camera_keys = {struct.unpack_from('<I', camera, camera_at+i*camera_stride)[0]
+                   for i in range(camera_count)}
+    for name, row in rows.items():
+        if struct.unpack_from('<I', row, 4)[0] not in camera_keys:
+            raise ValueError('Missing source camera for native car ' + name)
     if attributes is None:
         attributes = Path('/workspace/attachments/857a1856-1b3b-4be1-8a91-42f437324e6f/ATTRIBUTES.BIN')
     stance_models = {name: struct.unpack_from('<I', row, 4)[0] for name, row in rows.items()}

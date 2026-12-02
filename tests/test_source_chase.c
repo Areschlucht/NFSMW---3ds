@@ -7,15 +7,17 @@
 #include <string.h>
 static uint32_t crc(const unsigned char *p,size_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
 static void put32(unsigned char *p,uint32_t v){for(unsigned j=0;j<4;j++)p[j]=(unsigned char)(v>>(j*8));}
+static uint32_t word(const unsigned char *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 int main(int argc,char **argv)
 {
     assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>128);rewind(f);
     unsigned char *data=malloc((size_t)n),*bad=malloc((size_t)n);assert(data&&bad&&fread(data,1,(size_t)n,f)==(size_t)n);assert(!fclose(f));
-    MwChaseAsset a;assert(mw_chase_asset_open(&a,data,(size_t)n)&&a.vehicles==5);
+    MwChaseAsset a;assert(mw_chase_asset_open(&a,data,(size_t)n)&&a.vehicles>=5);
     const uint32_t cars[]={0x4e085fb3,0x5a784095,0x79054b53,0x5bff2fb0,0xa6ee7a11};unsigned cases=0;
     const float still[]={0,0,0},forward[]={0,0,1};
-    for(unsigned car=0;car<5;car++)for(unsigned mode=0;mode<7;mode++){
-        MwChaseSourceConfig c;assert(mw_chase_asset_vehicle(&a,cars[car],mode,0,1,&c));assert(c.ecar_key==cars[car]&&c.mode==mode);
+    for(unsigned car=0;car<a.vehicles;car++)for(unsigned mode=0;mode<7;mode++){
+        uint32_t key=word(data+128+car*48);
+        MwChaseSourceConfig c;assert(mw_chase_asset_vehicle(&a,key,mode,0,1,&c));assert(c.ecar_key==key&&c.mode==mode);
         MwChaseSourceMotion m;assert(mw_chase_source_reset(&m,&c,still,forward,0));
         for(unsigned axis=0;axis<3;axis++)assert(m.direction[axis]==forward[axis]&&m.channel[axis].mode==1);
         for(unsigned step=0;step<8;step++)assert(mw_chase_source_step(&m,&c,still,forward,0,1.f/60));

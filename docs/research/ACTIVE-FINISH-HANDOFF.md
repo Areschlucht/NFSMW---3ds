@@ -9,6 +9,14 @@
 - Source chase ordinary-stage composition passes192frames/4992output bits;
   SELECT or ZL held now drives original look-back. START pauses. Camera world
   obstruction, transition and noise providers still incomplete.
+- Source camera packet expanded from5starter cars to all92original ecars;
+  private source-camera-v3/camera.ncp retains NCP2 format,43,586bytes. Stager
+  requires camera coverage for all80native catalog models. All1288original
+  profile/cache comparisons and644car/mode host bindings pass. Source normal
+  SuspensionRacer grounding provider is confirmed by128original cases, not
+  changed. Camera transition helpers/gate are recovered and independently
+  verified; prior CameraAI selection/velocity flow must still be connected.
+  See camera-grounded-provider.md and camera-transition-source.md.
 - CheckHitWorld native static identity path now passes1024actual WGrid/NWC
   queries/402hits with zero mismatches. An additional256masked cases/111hits
   pass. See raycast-geometry.md, verify_world_raycast_grid.py (--mask-suite
