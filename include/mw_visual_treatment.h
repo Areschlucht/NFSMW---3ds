@@ -11,11 +11,15 @@
  * draw. The caller supplies already captured source scene/intensity inputs. */
 typedef struct {
     shaderProgram_s program;DVLB_s *shader;
+    shaderProgram_s filter_program;DVLB_s *filter_shader;
     C3D_Tex scene,intensity;
+    C3D_Tex filtered_gpu,intensity_gpu;
+    C3D_RenderTarget *filtered_target,*intensity_target;
     C3D_LightEnv environment;C3D_Light light;C3D_LightLut responses[3];
-    C3D_AttrInfo attributes;C3D_BufInfo buffers;void *vertices;
+    C3D_AttrInfo attributes;C3D_BufInfo buffers,fast_buffers,filter_buffers;void *vertices;
     MwOriginalVisualConstants constants;
-    bool scene_ready,intensity_ready,program_ready,ready;
+    bool scene_ready,intensity_ready,program_ready,filter_program_ready,
+        filtered_ready,gpu_intensity_ready,ready;
 } MwVisualTreatment;
 bool mw_visual_treatment_open(MwVisualTreatment *,const MwOriginalVisualConstants *,
     const unsigned char black[256],const unsigned char colour[256]);
@@ -33,6 +37,14 @@ bool mw_visual_treatment_draw(MwVisualTreatment *,C3D_RenderTarget *,
  * Copies captured ABGR through texture0 with fragment lighting disabled. */
 bool mw_visual_treatment_draw_copy(MwVisualTreatment *,C3D_RenderTarget *,
     const unsigned char *linear_abgr);
+/* GPU-only path. Source is a borrowed RGBA8 VRAM256x512 render texture whose
+ * viewport was240x400 at physical(0,0), rendered earlier in this active frame.
+ * Three draws: source-copy RGB filter, limited-range I8 conversion, original
+ * visual-look compositor. Intermediate VRAM targets are allocated by open.
+ * No allocation, CPU readback/upload, file I/O or frame synchronization here.
+ * PICA filter/combiner fixed-point results require their own measured bounds. */
+bool mw_visual_treatment_apply(MwVisualTreatment *,const C3D_Tex *source_scene,
+    C3D_RenderTarget *display);
 /* Syncs outstanding GPU use before releasing resources. */
 void mw_visual_treatment_close(MwVisualTreatment *);
 #endif

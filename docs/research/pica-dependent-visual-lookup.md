@@ -106,3 +106,46 @@ probe; the intended runtime lookup/composite needs no CPU framebuffer readback.
 Private evidence lives in
 `/workspace/port-research/visual-treatment/pica-reference/` as
 `probe-verification.json` and `composite-verification.json`.
+
+## GPU-only portrait copy and complete treatment
+
+`mw_visual_treatment_apply` extends the proven lookup/compositor with two GPU
+copy passes. It borrows the actual256x512 RGBA8 VRAM scene render texture,
+whose active viewport is240x400 at physical(0,0). Open allocates two cached
+256x512 VRAM intermediate textures/targets. The frame path allocates nothing
+and performs no CPU framebuffer readback, pixel conversion or texture upload.
+
+The original AA-disabled7-coefficient copy kernel collapses to adjacent
+physical-X RGB weights12/64,26/64,12/64. PhysicalX corresponds to the logical
+screen's vertical direction. PICA's closest normalized-byte gains are48/255,
+104/255,48/255. Three narrow/wide geometry bands retain the original nearest
+sample edge clamp; clamping only the vertices of a single large quad would
+compress every sample coordinate. A second draw converts filtered RGB to
+limited-range I8 using nearest PICA gains66/255,128/255,25/255 plus16/255,
+replicating the result into all four channels. The final draw samples the
+original unfiltered scene and this intensity texture through the tested
+six-stage graph.
+
+These gains map the original operations onto PICA arithmetic; they are not
+byte-identical GX copy instructions. The isolated full-portrait probe compares
+96000 actual GPU pixels, including black/white blocks, individual-channel
+ramps, random colours and image edges, with the original AA-disabled,
+rounded-I8 CPU reference. Source orientation matches every pixel exactly.
+Maximum observed errors are2 RGB levels in the filtered copy,3 levels in I8,
+and5/4/4 RGB plus2 alpha levels in the complete default-profile effect.
+The private report is `pica-reference/fast-verification.json`.
+
+```
+bash tools/build_pica_visual_lut_probe.sh TARGET=pica-fast-probe BUILD=build-fast \
+  'SOURCES=source ../../source_rockport' 'INCLUDES=../../include' \
+  'CFILES=fast.c mw_visual_treatment.c' \
+  'PICAFILES=probe.v.pica visual_treatment.v.pica visual_copy_filter.v.pica'
+python tools/pica_visual_lut_probe/verify_fast.py PRIVATE_SD_DIRECTORY --report REPORT
+```
+
+This portrait test uses direct VRAM framebuffer dumps with explicit Morton
+addressing, avoiding display-transfer layout as a pixel oracle. Readback is
+confined to verification. Main-loop integration and emulator observations are
+recorded in `original-look-runtime-integration.md`. Physical-console validation,
+dynamic look transitions and the remaining source visual systems are still
+needed before claiming complete original visual treatment or a locked frame rate.

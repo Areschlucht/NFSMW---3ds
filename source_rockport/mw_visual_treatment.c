@@ -1,12 +1,31 @@
 #include "mw_visual_treatment.h"
 #include "visual_treatment_shbin.h"
+#include "visual_copy_filter_shbin.h"
 #include <string.h>
 
 typedef struct {float x,y,z,u,v;} TreatmentVertex;
 static const TreatmentVertex quad[]={
-    {-1,-1,-.5f,0,1},{1,-1,-.5f,240.f/256,1},{-1,1,-.5f,0,1-400.f/512},
-    {-1,1,-.5f,0,1-400.f/512},{1,-1,-.5f,240.f/256,1},{1,1,-.5f,240.f/256,1-400.f/512}
+    {-1,-1,-.5f,0,1-400.f/512},{1,-1,-.5f,240.f/256,1-400.f/512},{-1,1,-.5f,0,1},
+    {-1,1,-.5f,0,1},{1,-1,-.5f,240.f/256,1-400.f/512},{1,1,-.5f,240.f/256,1}
 };
+/* Render-to-texture framebuffer coordinates occupy the texture's lower
+   physical viewport. Its sampler V follows physical Y directly. */
+static const TreatmentVertex fast_quad[]={
+    {-1,-1,-.5f,0,0},{1,-1,-.5f,240.f/256,0},{-1,1,-.5f,0,400.f/512},
+    {-1,1,-.5f,0,400.f/512},{1,-1,-.5f,240.f/256,0},{1,1,-.5f,240.f/256,400.f/512}
+};
+#define FILTER_BAND(x0,x1,u0,u1) \
+    {x0,-1,-.5f,u0,0},{x1,-1,-.5f,u1,0},{x0,1,-.5f,u0,400.f/512}, \
+    {x0,1,-.5f,u0,400.f/512},{x1,-1,-.5f,u1,0},{x1,1,-.5f,u1,400.f/512}
+/* Splitting the first/last pixel bands makes the vertex-shader edge clamp
+   exact for nearest pixel-centre samples. Clamping only the large quad's
+   endpoints would incorrectly compress every sample coordinate. */
+static const TreatmentVertex filter_quad[]={
+    FILTER_BAND(-1,-1+2.f/240,0,1.f/256),
+    FILTER_BAND(-1+2.f/240,1-2.f/240,1.f/256,239.f/256),
+    FILTER_BAND(1-2.f/240,1,239.f/256,240.f/256)
+};
+#undef FILTER_BAND
 static u32 constant(const unsigned char *p)
 {return p[0]|(u32)p[1]<<8|(u32)p[2]<<16|(u32)p[3]<<24;}
 
@@ -39,11 +58,17 @@ void mw_visual_treatment_close(MwVisualTreatment *t)
     if(!t)return;
     C3D_FrameSync();
     if(t->ready)C3D_LightEnvBind(NULL);
+    if(t->filtered_target)C3D_RenderTargetDelete(t->filtered_target);
+    if(t->intensity_target)C3D_RenderTargetDelete(t->intensity_target);
+    if(t->filtered_ready)C3D_TexDelete(&t->filtered_gpu);
+    if(t->gpu_intensity_ready)C3D_TexDelete(&t->intensity_gpu);
     if(t->scene_ready)C3D_TexDelete(&t->scene);
     if(t->intensity_ready)C3D_TexDelete(&t->intensity);
     if(t->vertices)linearFree(t->vertices);
     if(t->program_ready)shaderProgramFree(&t->program);
+    if(t->filter_program_ready)shaderProgramFree(&t->filter_program);
     if(t->shader)DVLB_Free(t->shader);
+    if(t->filter_shader)DVLB_Free(t->filter_shader);
     memset(t,0,sizeof(*t));
 }
 
@@ -56,6 +81,10 @@ bool mw_visual_treatment_open(MwVisualTreatment *t,const MwOriginalVisualConstan
     if(!t->shader||!t->shader->numDVLE||R_FAILED(shaderProgramInit(&t->program)))goto failed;
     t->program_ready=true;
     if(R_FAILED(shaderProgramSetVsh(&t->program,&t->shader->DVLE[0])))goto failed;
+    t->filter_shader=DVLB_ParseFile((u32 *)visual_copy_filter_shbin,visual_copy_filter_shbin_size);
+    if(!t->filter_shader||!t->filter_shader->numDVLE||R_FAILED(shaderProgramInit(&t->filter_program)))goto failed;
+    t->filter_program_ready=true;
+    if(R_FAILED(shaderProgramSetVsh(&t->filter_program,&t->filter_shader->DVLE[0])))goto failed;
     if(!C3D_TexInit(&t->scene,256,512,GPU_RGBA8))goto failed;
     t->scene_ready=true;
     if(!C3D_TexInit(&t->intensity,256,512,GPU_RGBA8))goto failed;
@@ -66,11 +95,29 @@ bool mw_visual_treatment_open(MwVisualTreatment *t,const MwOriginalVisualConstan
         C3D_TexSetFilter(textures[i],GPU_NEAREST,GPU_NEAREST);
         C3D_TexSetWrap(textures[i],GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
     }
-    t->vertices=linearAlloc(sizeof(quad));if(!t->vertices)goto failed;
-    memcpy(t->vertices,quad,sizeof(quad));GSPGPU_FlushDataCache(t->vertices,sizeof(quad));
+    t->vertices=linearAlloc(sizeof(quad)+sizeof(fast_quad)+sizeof(filter_quad));if(!t->vertices)goto failed;
+    memcpy(t->vertices,quad,sizeof(quad));memcpy((unsigned char *)t->vertices+sizeof(quad),fast_quad,sizeof(fast_quad));
+    memcpy((unsigned char *)t->vertices+sizeof(quad)+sizeof(fast_quad),filter_quad,sizeof(filter_quad));
+    GSPGPU_FlushDataCache(t->vertices,sizeof(quad)+sizeof(fast_quad)+sizeof(filter_quad));
     AttrInfo_Init(&t->attributes);AttrInfo_AddLoader(&t->attributes,0,GPU_FLOAT,3);AttrInfo_AddLoader(&t->attributes,1,GPU_FLOAT,2);
     BufInfo_Init(&t->buffers);
     if(BufInfo_Add(&t->buffers,t->vertices,sizeof(TreatmentVertex),2,0x10)<0)goto failed;
+    BufInfo_Init(&t->fast_buffers);
+    if(BufInfo_Add(&t->fast_buffers,(unsigned char *)t->vertices+sizeof(quad),sizeof(TreatmentVertex),2,0x10)<0)goto failed;
+    BufInfo_Init(&t->filter_buffers);
+    if(BufInfo_Add(&t->filter_buffers,(unsigned char *)t->vertices+sizeof(quad)+sizeof(fast_quad),sizeof(TreatmentVertex),2,0x10)<0)goto failed;
+    if(!C3D_TexInitVRAM(&t->filtered_gpu,256,512,GPU_RGBA8))goto failed;
+    t->filtered_ready=true;
+    if(!C3D_TexInitVRAM(&t->intensity_gpu,256,512,GPU_RGBA8))goto failed;
+    t->gpu_intensity_ready=true;
+    t->filtered_target=C3D_RenderTargetCreateFromTex(&t->filtered_gpu,GPU_TEXFACE_2D,0,-1);
+    t->intensity_target=C3D_RenderTargetCreateFromTex(&t->intensity_gpu,GPU_TEXFACE_2D,0,-1);
+    if(!t->filtered_target||!t->intensity_target)goto failed;
+    C3D_Tex *gpu_textures[]={&t->filtered_gpu,&t->intensity_gpu};
+    for(unsigned i=0;i<2;i++){
+        C3D_TexSetFilter(gpu_textures[i],GPU_NEAREST,GPU_NEAREST);
+        C3D_TexSetWrap(gpu_textures[i],GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
+    }
     C3D_LightEnvInit(&t->environment);
     C3D_Material material={.specular1={1,1,1}};C3D_LightEnvMaterial(&t->environment,&material);
     C3D_LightEnvAmbient(&t->environment,0,0,0);C3D_LightEnvBumpMode(&t->environment,GPU_BUMP_AS_BUMP);
@@ -132,3 +179,56 @@ bool mw_visual_treatment_draw(MwVisualTreatment *t,C3D_RenderTarget *target,
 {return draw(t,target,scene,intensity,false);}
 bool mw_visual_treatment_draw_copy(MwVisualTreatment *t,C3D_RenderTarget *target,const unsigned char *scene)
 {return draw(t,target,scene,NULL,true);}
+
+static void reset_pass(void)
+{
+    C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);
+    for(unsigned stage=0;stage<6;stage++)C3D_TexEnvInit(C3D_GetTexEnv(stage));
+    C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_CullFace(GPU_CULL_NONE);C3D_AlphaTest(false,GPU_ALWAYS,0);
+    C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
+}
+static void copy_filter(void)
+{
+    /* Closest byte coefficients to the source12/64,26/64,12/64 on PICA's
+       normalized255 combiner. Quantization differences are measured in the
+       isolated full-frame probe; this is not an exact GX copy instruction. */
+    C3D_TexEnv *e=C3D_GetTexEnv(0);
+    C3D_TexEnvSrc(e,C3D_RGB,GPU_TEXTURE0,GPU_CONSTANT,0);C3D_TexEnvFunc(e,C3D_RGB,GPU_MODULATE);C3D_TexEnvColor(e,0xff303030);
+    e=C3D_GetTexEnv(1);
+    C3D_TexEnvSrc(e,C3D_RGB,GPU_TEXTURE1,GPU_CONSTANT,GPU_PREVIOUS);C3D_TexEnvFunc(e,C3D_RGB,GPU_MULTIPLY_ADD);C3D_TexEnvColor(e,0xff686868);
+    e=C3D_GetTexEnv(2);
+    C3D_TexEnvSrc(e,C3D_RGB,GPU_TEXTURE2,GPU_CONSTANT,GPU_PREVIOUS);C3D_TexEnvFunc(e,C3D_RGB,GPU_MULTIPLY_ADD);C3D_TexEnvColor(e,0xff303030);
+}
+static void intensity_copy(void)
+{
+    /* Source(66R+129G+25B)/256+16, mapped to nearest PICA byte gains. */
+    static const GPU_TEVOP_RGB component[]={GPU_TEVOP_RGB_SRC_R,GPU_TEVOP_RGB_SRC_G,GPU_TEVOP_RGB_SRC_B};
+    static const u32 gain[]={0xff424242,0xff808080,0xff191919};
+    for(unsigned stage=0;stage<3;stage++){
+        C3D_TexEnv *e=C3D_GetTexEnv(stage);
+        C3D_TexEnvSrc(e,C3D_RGB,GPU_TEXTURE0,GPU_CONSTANT,GPU_PREVIOUS);
+        C3D_TexEnvOpRgb(e,component[stage],GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvFunc(e,C3D_RGB,stage?GPU_MULTIPLY_ADD:GPU_MODULATE);C3D_TexEnvColor(e,gain[stage]);
+    }
+    C3D_TexEnv *e=C3D_GetTexEnv(3);
+    C3D_TexEnvSrc(e,C3D_RGB,GPU_PREVIOUS,GPU_CONSTANT,0);C3D_TexEnvFunc(e,C3D_RGB,GPU_ADD);C3D_TexEnvColor(e,0xff101010);
+    e=C3D_GetTexEnv(4);
+    C3D_TexEnvSrc(e,C3D_Alpha,GPU_PREVIOUS,0,0);C3D_TexEnvOpAlpha(e,GPU_TEVOP_A_SRC_R,0,0);C3D_TexEnvFunc(e,C3D_Alpha,GPU_REPLACE);
+}
+bool mw_visual_treatment_apply(MwVisualTreatment *t,const C3D_Tex *scene,C3D_RenderTarget *display)
+{
+    if(!t||!t->ready||!scene||!scene->data||scene->width!=256||scene->height!=512||!display||
+       display->frameBuf.width!=240||display->frameBuf.height!=400||scene->data==t->filtered_gpu.data||scene->data==t->intensity_gpu.data)return false;
+    if(!C3D_FrameDrawOn(t->filtered_target))return false;
+    C3D_SetViewport(0,0,240,400);C3D_BindProgram(&t->filter_program);C3D_SetAttrInfo(&t->attributes);C3D_SetBufInfo(&t->filter_buffers);
+    reset_pass();copy_filter();
+    C3D_TexBind(0,(C3D_Tex *)scene);C3D_TexBind(1,(C3D_Tex *)scene);C3D_TexBind(2,(C3D_Tex *)scene);
+    C3D_DrawArrays(GPU_TRIANGLES,0,18);
+    if(!C3D_FrameDrawOn(t->intensity_target))return false;
+    C3D_SetViewport(0,0,240,400);C3D_BindProgram(&t->program);C3D_SetBufInfo(&t->fast_buffers);reset_pass();intensity_copy();
+    C3D_TexBind(0,&t->filtered_gpu);C3D_TexBind(1,NULL);C3D_TexBind(2,NULL);C3D_DrawArrays(GPU_TRIANGLES,0,6);
+    if(!C3D_FrameDrawOn(display))return false;
+    C3D_BindProgram(&t->program);reset_pass();compositor(&t->constants);
+    C3D_TexBind(0,(C3D_Tex *)scene);C3D_TexBind(1,&t->intensity_gpu);C3D_LightEnvBind(&t->environment);
+    C3D_DrawArrays(GPU_TRIANGLES,0,6);C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);return true;
+}

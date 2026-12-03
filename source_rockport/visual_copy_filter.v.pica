@@ -1,0 +1,33 @@
+; AA-disabled original copy-filter footprint: adjacent physical X samples.
+; Physical X is the logical screen's vertical direction. Clamp to active
+; 240-pixel content, not the padded 256-pixel texture width.
+.constf constants(0.0, 1.0, 0.0, 0.0)
+.constf texels(0.001953125, 0.935546875, 0.00390625, 0.0)
+.out outpos position
+.out outtc0 texcoord0
+.out outtc1 texcoord1
+.out outtc2 texcoord2
+.out outclr color
+.alias position v0
+.alias uv v1
+.proc main
+    mov outpos.xyz, position
+    mov outpos.w, constants.y
+    mov r0, uv
+    mov r1, uv
+    mov r2, uv
+    mov r3, texels
+    add r0.x, -r3.z, uv.x
+    max r0.x, r0.x, r3.x
+    min r0.x, r0.x, r3.y
+    max r1.x, uv.x, r3.x
+    min r1.x, r1.x, r3.y
+    add r2.x, uv.x, r3.z
+    max r2.x, r2.x, r3.x
+    min r2.x, r2.x, r3.y
+    mov outtc0, r0
+    mov outtc1, r1
+    mov outtc2, r2
+    mov outclr, constants.yyyy
+    end
+.end

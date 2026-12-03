@@ -165,6 +165,8 @@ def stage(base, research, destination, attributes=None):
         'shop-awards.nsa': 'parts-shop/source-awards-v1/shop-awards.nsa',
         'upgrade-parts.nup': 'parts-shop/source-components-v1/upgrade-parts.nup',
         'performance-bank.npb': 'parts-shop/installed-bank-v1/performance-bank.npb',
+        'visual-looks.nvl': 'visual-treatment/native-v1/visual-looks.nvl',
+        'sun.nsu': 'lighting-source/native-v1/sun.nsu',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
         'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
@@ -290,6 +292,12 @@ def stage(base, research, destination, attributes=None):
         tree(sky, 'sky', '*.origin')
         tree(sky/'textures', 'sky/textures', '*.t3x')
         add(sky/'scene.json', 'sky/scene.json')
+    shadows = research/'shadow-bounds/native-v1'
+    for model in ('BMWM3GTRE46', 'COBALTSS', 'GTI', 'IS300', 'PUNTO'):
+        add(shadows/model/'body.nhb', 'shadow-bounds/'+model+'.nhb')
+    if (shadows/'carshadow.t3x').is_file():
+        add(shadows/'carshadow.t3x', 'shadow/carshadow.t3x')
+        add(shadows/'texture-manifest.json', 'shadow/texture-manifest.json')
     # Bind every stock profile to its source body, owner and collision data.
     # Some physical profiles deliberately share the same source collision model.
     roster = research/'roster-physics/native-v1'

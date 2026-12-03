@@ -54,7 +54,28 @@
 #include "mw_story_services.h"
 #include "mw_ui_texture.h"
 #include "mw_color_grade.h"
+#if defined(NFS_ORIGINAL_VISUAL_GPU) && !defined(NFS_VISUAL_GPU_CPU_COPY)
+#define NFS_VISUAL_FAST 1
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#include "mw_visual_reference.h"
+static MwVisualReference visual_reference;
+static C3D_RenderTarget *visual_scene_target;
+static float visual_scene_gpu_ms,visual_scene_cpu_ms;
+#endif
+#ifdef NFS_VISUAL_FAST
+static C3D_Tex visual_scene_texture;
+static bool visual_scene_texture_ready;
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#include "mw_visual_treatment.h"
+static MwVisualTreatment visual_treatment;
+#endif
 #include "mw_driving_app.h"
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+#include "mw_player_shadow.h"
+static MwPlayerShadow player_shadow;
+#endif
 #ifdef NFS_STREAMED_WORLD
 #include "streamed_world.h"
 #include "streamed_drive.h"
@@ -708,6 +729,11 @@ static bool select_player_vehicle(const char *id)
     if(!loaded){
         free_mesh(&pending_body);wheel_rig_free(&rig);return false;
     }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+    /* Unsupported visual scenes remain selectable. The shadow owner disables
+       itself instead of drawing another car's bounds. */
+    (void)mw_player_shadow_model(&player_shadow,id,pending_body.asset_crc);
+#endif
     free_mesh(&body);wheel_rig_free(&wheel_rig);body=pending_body;memset(&pending_body,0,sizeof(pending_body));wheel_rig=rig;
     road.car_half_extent=spec.half_extent;car_ground_offset=0;
     for(uint32_t i=0;i<body.gpu_vertex_count;i++)car_ground_offset=fmaxf(car_ground_offset,-body.vertices[i].position[1]*road.car_half_extent);
@@ -871,6 +897,9 @@ static bool source_player_sync(DriveState *car,float *height,RoadPose *pose)
             snprintf(error,sizeof(error),"Source spawn: %.140s",mw_driving_app_error(source_player));return false;
         }
         source_player_spawn_pending=false;source_player_engine_blown_seen=0;
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        mw_player_shadow_reset(&player_shadow);
+#endif
     }
     if(!mw_driving_app_view(source_player,&source_player_view))return false;
     story_engine=source_player_view.story;story_simulation_clock=source_player_view.source_time;
@@ -970,6 +999,21 @@ static bool initialize(void)
 #endif
     gpu_ready=true;
     target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#ifdef NFS_VISUAL_FAST
+    if(!C3D_TexInitVRAM(&visual_scene_texture,256,512,GPU_RGBA8))return false;
+    visual_scene_texture_ready=true;
+    C3D_TexSetFilter(&visual_scene_texture,GPU_NEAREST,GPU_NEAREST);
+    C3D_TexSetWrap(&visual_scene_texture,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
+    visual_scene_target=C3D_RenderTargetCreateFromTex(&visual_scene_texture,GPU_TEXFACE_2D,0,GPU_RB_DEPTH24_STENCIL8);
+    if(!mw_visual_reference_open_profile(&visual_reference,ROOT "visual-looks.nvl"))return false;
+#else
+    visual_scene_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+    if(!mw_visual_reference_open(&visual_reference,ROOT "visual-looks.nvl"))return false;
+#endif
+    if(!visual_scene_target)return false;
+    if(!mw_visual_treatment_open(&visual_treatment,&visual_reference.constants,visual_reference.black,visual_reference.colour))return false;
+#endif
     if (!target) return false;
     C3D_RenderTargetSetOutput(target,GFX_TOP,GFX_LEFT,TRANSFER_FLAGS);
     shader=DVLB_ParseFile((u32*)rockport_vshader_shbin,rockport_vshader_shbin_size);
@@ -1009,6 +1053,11 @@ static bool initialize(void)
     }
     original_bmw_extent=road.car_half_extent;
     if(!load_vehicle_origin(&body,ROOT "body.origin")||!load_frontend_stance(&body,ROOT,0x4e085fb3)){snprintf(error,sizeof(error),"Invalid original vehicle origin");return false;}
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+    if(!mw_player_shadow_open(&player_shadow,ROOT)||!mw_player_shadow_model(&player_shadow,"BMWM3GTRE46",body.asset_crc)){
+        snprintf(error,sizeof(error),"Cannot load original player shadow assets");return false;
+    }
+#endif
     snprintf(error,sizeof(error),"Cannot read/validate wheels.nwa");
     raw=read_file(ROOT "wheels.nwa",&size);if (!raw) return false;
     ok=wheel_rig_decode(raw,size,body.scene.batch_count,body.asset_crc,&wheel_rig);free(raw);
@@ -1379,6 +1428,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
     if(screen==MOVIE){mw_cinema_draw(&cinema,target);return;}
     C3D_RenderTargetClear(target,C3D_CLEAR_ALL,mw_color_grade_clear(screen==DRIVE||screen==NIS?0x718699ff:0x141414ff,piss_filter),0);
     C3D_FrameDrawOn(target);
+#ifdef NFS_VISUAL_FAST
+    if(target==visual_scene_target)C3D_SetViewport(0,0,240,400);
+#endif
     if(screen!=DRIVE&&screen!=NIS&&frontend_texture_ready&&!frontend_platform.loaded){
         C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
         C2D_Image backdrop={.tex=&frontend_texture,.subtex=&frontend_subtexture};C2D_DrawImageAt(backdrop,0,0,0,NULL,1,1);C2D_Flush();
@@ -1414,6 +1466,15 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
 #endif
         C3D_BindProgram(&program);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_loc,&projection);
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        if(screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending){
+            MwAmbientShadowRenderConfig config={.program=&program,.attributes=&car_attributes,
+                .projection_location=projection_loc,.model_location=model_loc,.lighting_location=lighting_loc,
+                .projection=&projection,.view=&view,.world_scale=road.scale};
+            memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
+            (void)mw_player_shadow_draw(&player_shadow,source_player,&source_player_view,&config);
+        }
+#endif
         C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
         if(screen!=DRIVE||!source_player_model(&model)){
             Mtx_Identity(&model);
@@ -1572,6 +1633,12 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
         .assets=ui_assets,.piss_filter=piss_filter,.fps=measured_fps,.triangles=world_triangles_drawn,.draw_calls=world_draw_calls,
         .gpu_ms=C3D_GetDrawingTime(),.draw_ms=C3D_GetProcessingTime(),.logic_ms=simulation_ms,
         .slip_degrees=atan2f(car->lateral_speed,fmaxf(fabsf(car->speed),.01f))*57.29578f};
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+    if(screen==DRIVE||screen==NIS){
+        ui.gpu_ms+=visual_scene_gpu_ms;
+        ui.draw_ms+=visual_scene_cpu_ms+visual_reference.milliseconds;
+    }
+#endif
 #ifdef NFS_STREAMED_WORLD
     (void)height;
     ui.streamed_map=true;ui.exploration=world_state.bin==1;
@@ -1686,6 +1753,9 @@ static void present_ui(void)
        C2D screen targets include a depth buffer. Never let uninitialized or
        previously written depth mask portions of the complete HUD image. */
     C3D_RenderTargetClear(ui_target,C3D_CLEAR_ALL,0x000000ff,0);
+    /* Full-screen treatment uses all combiners and fragment lighting. The HUD
+       owns an independent neutral pipeline on the other LCD. */
+    C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
     C2D_Prepare();C2D_SceneBegin(ui_target);
     /* This is one opaque full-screen image, with no depth layering or alpha
        rejection. Do not inherit either test from the car/world passes. */
@@ -2996,15 +3066,29 @@ int main(void)
         u64 qa_now=osGetTime();
         if(qa_now-qa_last_trace>=500){
             qa_last_trace=qa_now;StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
+            float visual_ms=0;
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+            visual_ms=visual_reference.milliseconds;
+#endif
             FILE *trace=fopen(ROOT "qa-cinematic.log","a");
             if(trace){
-                fprintf(trace,"%llu screen=%d phase=%d frame=%d blocked=%d nis=%d result=%d objects=%lu runs=%lu tris=%lu car=%.3f,%.3f,%.3f eye=%.3f,%.3f,%.3f at=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f fov=%.3f detail=%s error=%s\n",
+                fprintf(trace,"%llu screen=%d phase=%d frame=%d blocked=%d nis=%d result=%d objects=%lu runs=%lu tris=%lu car=%.3f,%.3f,%.3f eye=%.3f,%.3f,%.3f at=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f fov=%.3f visual_ms=%.3f detail=%s error=%s\n",
                     qa_now,(int)screen,(int)career.phase,stream_has_frame,stream_blocked,nis_camera_ready,(int)stats.result,
                     (unsigned long)stats.visible_instances,(unsigned long)stats.draw_runs,(unsigned long)stats.triangles,
                     car.x,height,car.z,chase.eye[0],chase.eye[1],chase.eye[2],chase.target[0],chase.target[1],chase.target[2],
-                    camera_up[0],camera_up[1],camera_up[2],chase.fov,stats.detail,error);
+                    camera_up[0],camera_up[1],camera_up[2],chase.fov,visual_ms,stats.detail,error);
                 fclose(trace);
             }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+            trace=fopen(ROOT "qa-shadow.log","a");
+            if(trace){
+                fprintf(trace,"%llu ready=%d model=%s admitted=%d strips=%u queries=%u rgba=%08lx height=%.6f altitude=%.6f\n",
+                    qa_now,player_shadow.model_ready,player_shadow.model_id,player_shadow.ground_admitted,
+                    (unsigned)player_shadow.geometry.strip_mask,(unsigned)player_shadow.geometry.queries,
+                    (unsigned long)player_shadow.geometry.rgba,player_shadow.state.cached_height,player_shadow.state.altitude);
+                fclose(trace);
+            }
+#endif
         }
 #endif
         if (before!=screen || ui_changed || (screen==MENU && down) ||
@@ -3022,7 +3106,54 @@ int main(void)
         if ((screen==DRIVE||screen==NIS) && !stream_has_frame) render_screen=MENU;
 #endif
         upload_ui();
-        if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+#ifdef NFS_VISUAL_FAST
+        if(render_screen==DRIVE||render_screen==NIS){
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                C3D_RenderTarget *display=target;target=visual_scene_target;
+                render(render_screen,&car,height,rotation,display_motion,0,&pose);target=display;
+                bool shown=mw_visual_treatment_apply(&visual_treatment,&visual_scene_texture,display);
+                if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+            }
+        }else
+#elif defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+        if(render_screen==DRIVE||render_screen==NIS){
+            /* A synchronous transfer queues asynchronously inside a C3D frame.
+               Finish an UNLINKED scene first; no untreated top-screen image is
+               presented while CPU copy preparation reads the completed pixels. */
+            C3D_RenderTarget *display=target;
+            bool prepared=false;
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                target=visual_scene_target;
+                render(render_screen,&car,height,rotation,display_motion,0,&pose);
+                target=display;C3D_FrameEnd(0);C3D_FrameSync();
+                visual_scene_gpu_ms=C3D_GetDrawingTime();visual_scene_cpu_ms=C3D_GetProcessingTime();
+#ifdef NFS_ORIGINAL_VISUAL_GPU
+                prepared=mw_visual_reference_capture(&visual_reference,visual_scene_target);
+#else
+#ifdef NFS_VISUAL_REFERENCE_ROUNDTRIP
+                bool round_trip=true;
+#else
+                bool round_trip=false;
+#endif
+                prepared=mw_visual_reference_apply(&visual_reference,visual_scene_target,round_trip);
+#endif
+            }
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                bool shown=false;
+                if(prepared){
+#ifdef NFS_ORIGINAL_VISUAL_GPU
+                    shown=mw_visual_treatment_draw(&visual_treatment,display,visual_reference.transfer,visual_reference.intensity);
+#else
+                    shown=mw_visual_treatment_draw_copy(&visual_treatment,display,visual_reference.transfer);
+#endif
+                }
+                if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+            }
+        }else
+#endif
+        if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
             render(render_screen,&car,height,rotation,display_motion,screen==GARAGE?garage_steering:0,&pose);
             present_ui();C3D_FrameEnd(0);++fps_frames;
         }
@@ -3037,6 +3168,17 @@ int main(void)
     mw_scene_pack_close(&scene_pack);
 #endif
     if(gpu_ready)C3D_FrameSync();
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+    mw_player_shadow_close(&player_shadow);
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+    mw_visual_treatment_close(&visual_treatment);
+    if(visual_scene_target)C3D_RenderTargetDelete(visual_scene_target);
+#ifdef NFS_VISUAL_FAST
+    if(visual_scene_texture_ready)C3D_TexDelete(&visual_scene_texture);
+#endif
+    mw_visual_reference_close(&visual_reference);
+#endif
     stop_game_audio();mw_cinema_stop(&cinema);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
     for(unsigned layer=0;layer<2;layer++)free_mesh(sky_layers+layer);
