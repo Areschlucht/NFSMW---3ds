@@ -444,6 +444,11 @@ bool mw_driving_world_height(MwDrivingWorld *w,const float point[3],bool rigorou
     if(rc<0)return false;
     *hit=rc!=0;if(rc)*height=h;return true;
 }
+bool mw_driving_world_terrain(const MwDrivingWorld *w,MwDrivingTerrainView *out){
+    if(!w||!out||!w->ready||!w->seeded||w->in_trial||!activation_matches(w))return false;
+    const WorldCache *cache=w->cache+w->committed.cache_bank;
+    *out=(MwDrivingTerrainView){cache->triangles,cache->triangle_count};return true;
+}
 bool mw_driving_world_pursuit_ray(void *context,const float from[4],const float to[4],unsigned mode,bool *hit){
     MwDrivingWorld *w=context;
     if(!w||!w->ready||w->in_trial||!hit||mode!=3||!activation_matches(w))return false;

@@ -102,6 +102,9 @@ bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
 bool mw_driving_app_placement_hooks(MwDrivingApp *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_app_model_offset(const MwDrivingApp *,float offset[3]);
 bool mw_driving_app_ground_native(MwDrivingApp *,const float point[3],bool rigorous,bool *hit,float *height);
+/* Current admitted actor's actual collider triangles. Borrow only until the
+   next advance/respawn/refresh/close; independent presentation query state. */
+bool mw_driving_app_terrain(const MwDrivingApp *,MwDrivingTerrainView *);
 /* MwPursuitWorldRay-compatible callback using the already admitted world.
    No lazy world construction or I/O; rejects during app advance/trial and
    stale collision activation, preserving actual_hit on any failure. */

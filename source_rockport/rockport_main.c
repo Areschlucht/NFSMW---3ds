@@ -271,7 +271,9 @@ static ChaseCamera chase;
 static unsigned world_triangles_drawn,world_draw_calls,measured_fps;
 static float simulation_ms;
 static MwUiAssets *ui_assets;
-static const bool piss_filter=true; /* Original-style warm grade is always enabled. */
+/* The old multiplicative yellow grade is not the original GC treatment.
+   Keep its neutral state until the recovered scene compositor owns the look. */
+static const bool piss_filter=false;
 static unsigned char map_rgb[152*128*3];
 /* Rasterize off-screen. The displayed bottom buffer must never be cleared or
    repainted during LCD scanout, even when HUD updates are throttled. */

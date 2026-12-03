@@ -12,6 +12,8 @@ static void effects(void *context,const MwDrivingAppEffects *effect){
     (void)context;effect_callbacks++;
     float ray[4]={0,0,0,1};bool hit=true;
     assert(!mw_driving_app_pursuit_ray(observed_app,ray,ray,3,&hit)&&hit);
+    MwDrivingTerrainView terrain={NULL,123};
+    assert(!mw_driving_app_terrain(observed_app,&terrain)&&!terrain.triangles&&terrain.count==123);
     if(effect->engine_blown_event){assert(effect->story.blown&&effect->story.deadline==0);blown_effects++;blown_time=effect->source_time;}
 }
 static unsigned callbacks;static uint64_t events;static float last_time;
@@ -53,6 +55,8 @@ int main(int argc,char **argv){
     observed_app=app;
     float ray_from[4]={0,0,0,1};bool ray_hit=true;
     assert(!mw_driving_app_pursuit_ray(app,ray_from,ray_from,3,&ray_hit)&&ray_hit);
+    MwDrivingTerrainView terrain={NULL,123};
+    assert(!mw_driving_app_terrain(app,&terrain)&&!terrain.triangles&&terrain.count==123);
     float offset[3];assert(mw_driving_app_model_offset(app,offset));
     MwEventDefinition event;MwEventNode start;assert(mw_event_catalog_find(&catalog,0xf7e4440a,&event)&&mw_event_catalog_node(&catalog,event.start,&start));
     float native[3]={-start.position[1],start.position[2],start.position[0]},sine,cosine;
@@ -64,11 +68,14 @@ int main(int argc,char **argv){
     assert(cloned.position[1]>height&&cloned_init.dimension[1]>0);
     assert(mw_driving_app_spawn_event(app,&catalog,0xf7e4440a,0));
     MwDrivingAppView before;assert(mw_driving_app_view(app,&before));assert(before.motion.height>100);
+    assert(mw_driving_app_terrain(app,&terrain)&&terrain.triangles&&terrain.count==before.world.triangles);
     for(unsigned i=0;i<3;i++)ray_from[i]=before.motion.body_matrix_native[12+i];
     ray_from[1]+=10;float ray_to[4];memcpy(ray_to,ray_from,sizeof(ray_to));ray_to[1]+=1;
     assert(mw_driving_app_pursuit_ray(app,ray_from,ray_to,3,&ray_hit));
     ray_hit=true;collision->ready=false;
     assert(!mw_driving_app_pursuit_ray(app,ray_from,ray_to,3,&ray_hit)&&ray_hit);
+    MwDrivingTerrainView retained=terrain;
+    assert(!mw_driving_app_terrain(app,&terrain)&&terrain.triangles==retained.triangles&&terrain.count==retained.count);
     collision->ready=true;
     const float invalid[3]={NAN,0,0},forward[3]={0,0,1};assert(!mw_driving_app_spawn_native(app,invalid,forward,0));
     MwDrivingAppView after;assert(mw_driving_app_view(app,&after)&&!memcmp(&before,&after,sizeof(before)));
@@ -83,6 +90,8 @@ int main(int argc,char **argv){
         MwDrivingAdvance result=mw_driving_app_advance(app,&input,mw_driving_backend_step_seconds(),1);
         if(result.status||result.completed_ticks!=1){fprintf(stderr,"tick%u failed %s\n",i,mw_driving_app_error(app));return 2;}
         MwDrivingAppView moving;assert(mw_driving_app_view(app,&moving));
+        assert(mw_driving_app_terrain(app,&terrain)&&terrain.count==moving.world.triangles);
+        for(size_t t=0;t<terrain.count;t++)assert(isfinite(terrain.triangles[t].point0[1]));
         if(moving.absolute_speed>maximum_speed)maximum_speed=moving.absolute_speed;
         float squared=0;for(unsigned axis=0;axis<3;axis++){
             float delta=moving.motion.body_matrix_native[12+axis]-before.motion.body_matrix_native[12+axis];squared+=delta*delta;
