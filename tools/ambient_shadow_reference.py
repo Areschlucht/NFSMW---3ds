@@ -52,7 +52,10 @@ class Reference(OriginalWheelWorldReference):
         super().__init__(*args)
         self.extra_allowed+=((0x802cfe08,0x802d0760),(0x80060ac0,0x80060b8c),(0x80041b14,0x80041b34),
             (0x8010abcc,0x8010ac40),(0x8005e070,0x8005e090),(0x80308da0,0x80308f20),
-            (0x80193408,0x80193498),(0x8019321c,0x80193238))
+            (0x80193408,0x80193498),(0x8019321c,0x80193238),(0x80329e28,0x8032a3f8),
+            (0x8010ab28,0x8010ab58),(0x8005d5e4,0x8005d604),(0x8010b5c4,0x8010b5fc),
+            (0x802cc490,0x802cc4c8))
+        self.u.reg_write(self.reg.UC_PPC_REG_13,0x80506dc0)
         self.capturing=False
     def _hook(self,u,pc,size,user):
         if self.capturing:
@@ -69,6 +72,15 @@ class Reference(OriginalWheelWorldReference):
                 elif pc==0x8010e8e8:self.strips[-1][-1]['uv']=(self.floating(1),self.floating(2))
                 u.reg_write(r.UC_PPC_REG_PC,u.reg_read(r.UC_PPC_REG_LR));return
         return super()._hook(u,pc,size,user)
+    def matrices(self,render,scale,position):
+        u=self.u;r=self.reg
+        u.mem_write(0x60009300,struct.pack('>16f',*render));u.mem_write(0x804a6644,struct.pack('>16f',*scale))
+        self._run(0x80329e5c,0x6000fff0,[(r.UC_PPC_REG_3,0x60009300),(r.UC_PPC_REG_4,self.MATRIX)])
+        self._run(0x8010ab28,0x6000fff0,[(r.UC_PPC_REG_3,self.MATRIX),(r.UC_PPC_REG_4,0x804a6644),(r.UC_PPC_REG_5,self.MATRIX)])
+        u.mem_write(0x7000f008,struct.pack('>3f',*position))
+        self._run(0x802cc490,0x802cc4c8,[(r.UC_PPC_REG_27,self.MATRIX),(r.UC_PPC_REG_26,self.CRI)])
+        self._run(0x8005d5e4,0x6000fff0,[(r.UC_PPC_REG_3,self.LIGHT),(r.UC_PPC_REG_4,self.MATRIX)])
+        return struct.unpack('>16f',u.mem_read(self.MATRIX,64)),struct.unpack('>16f',u.mem_read(self.LIGHT,64))
     def produce(self,si,inp,faces):
         u=self.u;r=self.reg;cri=self.CRI
         self._triangles(b''.join(face_bytes(f)for f in faces))
@@ -103,8 +115,26 @@ def verify(a):
             '-I'+str(ROOT/'include'),*[str(ROOT/'source_bmw'/f)for f in sources],'-lm','-o',str(so)],check=True)
         lib=C.CDLL(str(so));lib.mw_original_ambient_shadow_produce.argtypes=[C.POINTER(State),C.POINTER(Input),Ground,C.c_void_p,C.POINTER(Geometry)]
         lib.mw_original_ambient_shadow_produce.restype=C.c_bool
+        lib.mw_original_ambient_shadow_default_scale.argtypes=[C.POINTER(C.c_float)];lib.mw_original_ambient_shadow_default_scale.restype=C.c_bool
+        lib.mw_original_ambient_shadow_bind_matrices.argtypes=[C.POINTER(Input),C.POINTER(C.c_float),C.POINTER(C.c_float)]
+        lib.mw_original_ambient_shadow_bind_matrices.restype=C.c_bool
         ground=Ground(('mw_original_ambient_shadow_collider_ground',lib))
         ref=Reference(a.dol.read_bytes(),estimate);rng=random.Random(0x802cfdbc);cases=0;strips=0;queries=0;miss_rows=0
+        default_scale=(C.c_float*16)();assert lib.mw_original_ambient_shadow_default_scale(default_scale)
+        ref._run(0x80329e28,0x6000fff0,[(ref.reg.UC_PPC_REG_3,0x804a6644)])
+        if not same(default_scale,struct.unpack('>16f',ref.u.mem_read(0x804a6644,64))):raise ValueError('Original CarScaleMatrix initializer mismatch')
+        matrix_cases=0
+        for case in range(256):
+            inp=Input();inp.position[:]=[rng.uniform(-4000,4000),rng.uniform(-4000,4000),rng.uniform(-50,500)]
+            angle=case*.17;c=math.cos(angle);s=math.sin(angle);tilt=(case%7-3)*.07;p=math.cos(tilt);q=math.sin(tilt)
+            render=(C.c_float*16)(c,s,0,0,-s*p,c*p,q,0,s*q,-c*q,p,0,*inp.position,1)
+            scale=(C.c_float*16)(*default_scale)
+            if case%3==0:scale[0]=.95;scale[5]=1.05;scale[10]=1.125
+            if not lib.mw_original_ambient_shadow_bind_matrices(C.byref(inp),render,scale):raise ValueError(('Native matrix binding rejected',case))
+            expected=ref.matrices(render,scale,inp.position)
+            if not same(inp.matrix,expected[0]) or not same(inp.light_matrix,expected[1]):
+                raise ValueError(('Matrix binding mismatch',case,list(inp.matrix),expected[0],list(inp.light_matrix),expected[1]))
+            matrix_cases+=1
         for case in range(a.cases):
             inp=Input();inp.flow=(3,6,6,5)[case%4];inp.type=4 if case%7==0 else 0
             inp.special_scale=1.5 if inp.type==4 else 1;inp.texture=case%11!=0;inp.collider=case%13!=0
@@ -149,6 +179,7 @@ def verify(a):
             if actual.queries!=expected['queries']:raise ValueError(('Query count mismatch',case,actual.queries,expected['queries']))
             cases+=1;strips+=len(expected['strips']);queries+=actual.queries;miss_rows+=sum(actual.rejected)
         report=dict(dol_sha256=DOL_SHA256,cases=cases,original_strips=strips,ground_queries=queries,rejected_vertices=miss_rows,
+            original_matrix_binding_cases=matrix_cases,original_default_scale_initializer=True,
             numeric_mismatches=0,source_functions=['DrawAmbientShadow802CFE08..802D075C','FindClosestFace80308560','HeightAtPoint80308DA0'],
             boundaries=['Explicit original CarRenderInfo bounds/matrices/owner state and collider triangle lists',
                 'Renderer texture-strip submission captured; actual GPU state/pixels remain separate',

@@ -31,18 +31,34 @@ hardware behavior remain outside that model's evidence.
   It does not invoke WWorldPos.Update or synthesize a fresh global height.
 
 Source CarRenderInfo+0x38 initially holds NULL, then a later vehicle-render
-attachment supplies a WCollider. Connecting the port's committed physical-body
-triangle view must confirm that original ownership boundary. A flow6 NULL
-collider uses a distinct original global query; callers must supply that
-provider instead of passing the collider helper with invented triangles.
+attachment supplies a WCollider. The normal same-WUID body-first path shares
+the physical collider, as established below. A flow6 NULL collider uses a
+distinct original global query; callers must supply that provider instead of
+passing the collider helper with invented triangles.
 
-The two matrix inputs must retain their original producers. Render802CC52C
-copies its incoming model matrix into the second shadow matrix and writes car
-translation. The first is separately multiplied by constant804A6644 at
-802CC478..88. The second transform acts on the absolute SunInfo shadow position
-through bMulMatrix/eMulVector, including translation. A separate normalized
-light-minus-car vector controls the grid expansion magnitude. Calling this
-second matrix an inverse rotation would be an unsupported substitution.
+The two matrix inputs retain their original producers. OnRender802D7138..716C
+copies the prepared render matrix's translation to source car position, then
+zeros incoming matrix translation before CarRenderInfo.Render. The normal
+position is therefore the actual BND/model-offset render origin, not a guessed
+physics center. The separate hot-ride override802D7098..7100 is not supplied by
+this default binding.
+
+Render copies that incoming matrix, concatenates CarScaleMatrix804A6644 at
+802CC478..88 and writes the actual source car position/w1. Its later
+802CC89C..8B0 calls bInvertMatrix8005D5E4 and makes this full inverse the second
+shadow matrix. This later assignment supersedes an earlier temporary copy.
+CarScaleMatrix's original initializer802C773C..44 calls PSMTX44Identity; its
+other writer is debug/tweak registration8020D374. A changed scale must supply
+its actual value. `mw_original_ambient_shadow_default_scale` exposes only the
+verified ordinary identity initialization.
+
+`mw_original_ambient_shadow_bind_matrices` ports the concat/position binding and
+the complete original C_MTX44Inverse8032A008 row-pivot algorithm. It preserves
+separate rounded multiply/subtract elimination; a rigid transpose shortcut
+does not match those instructions. Singular/invalid inputs preserve prior
+matrix fields. The second transform acts on the absolute SunInfo shadow
+position through bMulMatrix/eMulVector, including inverse translation. A
+separate normalized light-minus-car vector controls grid expansion magnitude.
 
 ## Bounds provenance
 
@@ -91,9 +107,37 @@ geometry remain unchanged. Callbacks receive the trial WWorldPos and must avoid
 publishing external mutable owner state. Genuine source query misses retain the
 original fallback behavior; they are not classified as unavailable providers.
 
+## Normal source collider ownership
+
+RigidBody constructor8023323C..64 obtains its owning ISimable.GetWorldID through
+virtual slotEC, then calls WCollider.Create(worldID,shape1,type0x1C,body exclusion).
+DrawCar constructor8025F5D4..F8 obtains the same ISimable.GetWorldID slot; at
+8025F680 it writes that ID to Pkt_Car_Open+8. CarRenderConn802D3E20 forwards the
+packet ID to VehicleRenderConn.Load, which sets its WorldConn.Reference at
+802D2360. OnLoaded802D2168..2190 calls WCollider.Create with this ID and binds
+the result to CarRenderInfo+0x38.
+
+Create802ECF3C first looks up that nonzero ID in the original WUID map through
+802ECE74. A hit branches to802ED048: it increments the original reference
+count and returns the existing pointer. It does not allocate another collider,
+replace masks or rebuild a renderer-specific triangle list. Thus an already
+admitted physical collider with the same original owner ID supplies the normal
+render shadow's actual terrain. An absent/zero ID takes another path and must
+not be silently equated with this shared-owner case.
+
+`shadow_collider_owner_reference.py` executes the unchanged source ID getter,
+WUID map lookup, Create hit and OnLoaded attachment prefix for256 nonzero owner
+IDs. All256 bindings return the existing physical collider and change only its
+retain count. Another256 cached attachments do not duplicate that retain or
+modify physical cache bytes. Original static method/vtable evidence resolves
+the PVehicle.ISimable slotEC to PhysicsObject.GetWorldID8022D91C. This establishes
+the shared-owner constructor boundary, not the new-ID allocation or teardown.
+Private report:
+`/workspace/port-research/lighting-source/shadow-collider-owner-verification.json`.
+
 ## Validation and remaining work
 
-128 whole original numeric producer calls matched bit-for-bit:270 captured
+128 whole original numeric producer calls matched bit-for-bit:273 captured
 strips,1572 actual original collider/height queries and16 rejected vertices.
 Cases cover yaw/tilt, distinct matrix inputs, source sun/default fallback,
 frontend/live/other flows, type4, sloped/empty triangle sets, altitude fade,
@@ -104,8 +148,12 @@ The ASan/UBSan fixture checks real collider height projection, source misses,
 source state persistence, frontend no-query behavior, missing texture, invalid
 input and a failure on the ninth query preserving all published state/geometry.
 
-These establish the numeric producer for explicit original inputs. Actual
-selected part/LOD bounds, render-matrix construction, WCollider attachment,
-cached-height construction, original GPU state and on-device pixels are
+The source default scale initializer and256 complete matrix bindings/inverses
+also match original instructions bit-for-bit, including pivot swaps, tilted
+matrices, non-unit explicit scales and large world translations.
+
+These establish the numeric producer, ordinary shadow matrix binding and
+normal same-WUID shared collider attachment. Actual selected part/LOD bounds,
+incoming body/animation render pose, cached-height construction, original GPU state and on-device pixels are
 integration boundaries. Directional collision-hull SHADOWRAMP geometry,
 projected object shadows and complete original lighting remain separate work.

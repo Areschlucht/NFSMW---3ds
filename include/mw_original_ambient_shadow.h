@@ -11,8 +11,8 @@ typedef struct {
 } MwOriginalAmbientShadowState;
 typedef struct {
     float position_source[3],bounds_min[3],bounds_max[3];
-    /* Actual DrawAmbientShadow r6 and r7 respectively. The second transform
-     * includes translation; do not silently substitute an inverse rotation. */
+    /* Actual DrawAmbientShadow r6 and r7 respectively. The normal second
+     * transform is the full source inverse, including translation. */
     float model_source[16],light_matrix_source[16];
     const MwOriginalSunProfile *sun; /* NULL: original no-SunInfo fallback */
     uint32_t game_flow,source_car_type;
@@ -35,6 +35,15 @@ typedef struct {
  * Both state and geometry publish only after complete successful production. */
 bool mw_original_ambient_shadow_produce(MwOriginalAmbientShadowState *,
     const MwOriginalAmbientShadowInput *,MwOriginalShadowGround,void *,MwOriginalAmbientShadowGeometry *);
+/* Original InitCarInfo802C773C..44 CarScaleMatrix default. Debug/config scale
+ * changes must supply their actual matrix instead of assuming this default. */
+bool mw_original_ambient_shadow_default_scale(float matrix[16]);
+/* Normal source Render802CC46C..4C4 and802CC89C..8B0: concatenate CarScale
+ * with the incoming original render matrix, write source car translation/w1,
+ * then full original C_MTX44Inverse (not a rigid-transpose approximation).
+ * Fills only the two matrix fields, after complete successful validation. */
+bool mw_original_ambient_shadow_bind_matrices(MwOriginalAmbientShadowInput *,
+    const float incoming_render_source[16],const float car_scale[16]);
 /* Source-ordered committed WCollider triangle view, borrowed until its owning
  * physics advance/refresh/respawn/close. This is the actual collider leaf,
  * not a fresh global WGrid query or WWorldPos.Update approximation. */

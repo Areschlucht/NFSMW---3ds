@@ -22,6 +22,15 @@ int main(void)
         .sun=&sun,.game_flow=6,.type4_scale=.4300000071525574f,.collider_present=true,.texture_present=true};
     memcpy(in.model_source,identity,sizeof(identity));memcpy(in.light_matrix_source,identity,sizeof(identity));
     in.model_source[14]=1;in.light_matrix_source[14]=1;
+    float car_scale[16],render[16];memcpy(render,identity,sizeof(render));render[14]=-4;
+    assert(mw_original_ambient_shadow_default_scale(car_scale)&&!memcmp(car_scale,identity,sizeof(identity)));
+    assert(mw_original_ambient_shadow_bind_matrices(&in,render,car_scale));
+    assert(in.model_source[14]==1&&in.light_matrix_source[14]==-1);
+    MwOriginalAmbientShadowInput saved_input=in;float singular[16]={0};
+    assert(!mw_original_ambient_shadow_bind_matrices(&in,singular,car_scale)&&!memcmp(&in,&saved_input,sizeof(in)));
+    render[3]=NAN;
+    assert(!mw_original_ambient_shadow_bind_matrices(&in,render,car_scale)&&!memcmp(&in,&saved_input,sizeof(in)));
+    assert(!mw_original_ambient_shadow_default_scale(NULL));
     MwOriginalAmbientShadowState state={.world={.y_offset=.025f},.plane_source={0,0,1}};
     MwOriginalAmbientShadowGeometry geometry;
     assert(mw_original_ambient_shadow_produce(&state,&in,mw_original_ambient_shadow_collider_ground,&terrain,&geometry));

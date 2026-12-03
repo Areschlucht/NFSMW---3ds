@@ -5,6 +5,54 @@
 #include <string.h>
 static bool finite_array(const float *p,unsigned n)
 {if(!p)return false;for(unsigned i=0;i<n;i++)if(!isfinite(p[i]))return false;return true;}
+bool mw_original_ambient_shadow_default_scale(float matrix[16])
+{
+    if(!matrix)return false;
+    static const float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    memcpy(matrix,identity,sizeof(identity));return true;
+}
+/* C_MTX44Inverse8032A008: source row pivot order and separate rounded products
+ * in elimination. No determinant epsilon, transpose shortcut or FMA rewrite. */
+static bool inverse_matrix(const float in[16],float out[16])
+{
+    float m[16],result[16];memcpy(m,in,sizeof(m));
+    (void)mw_original_ambient_shadow_default_scale(result);
+    for(unsigned col=0;col<4;col++){
+        unsigned pivot=col;float largest=0;
+        for(unsigned row=col;row<4;row++){
+            float value=fabsf(m[row*4+col]);if(value>largest){largest=value;pivot=row;}
+        }
+        if(largest==0||!isfinite(largest))return false;
+        if(pivot!=col)for(unsigned j=0;j<4;j++){
+            float t=m[col*4+j];m[col*4+j]=m[pivot*4+j];m[pivot*4+j]=t;
+            t=result[col*4+j];result[col*4+j]=result[pivot*4+j];result[pivot*4+j]=t;
+        }
+        float inv=1/m[col*4+col];
+        for(unsigned j=0;j<4;j++){m[col*4+j]*=inv;result[col*4+j]*=inv;}
+        for(unsigned row=0;row<4;row++)if(row!=col){
+            float factor=m[row*4+col];
+            for(unsigned j=0;j<4;j++){
+                float product=factor*m[col*4+j];m[row*4+j]=m[row*4+j]-product;
+                product=factor*result[col*4+j];result[row*4+j]=result[row*4+j]-product;
+            }
+        }
+    }
+    if(!finite_array(result,16))return false;
+    memcpy(out,result,sizeof(result));return true;
+}
+bool mw_original_ambient_shadow_bind_matrices(MwOriginalAmbientShadowInput *in,
+    const float render[16],const float scale[16])
+{
+    if(!in||!finite_array(in->position_source,3)||!finite_array(render,16)||!finite_array(scale,16))return false;
+    float model[16],inverse[16];
+    for(unsigned row=0;row<4;row++)for(unsigned col=0;col<4;col++){
+        float x=scale[row*4]*render[col];x=fmaf(render[4+col],scale[row*4+1],x);
+        x=fmaf(render[8+col],scale[row*4+2],x);model[row*4+col]=fmaf(render[12+col],scale[row*4+3],x);
+    }
+    memcpy(model+12,in->position_source,12);model[15]=1;
+    if(!finite_array(model,16)||!inverse_matrix(model,inverse))return false;
+    memcpy(in->model_source,model,sizeof(model));memcpy(in->light_matrix_source,inverse,sizeof(inverse));return true;
+}
 static float side(const float a[3],const float b[3],const float p[3])
 {float x=p[0]-b[0],z=a[2]-b[2];return fmaf(a[0]-b[0],p[2]-b[2],-x*z);}
 static bool inside(const MwWheelWorldTriangle *t,const float p[3])
