@@ -52,10 +52,13 @@ car mesh or blob would not reproduce that source system.
 
 ## Separate car lighting boundary
 
-The GC car first-lit channel consumes three lights plus ambient, described in
-the retained materials-fidelity source evidence. Their runtime producer8010A788
-uses eDynamicLightContext/shaper rigs; SunInfo is not a substitute for those
-complete light/color inputs. `elSetupLights800F99EC` includes source light modes
+The retained first-lit-channel evidence describes a three-light GX branch;
+its ordinary-car applicability was not established. It requires the render
+branch's blending-matrix predicate. Original8010A788 is
+`eEnvMap::UpdateCameras`, not the light-array producer claimed by that older
+evidence. Source `CarRenderInfo802CC568..600` selects real shaper rigs and calls
+`elSetupLights800F99EC` to populate its dynamic context. SunInfo is not a
+substitute for those complete light/color inputs. `elSetupLights` includes modes
 that reference WorldLightDirectionVector8041A678, itself normalized from the
 selected authored sun at800FDA04..24. Remaining shaper-rig color/ambient,
 view transforms, local lighting and material consumers remain unported here.
