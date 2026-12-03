@@ -2,6 +2,14 @@
 
 ## Latest delivery order — 2026-12-03
 
+Later same-day instruction: the user now requests the current `.3dsx`
+immediately. Deliver a clearly labeled development snapshot with matching
+runtime files; the earlier hold on compiling/delivering this snapshot is
+overridden. Earlier gameplay/visual work and the added day/night cycle remain
+pending before a completed milestone release. The player projected-shadow
+path is now connected and emulator-verified; see
+`player-projected-shadow-runtime.md` for current scope and limits.
+
 The user requests finishing the earlier gameplay, physics/camera, career,
 cars/audio, menu and visual work first; then adding a day/night cycle; then
 validating and producing the `.3dsx` delivery. Do not interpret the new feature

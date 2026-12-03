@@ -1,5 +1,8 @@
 # Projected shadow GPU adapter
 
+The later player integration and actual visibility checks are recorded in
+`player-projected-shadow-runtime.md`; this document describes its adapter unit.
+
 `mw_projected_shadow_render` consumes the bounded source producer's204vertices
 and28strip ranges. This checkpoint is an SDK adapter, not proof that the
 projected shadow is integrated into the application or matches final GameCube

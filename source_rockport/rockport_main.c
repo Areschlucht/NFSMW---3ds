@@ -75,6 +75,10 @@ static MwVisualTreatment visual_treatment;
 #ifdef NFS_ORIGINAL_AMBIENT_SHADOW
 #include "mw_player_shadow.h"
 static MwPlayerShadow player_shadow;
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+#include "mw_player_projected_shadow.h"
+static MwPlayerProjectedShadow player_projected_shadow;
+#endif
 #ifdef NFS_QA_SHADOW
 unsigned mw_shadow_diagnostic_mode;
 #endif
@@ -1060,6 +1064,11 @@ static bool initialize(void)
     if(!mw_player_shadow_open(&player_shadow,ROOT)||!mw_player_shadow_model(&player_shadow,"BMWM3GTRE46",body.asset_crc)){
         snprintf(error,sizeof(error),"Cannot load original player shadow assets");return false;
     }
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+    if(!mw_player_projected_shadow_open(&player_projected_shadow,ROOT)){
+        snprintf(error,sizeof(error),"Cannot load original projected shadow assets");return false;
+    }
+#endif
 #endif
     snprintf(error,sizeof(error),"Cannot read/validate wheels.nwa");
     raw=read_file(ROOT "wheels.nwa",&size);if (!raw) return false;
@@ -1481,7 +1490,21 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             config.eye_source[0]=chase.eye[0]+road.origin[0];
             config.eye_source[1]=-(chase.eye[2]+road.origin[2]);
             config.eye_source[2]=chase.eye[1]+road.origin[1];
-            (void)mw_player_shadow_draw(&player_shadow,source_player,&source_player_view,&config);
+            if(mw_player_shadow_draw(&player_shadow,source_player,&source_player_view,&config)){
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+                bool draw_projected=true;
+#ifdef NFS_QA_SHADOW
+                draw_projected=!(mw_shadow_diagnostic_mode&16u);
+#endif
+                if(draw_projected){
+                    /* The admitted five starter scenes use KIT00 LOD_B, matching
+                       the normal player RideInfo/CarRenderInfo default1. These
+                       source CarTypeInfo records all have usage0. */
+                    const MwPlayerProjectedShadowContext context={.lod=1,.part_lod=1,.usage=0};
+                    (void)mw_player_projected_shadow_draw(&player_projected_shadow,&player_shadow,source_player,&source_player_view,&context,&config);
+                }
+#endif
+            }
 #ifdef NFS_QA_SHADOW
             }
 #endif
@@ -3114,7 +3137,7 @@ int main(void)
             qa_last_trace=qa_now;StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
 #ifdef NFS_QA_SHADOW
             FILE *control=fopen(ROOT "qa-shadow-mode.txt","r");
-            if(control){unsigned mode;if(fscanf(control,"%u",&mode)==1&&mode<16)mw_shadow_diagnostic_mode=mode;fclose(control);}
+            if(control){unsigned mode;if(fscanf(control,"%u",&mode)==1&&mode<32)mw_shadow_diagnostic_mode=mode;fclose(control);}
 #endif
             float visual_ms=0;
 #if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
@@ -3138,6 +3161,17 @@ int main(void)
                     (unsigned long)player_shadow.geometry.rgba,player_shadow.state.cached_height,player_shadow.state.altitude);
                 fclose(trace);
             }
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+            trace=fopen(ROOT "qa-projected-shadow.log","a");
+            if(trace){
+                const MwOriginalProjectedShadowGeometry *g=player_projected_shadow.geometry+player_projected_shadow.current;
+                fprintf(trace,"%llu ready=%d visible=%d tick=%llu app_tick=%llu strips=%u vertices=%u hull=%u queries=%u rgba=%08lx\n",
+                    qa_now,player_projected_shadow.ready,player_projected_shadow.visible,
+                    (unsigned long long)player_projected_shadow.last_ticks,(unsigned long long)source_player_view.ticks,
+                    (unsigned)g->strip_count,(unsigned)g->vertex_count,(unsigned)g->hull_count,(unsigned)g->queries,(unsigned long)g->rgba);
+                fclose(trace);
+            }
+#endif
 #endif
         }
 #endif
@@ -3219,6 +3253,9 @@ int main(void)
 #endif
     if(gpu_ready)C3D_FrameSync();
 #ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+    mw_player_projected_shadow_close(&player_projected_shadow);
+#endif
     mw_player_shadow_close(&player_shadow);
 #endif
 #if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
