@@ -1,5 +1,30 @@
 # Opening-career integration handoff
 
+## Latest delivery order — 2026-12-03
+
+The user requests finishing the earlier gameplay, physics/camera, career,
+cars/audio, menu and visual work first; then adding a day/night cycle; then
+validating and producing the `.3dsx` delivery. Do not interpret the new feature
+as permission to ship an unfinished release or replace the current devbuild.
+A continuous day/night cycle is an added feature, distinct from the original
+game's authored MIDDAY/SUNSET look selection. Do not invent original moon/night
+parameters or describe a custom cycle as recovered original behavior.
+
+Current visual status supersedes the older rendering notes below. The default
+streamed application uses the recovered GPU treatment rather than the old RGB
+tint, and actual visible-pixel checks now cover player ambient shadows in free
+roam and the source-view menu/garage path. Source strip-color conversion,
+LEQUAL-to-GEQUAL mapping and camera-centred sorting bias are integrated. The
+free-roam ambient shadow is intentionally weaker than the source frontend
+branch. The separate collision-hull projected shadow and the full car material
+renderer are still unfinished; neither visible ambient rendering nor numeric
+material tests establish whole-game visual parity. Current details are in
+`original-look-runtime-integration.md`, `player-ambient-shadow-renderer.md`,
+and `original-ambient-shadow-gpu-state.md`.
+
+The remaining sections retain historical integration findings and must not be
+used as a current feature-completion checklist without checking current code.
+
 ## Goal and delivery boundary
 
 User requests original-style two-screen menus, original movies/NIS, opening
