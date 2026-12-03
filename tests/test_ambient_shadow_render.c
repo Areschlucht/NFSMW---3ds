@@ -9,7 +9,7 @@
 #include <unistd.h>
 static unsigned allocated,texture_live,draws,flushes,uniforms;
 static int widths=32,fail_buffer,fail_linear;
-static C3D_BufInfo *bound;static C3D_TexEnv env;
+static C3D_BufInfo *bound;static C3D_TexEnv env,gpu_env;static bool env_dirty;
 static unsigned drawn_first[3],drawn_count[3];
 void *linearMemAlign(size_t bytes,size_t alignment)
 {if(fail_linear)return NULL;void *p=NULL;if(posix_memalign(&p,alignment,bytes))return NULL;allocated++;return p;}
@@ -35,15 +35,18 @@ void C3D_DepthTest(bool enabled,int comparison,int write){assert(enabled&&compar
 void C3D_AlphaBlend(int a,int b,int c,int d,int e,int f)
 {assert(a==GPU_BLEND_ADD&&b==GPU_BLEND_ADD&&c==GPU_SRC_ALPHA&&d==GPU_ONE_MINUS_SRC_ALPHA&&e==GPU_ONE&&f==GPU_ZERO);}
 void C3D_TexBind(int unit,C3D_Tex *t){assert(unit==0&&t->data&&t->width==32&&t->height==32);}
-C3D_TexEnv *C3D_GetTexEnv(int stage){assert(stage==0);return &env;}
+C3D_TexEnv *C3D_GetTexEnv(int stage){assert(stage==0);env_dirty=true;return &env;}
 void C3D_TexEnvSrc(C3D_TexEnv *p,int mode,int a,int b,int c)
 {assert(p==&env&&mode==C3D_Alpha&&a==GPU_TEXTURE0&&(b==GPU_CONSTANT||b==GPU_PRIMARY_COLOR)&&c==0);p->source0=a;p->source1=b;}
 void C3D_TexEnvFunc(C3D_TexEnv *p,int mode,int operation){assert(p==&env&&mode==C3D_Alpha&&operation==GPU_MODULATE);p->operation=operation;}
 void C3D_TexEnvColor(C3D_TexEnv *p,uint32_t rgba){assert(p==&env);p->color=rgba;}
+static void upload_environment(void)
+{if(env_dirty){gpu_env=env;env_dirty=false;}}
 void C3D_DrawArrays(int mode,int first,int count)
 {
+    upload_environment();
     assert(mode==GPU_TRIANGLE_STRIP&&count==8&&first>=0&&first<=16&&first%8==0&&bound);
-    assert(draws<3&&env.source1==GPU_CONSTANT);drawn_first[draws]=(unsigned)first;drawn_count[draws]=(unsigned)count;draws++;
+    assert(draws<3&&gpu_env.source1==GPU_CONSTANT);drawn_first[draws]=(unsigned)first;drawn_count[draws]=(unsigned)count;draws++;
 }
 int main(void)
 {
@@ -66,6 +69,9 @@ int main(void)
     assert(mw_ambient_shadow_render_draw(&owner,&g,&config)&&draws==2&&flushes==1&&uniforms==3);
     assert(drawn_first[0]==0&&drawn_first[1]==16&&drawn_count[0]==8&&drawn_count[1]==8);
     assert(env.color==0x15808080&&env.source1==GPU_PRIMARY_COLOR);
+    /* A following vehicle draw must receive the restoration. Updating the
+       CPU structure alone after the shadow draw does not dirty SDK state. */
+    assert(env_dirty);upload_environment();assert(gpu_env.source1==GPU_PRIMARY_COLOR);
     const unsigned indices[24]={0,4,1,5,2,6,3,7,4,8,5,9,6,10,7,11,8,12,9,13,10,14,11,15};
     for(unsigned i=0;i<24;i++){
         unsigned j=indices[i];const NfsVertex *v=owner.vertices+i;

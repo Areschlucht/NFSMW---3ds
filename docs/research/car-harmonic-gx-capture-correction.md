@@ -1,0 +1,7 @@
+# Harmonic GX capture calling convention correction
+
+The first `capture_car_harmonics_gx.py` trace set the generic original-call helper's arguments incorrectly: that helper's third positional argument initializes floating register f1, and its fourth initializes r4. The intended material pointer was therefore placed in f1, r4 received the enabled flag, and r5 remained zero. Both traced cases took the source's disabled-material branch. The six-stage graph and texture-coordinate setup were observed, but all K0/K1 captures were zero. That trace did not prove the enabled material constants.
+
+The corrected tool explicitly sets r5 to the material-enabled flag and supplies the material pointer as keyword r4. Every original `ps_Model` invocation now asserts that both `GXSetTevKColor` values equal actual source cache offsets 0x48/0x4C when enabled, or zero when disabled. This assertion covers all 156 materials and both branches, 312 complete original calls. The source coefficient caches and native material bank were unaffected by this tracing bug.
+
+The corrected private trace is `car-harmonics-gx-corrected.json`. It records the superseded capture limitation and 312 material-constant assertions. It remains a source API boundary trace rather than a final GX pixel oracle. For example, METPAINTSILVER's enabled K0/K1 are source RGBA bytes (44,44,44,0) and (2,2,2,0), whereas the disabled branch supplies zeros.

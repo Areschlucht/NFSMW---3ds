@@ -39,12 +39,18 @@ def capture(dol,elf,caches,output):
         if len(cache)!=88:raise ValueError('Material cache layout differs')
         for material_enabled in (0,1):
             records.clear();u.mem_write(ref.INSTANCE,struct.pack('>I',ref.INSTANCE+0x100));u.mem_write(ref.INSTANCE+0x100,cache)
-            ref._call(0x8010d030,2,ref.INSTANCE,material_enabled)
+            u.reg_write(r.UC_PPC_REG_5,material_enabled)
+            ref._call(0x8010d030,2,r4=ref.INSTANCE)
             stage_count=[x['arguments'][0]for x in records if x['address']=='803400dc']
             if stage_count!=[6]:raise ValueError('Original harmonic stage count differs')
+            constants=[x['colour_rgba']for x in records if x['address']=='8033fc8c']
+            expected=[list(cache[0x48:0x4c]),list(cache[0x4c:0x50])]if material_enabled else [[0]*4,[0]*4]
+            if constants!=expected:raise ValueError('Original conditional material constants differ')
             results.append(dict(material=row['name'],key=row['key'],material_enabled=material_enabled,calls=list(records)))
     report=dict(dol_sha256=DOL_SHA256,cache_capture_sha256=hashlib.sha256(caches.read_bytes()).hexdigest(),
         shader='EPSHADER_CARLIGHT_HARMONICS=2',original='ps_Model8010D42C..D6F8',cases=len(results),records=results,
+        material_constant_assertions=312,
+        supersedes='Earlier capture passed the intended material pointer as generic helper rpm, leaving material branch disabled; graph was captured, enabled K0/K1 were not. This capture sets r4/r5 explicitly and asserts both branches against source cache bytes.',
         limits=['GX API boundary trace only, no final GPU pixel proof','Original material-enabled flag still requires actual geometry/caller binding','Two raster colors, projected texture1 coordinates and material-cache constants are required'])
     output.write_text(json.dumps(report,indent=2)+'\n');return report
 

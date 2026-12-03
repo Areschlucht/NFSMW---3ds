@@ -99,6 +99,15 @@ vertices. GPU and Tex3DS import are explicit mocks in those host tests. The
 separate private texture converter validates the real source/Tex3DS bytes;
 pinned ARM SDK compilation checks the actual interfaces.
 
+Stage restoration must reacquire stage0 with `C3D_GetTexEnv` after submitting
+the strips. Draw submission clears Citro3D's dirty flag; editing a previously
+obtained stage pointer does not mark it dirty again. The initial integration
+restored only the CPU structure, leaving the low shadow constant alpha active
+on the following car draw and making its body translucent. The corrected
+renderer marks the restoration for upload. The regression mock models separate
+CPU/GPU stage state and dirty-bit consumption, then verifies that the next
+vehicle submission receives primary-color alpha rather than shadow opacity.
+
 The bridge sanitizer test uses the real private NSU/NHB packets and numeric
 shadow producer, with explicit committed-app-view and GPU/import boundaries.
 It checks all five model IDs, wrong scene CRC/unsupported model refusal,

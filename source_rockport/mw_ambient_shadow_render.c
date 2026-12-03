@@ -66,6 +66,10 @@ bool mw_ambient_shadow_render_draw(MwAmbientShadowRender *r,const MwOriginalAmbi
     C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_MODULATE);
     C3D_TexEnvColor(env,(g->rgba&0xff000000u)|0x00808080u);
     for(unsigned strip=0;strip<3;strip++)if(g->strip_mask&(1u<<strip))C3D_DrawArrays(GPU_TRIANGLE_STRIP,strip*8,8);
+    /* DrawArrays flushes the stage's dirty bit. Reacquire it so this restore
+       reaches the GPU before the next vehicle draw, rather than only changing
+       the CPU copy and leaving the shadow's low constant alpha active. */
+    env=C3D_GetTexEnv(0);
     C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);
     return true;
 }
