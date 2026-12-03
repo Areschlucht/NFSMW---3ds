@@ -164,6 +164,7 @@ def stage(base, research, destination, attributes=None):
         'shop-baseline.nsb': 'parts-shop/source-baseline-v1/shop-baseline.nsb',
         'shop-awards.nsa': 'parts-shop/source-awards-v1/shop-awards.nsa',
         'upgrade-parts.nup': 'parts-shop/source-components-v1/upgrade-parts.nup',
+        'performance-bank.npb': 'parts-shop/installed-bank-v1/performance-bank.npb',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
         'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
@@ -277,6 +278,18 @@ def stage(base, research, destination, attributes=None):
     if (effects/'manifest.json').is_file():
         tree(effects, 'audio', '*.nag')
         add(effects/'manifest.json', 'audio/manifest.json')
+    ginsu = research/'game-audio/ginsu-native-v1'
+    if (ginsu/'bindings.ngb').is_file():
+        add(ginsu/'bindings.ngb', 'audio/ginsu/bindings.ngb')
+        tree(ginsu, 'audio/ginsu', '*.ngi')
+        if (ginsu/'manifest.json').is_file():
+            add(ginsu/'manifest.json', 'audio/ginsu/manifest.json')
+    sky = research/'sky/native-v1'
+    if (sky/'scene.json').is_file():
+        tree(sky, 'sky', '*.nfm')
+        tree(sky, 'sky', '*.origin')
+        tree(sky/'textures', 'sky/textures', '*.t3x')
+        add(sky/'scene.json', 'sky/scene.json')
     # Bind every stock profile to its source body, owner and collision data.
     # Some physical profiles deliberately share the same source collision model.
     roster = research/'roster-physics/native-v1'

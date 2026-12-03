@@ -88,6 +88,37 @@ until publication, source-cost debit, installed recipe save/reload, exact
 affordability, insufficient/signed-invalid cash, locked/stock0/duplicate/unowned
 rejection, output preservation, failed save recovery, v1/v2 absence preservation
 and v3 source/mask/out-of-range-level corruption rejection with repaired CRCs.
+
+## Connected application validation, December 3
+
+The streamed application now prepares a second real driving app from the full
+candidate profile, admits its body at the current native pose and source time,
+persists the trial, then publishes that app and closes the old one. A rejected
+save closes the candidate without publishing it. Resume admission assembles the
+saved seven-level recipe rather than reopening the base stock files.
+
+An isolated emulator Alias drove from an actual shop return spawn into its
+original trigger volume; normal interaction admitted the performance menu.
+The Cobalt's initial unlocked level1 brakes quote was$3100 with$4000 cash.
+An empty directory at that fixture's pending-save filename forced a write
+failure: the menu reported failure and the entire previous save SHA256 stayed
+unchanged. After removing only that test obstruction, purchase displayed
+INSTALLED and$900 cash. The saved NIP1 recipe became[0,1,0,0,0,0,0]. Repeating
+the selection left the entire successful save unchanged. Resuming driving
+produced a valid physical frame with the candidate app. This test uses private
+fixtures; no QA Alias or save belongs in an install ZIP.
+
+Cold career resume also exposed an initialization dependency: streaming needed
+a valid camera before the first physical step, while the resume path preserved
+the car pose and skipped camera reset. The application now initializes only
+the missing camera at that pose before world preparation. Emulator trace
+confirmed frame1, blocked0 and a valid approximately90degree FOV after resume.
+This changes initialization order, not the source camera math.
+
+The application adapter recreates the source body at the same pose for a
+purchase; complete original frontend actor-lifecycle parity is not established.
+The emulator checks do not prove physical-hardware performance or complete
+opening-career playthrough.
 The ordinary shop-price sanitizer regression also passes.
 
 This module does not implement visual parts, Junkman/backroom economics,
