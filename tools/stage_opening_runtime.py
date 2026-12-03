@@ -298,6 +298,12 @@ def stage(base, research, destination, attributes=None):
     if (shadows/'carshadow.t3x').is_file():
         add(shadows/'carshadow.t3x', 'shadow/carshadow.t3x')
         add(shadows/'texture-manifest.json', 'shadow/texture-manifest.json')
+    projected = research/'projected-shadow/native-v1'
+    if (projected/'shadowramp.t3x').is_file():
+        add(projected/'shadowramp.t3x', 'shadow/shadowramp.t3x')
+        add(projected/'texture-manifest.json', 'shadow/projected-texture-manifest.json')
+    if (projected/'projected-shadow.nkp').is_file():
+        add(projected/'projected-shadow.nkp', 'shadow/projected-shadow.nkp')
     # Bind every stock profile to its source body, owner and collision data.
     # Some physical profiles deliberately share the same source collision model.
     roster = research/'roster-physics/native-v1'

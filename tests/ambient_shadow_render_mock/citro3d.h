@@ -11,7 +11,7 @@ typedef struct {int unused;} shaderProgram_s;
 typedef struct {int source0,source1,operation;uint32_t color;} C3D_TexEnv;
 enum {GPU_LINEAR,GPU_NEAREST,GPU_CLAMP_TO_EDGE,GPU_VERTEX_SHADER,GPU_CULL_NONE,GPU_ALWAYS,GPU_GREATER,
     GPU_WRITE_COLOR,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO,
-    C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,GPU_MODULATE,GPU_TRIANGLE_STRIP,GPU_PRIMARY_COLOR,GPU_GEQUAL};
+    C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,GPU_MODULATE,GPU_TRIANGLE_STRIP,GPU_PRIMARY_COLOR,GPU_GEQUAL,GPU_TRIANGLES,C3D_UNSIGNED_SHORT};
 void *linearMemAlign(size_t,size_t);void linearFree(void *);
 void BufInfo_Init(C3D_BufInfo *);int BufInfo_Add(C3D_BufInfo *,const void *,ptrdiff_t,int,uint64_t);
 void C3D_TexDelete(C3D_Tex *);void C3D_TexSetFilter(C3D_Tex *,int,int);void C3D_TexSetWrap(C3D_Tex *,int,int);
@@ -22,4 +22,5 @@ void C3D_DepthTest(bool,int,int);void C3D_AlphaBlend(int,int,int,int,int,int);vo
 C3D_TexEnv *C3D_GetTexEnv(int);void C3D_TexEnvSrc(C3D_TexEnv *,int,int,int,int);
 void C3D_TexEnvFunc(C3D_TexEnv *,int,int);void C3D_TexEnvColor(C3D_TexEnv *,uint32_t);
 void C3D_DrawArrays(int,int,int);
+void C3D_DrawElements(int,int,int,const void *);
 #endif
