@@ -16,6 +16,15 @@ uint32_t mw_shop_performance_entity(int32_t source_type);
    only cost; failure preserves output. Does not mean purchasable/unlocked. */
 int mw_shop_price(const MwShopPrices *,uint32_t entity,int32_t level,uint32_t *cost);
 int mw_shop_performance_price(const MwShopPrices *,int32_t source_type,int32_t level,uint32_t *cost);
+/* CarCustomizeManager::GetMaxPackages803B15A0 and GetPartPrice803B0E94.
+   Actual package count comes from GetNumPackages803B15F0, which calls
+   Physics::Upgrades::GetMaxLevel80222F20 on the car's source pvehicle.
+   This is not the reference-array count. Reject requests outside the original
+   normal performance list1..actualMaximum; output is unchanged on rejection. */
+bool mw_shop_performance_global_level(int32_t source_type,int32_t actual_maximum,
+    int32_t requested_level,int32_t *global_level);
+int mw_shop_performance_vehicle_price(const MwShopPrices *,int32_t source_type,
+    int32_t actual_maximum,int32_t requested_level,int32_t *global_level,uint32_t *cost);
 /* Actual mutable unlock producers are explicit: TheUnlockData[entity].byte0,
    gMaxPartLevels[entity], global8041EEB0, active profile+E8 bit14 and+9118.
    No blacklist-number inference. Caller must supply the live original values. */

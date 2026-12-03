@@ -13,6 +13,18 @@ int main(int argc,char**argv){
  assert(argc==4);MwMovie m={0};MwAudioStreamInfo info;
  assert(mw_audio_stream_open(&m,&info,argv[1]));assert(m.audio_frames==720384&&m.sample_rate==24000&&info.original_channels==2&&!info.flags);mw_movie_close(&m);
  MwGameAudio a={0};mock_movie_audio_time(0);assert(mw_game_audio_start(&a,argv[1]));assert(mock_game_audio_owners()==1&&!mw_game_audio_issued(&a));assert(!mw_game_audio_start(&a,argv[1]));issue(&a);
+ /* Independent speech transport cannot reset/pause/close music's channel or
+  * acquire/release its NDSP device. Use a genuine original packet as payload. */
+ MwMovie shared_movie={0};MwMovieAudio shared={0};assert(mw_audio_stream_open(&shared_movie,&info,argv[1]));
+ assert(!mw_movie_audio_start_shared(&shared,&shared_movie,&a.stream,0));
+ unsigned music_queued=mock_game_audio_queued(0);assert(music_queued);
+ assert(mw_movie_audio_start_shared(&shared,&shared_movie,&a.stream,10));
+ for(unsigned i=0;i<5000&&!mock_game_audio_queued(10);i++){assert(mw_movie_audio_update(&shared));mock_movie_audio_yield();}
+ assert(mock_game_audio_queued(10)&&mock_game_audio_queued(0)==music_queued&&mock_game_audio_owners()==1);
+ mw_movie_audio_pause(&shared,true);mock_game_audio_advance(10,512);assert(!mw_movie_audio_played_samples(&shared));
+ mock_game_audio_advance(0,512);assert(mw_movie_audio_played_samples(&a.stream)==512);
+ mw_movie_audio_pause(&shared,false);mock_game_audio_advance(10,512);assert(mw_movie_audio_played_samples(&shared)==512);
+ mw_movie_audio_stop(&shared);assert(!mock_game_audio_queued(10)&&mock_game_audio_queued(0)&&mock_game_audio_owners()==1);mw_movie_close(&shared_movie);
  assert(mw_game_audio_load_effect(&a,0,argv[2]));assert(!mw_game_audio_load_effect(&a,MW_GAME_AUDIO_EFFECTS,argv[2]));assert(!mw_game_audio_load_engine(&a,argv[2]));
  assert(mw_game_audio_effect(&a,0,.5f)&&mock_game_audio_queued(2)==1);assert(!mw_game_audio_load_effect(&a,0,argv[2]));
  assert(!mw_game_audio_effect(&a,0,NAN)&&!mw_game_audio_effect(&a,0,1.1f));

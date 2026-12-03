@@ -5,7 +5,9 @@
 #include "mw_career_rivals.h"
 #include "mw_career_series.h"
 #include "mw_shop_awards.h"
-enum {MW_CAREER_PROFILE_LEGACY_SAVE_BYTES=22528,MW_CAREER_PROFILE_SAVE_BYTES=23104};
+#include "mw_upgrade_parts.h"
+#include "mw_performance_bank.h"
+enum {MW_CAREER_PROFILE_LEGACY_SAVE_BYTES=22528,MW_CAREER_PROFILE_V2_SAVE_BYTES=23104,MW_CAREER_PROFILE_SAVE_BYTES=23552};
 typedef struct {
     MwCareerGarageSources garage;
     const MwCareerProgressionPack *progression;
@@ -13,6 +15,9 @@ typedef struct {
     const MwCareerRivalsPack *rivals; /* optional for pre-inbox native saves */
     const MwShopBaseline *baseline; /* paired optional original unlock sources */
     const MwShopAwards *awards;
+    const MwShopPrices *prices; /* all three performance sources or none */
+    const MwUpgradeParts *upgrade_parts;
+    const MwPerformanceBank *performance;
 } MwCareerProfileSources;
 typedef struct {
     MwCareerLedger ledger;
@@ -27,7 +32,28 @@ typedef struct {
     MwShopUnlockBank unlocks;
     uint32_t unlock_baseline_crc,unlock_awards_crc,unlock_entered_mask;
     bool unlocks_present,unlock_initial_pending;
+    uint32_t performance_prices_crc,performance_parts_crc,performance_bank_crc,performance_car_mask;
+    uint8_t performance_levels[MW_CAREER_GARAGE_CARS][MW_PERFORMANCE_TYPES];
+    bool performance_present;
 } MwCareerProfile;
+typedef struct {
+    uint32_t physical_key,installed_level,maximum,global_unlock_level,cost;
+    bool unlocked,already_installed;
+} MwCareerPerformanceQuote;
+/* Ordinary career factory-car performance packages only. No stock0/Junkman,
+   inventory/free-reinstall, trade-in or refund behavior is invented. Actual
+   source global price level is GLOBAL_MAX - carMaximum + requestedLevel. */
+bool mw_career_profile_performance_quote(const MwCareerProfile *,const MwCareerProfileSources *,
+    uint32_t handle,uint32_t source_type,uint32_t requested_level,MwCareerPerformanceQuote *);
+/* Root must actually be in the admitted shop. The complete candidate source
+   physical profile must be admitted by the app before the trial is persisted
+   and published. Logical purchase is full source cost, with no performance
+   trade-in; already installed selection is rejected without another debit.
+   Failure preserves both trial and prepared profile. */
+bool mw_career_profile_buy_performance(const MwCareerProfile *,const MwCareerProfileSources *,
+    uint32_t handle,uint32_t source_type,uint32_t requested_level,MwCareerProfile *trial,MwPerformanceProfile *prepared);
+/* Full saved recipe for rendering/physics admission or a later car switch. */
+bool mw_career_profile_performance(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t handle,MwPerformanceProfile *);
 /* Construct only after actual first purchase, with source flags/RNG snapshot.
    All old opening/ledger/reward files remain untouched. Runtime rendering and
    source physics must consume selected ownership's complete recipe. */

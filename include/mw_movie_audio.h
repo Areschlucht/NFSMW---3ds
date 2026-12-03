@@ -10,6 +10,8 @@ typedef struct {
 } MwMovieAudioSlot;
 typedef struct {
     MwMovie *movie;
+    unsigned channel;
+    bool owns_ndsp;
     Thread worker;
     LightLock lock;
     LightEvent wake;
@@ -26,6 +28,10 @@ typedef struct {
    explicit muted_fallback state; video can still use the wall clock. Fallback
    must not be reported as successful original audio playback. */
 bool mw_movie_audio_start(MwMovieAudio *,MwMovie *);
+/* A distinct channel on an already-live owner's device. The owner must outlive
+ * this queue; stop borrowed queues before stopping the owner. Reserved channel
+ * 10 is speech; 0..9 belong to movie/music/engine/effects. No ndspInit/Exit. */
+bool mw_movie_audio_start_shared(MwMovieAudio *,MwMovie *,const MwMovieAudio *owner,unsigned channel);
 /* Main-thread, bounded queue work only: no FILE reads, decode, sleep or wait.
    A worker fills three fixed linear buffers and validates PCM CRCs. On false,
    stop playback; failed data is never submitted to NDSP. */

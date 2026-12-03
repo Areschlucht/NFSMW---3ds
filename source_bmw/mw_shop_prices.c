@@ -40,6 +40,18 @@ int mw_shop_price(const MwShopPrices *p,uint32_t entity,int32_t level,uint32_t *
 int mw_shop_performance_price(const MwShopPrices *p,int32_t type,int32_t level,uint32_t *cost){
  return mw_shop_price(p,mw_shop_performance_entity(type),level,cost);
 }
+bool mw_shop_performance_global_level(int32_t type,int32_t maximum,int32_t requested,int32_t *out){
+    if(!out||type<0||type>6)return false;
+    int global=(type==1||type==3||type==4)?4:3;
+    if(maximum<1||maximum>global||requested<1||requested>maximum)return false;
+    *out=global-maximum+requested;return true;
+}
+int mw_shop_performance_vehicle_price(const MwShopPrices *p,int32_t type,int32_t maximum,int32_t requested,int32_t *global,uint32_t *cost){
+    int32_t level;if(!global||!cost||!mw_shop_performance_global_level(type,maximum,requested,&level))return -1;
+    uint32_t value;int result=mw_shop_performance_price(p,type,level,&value);
+    if(result<0)return result;
+    *global=level;*cost=value;return result;
+}
 bool mw_shop_career_level_unlocked(const MwShopUnlockState *s,int32_t level,bool backroom,bool *out){
  if(!s||!out)return false;
  bool unlocked=s->global_8041eeb0||s->profile_e8_bit14||s->profile_9118||level<=s->actual_unlock_level;

@@ -30,22 +30,26 @@ static void fill_worker(void *context)
     }
 }
 
-bool mw_movie_audio_start(MwMovieAudio *a,MwMovie *movie)
+static bool start(MwMovieAudio *a,MwMovie *movie,const MwMovieAudio *owner,unsigned channel)
 {
-    if(!a||!movie||!movie->audio||!movie->sample_rate||!movie->audio_frames)return false;
-    memset(a,0,sizeof(*a));a->movie=movie;a->active=true;
+    if(!a||a->active||!movie||!movie->audio||!movie->sample_rate||!movie->audio_frames)return false;
+    if(owner&&(!owner->active||!owner->ndsp_ready||owner->failed||channel!=10))return false;
+    memset(a,0,sizeof(*a));a->movie=movie;a->active=true;a->channel=channel;
     LightLock_Init(&a->lock);LightEvent_Init(&a->wake,RESET_ONESHOT);
-    a->ndsp_result=ndspInit();
+    a->owns_ndsp=!owner;
+    a->ndsp_result=owner?0:ndspInit();
     if(R_FAILED(a->ndsp_result)){a->muted_fallback=true;a->started=true;a->wall_start_ms=osGetTime();return true;}
     a->ndsp_ready=true;
     a->pcm=linearAlloc(MW_MOVIE_AUDIO_QUEUES*MW_MOVIE_AUDIO_BLOCK_BYTES);
     if(!a->pcm){mw_movie_audio_stop(a);return false;}
-    ndspChnReset(0);ndspChnSetInterp(0,NDSP_INTERP_LINEAR);ndspChnSetRate(0,(float)movie->sample_rate);ndspChnSetFormat(0,NDSP_FORMAT_STEREO_PCM16);
-    float mix[12]={1,1};ndspChnSetMix(0,mix);
+    ndspChnReset(channel);ndspChnSetInterp(channel,NDSP_INTERP_LINEAR);ndspChnSetRate(channel,(float)movie->sample_rate);ndspChnSetFormat(channel,NDSP_FORMAT_STEREO_PCM16);
+    float mix[12]={1,1};ndspChnSetMix(channel,mix);
     a->worker=threadCreate(fill_worker,a,16*1024,0x38,-2,false);
     if(!a->worker){mw_movie_audio_stop(a);return false;}
     return true;
 }
+bool mw_movie_audio_start(MwMovieAudio *a,MwMovie *movie){return start(a,movie,NULL,0);}
+bool mw_movie_audio_start_shared(MwMovieAudio *a,MwMovie *movie,const MwMovieAudio *owner,unsigned channel){return owner&&start(a,movie,owner,channel);}
 
 bool mw_movie_audio_update(MwMovieAudio *a)
 {
@@ -70,7 +74,7 @@ bool mw_movie_audio_update(MwMovieAudio *a)
             if(!s)break;
             unsigned i=(unsigned)(s-a->slots);memset(&s->wave,0,sizeof(s->wave));
             s->wave.data_vaddr=a->pcm+i*MW_MOVIE_AUDIO_BLOCK_BYTES;s->wave.nsamples=s->frames;
-            ndspChnWaveBufAdd(0,&s->wave);s->state=SLOT_QUEUED;++a->next_queue_block;++queued;
+            ndspChnWaveBufAdd(a->channel,&s->wave);s->state=SLOT_QUEUED;++a->next_queue_block;++queued;
             if(!a->started){a->started=true;a->wall_start_ms=osGetTime();a->paused_ms=0;}
         }
     }
@@ -91,8 +95,8 @@ uint64_t mw_movie_audio_played_samples(MwMovieAudio *a)
     }
     LightLock_Lock(&a->lock);played=a->completed_samples;
     for(unsigned attempt=0;attempt<2;attempt++){
-        u16 seq=ndspChnGetWaveBufSeq(0);u32 pos=ndspChnGetSamplePos(0);
-        if(seq!=ndspChnGetWaveBufSeq(0))continue;
+        u16 seq=ndspChnGetWaveBufSeq(a->channel);u32 pos=ndspChnGetSamplePos(a->channel);
+        if(seq!=ndspChnGetWaveBufSeq(a->channel))continue;
         for(unsigned i=0;i<MW_MOVIE_AUDIO_QUEUES;i++){
             MwMovieAudioSlot *s=&a->slots[i];
             if(s->state!=SLOT_QUEUED||s->wave.sequence_id!=seq)continue;
@@ -129,7 +133,7 @@ void mw_movie_audio_pause(MwMovieAudio *a,bool paused)
         uint64_t duration=now-a->pause_start_ms;a->paused_ms+=duration;
         if(a->audio_done)a->tail_start_ms+=duration;
     }
-    a->paused=paused;if(a->ndsp_ready)ndspChnSetPaused(0,paused);
+    a->paused=paused;if(a->ndsp_ready)ndspChnSetPaused(a->channel,paused);
 }
 void mw_movie_audio_stop(MwMovieAudio *a)
 {
@@ -138,7 +142,7 @@ void mw_movie_audio_stop(MwMovieAudio *a)
         LightLock_Lock(&a->lock);a->worker_stop=true;LightLock_Unlock(&a->lock);LightEvent_Signal(&a->wake);
         threadJoin(a->worker,UINT64_MAX);threadFree(a->worker);
     }
-    if(a->ndsp_ready){ndspChnWaveBufClear(0);ndspChnReset(0);ndspExit();}
+    if(a->ndsp_ready){ndspChnWaveBufClear(a->channel);ndspChnReset(a->channel);if(a->owns_ndsp)ndspExit();}
     if(a->pcm)linearFree(a->pcm);
     memset(a,0,sizeof(*a));
 }

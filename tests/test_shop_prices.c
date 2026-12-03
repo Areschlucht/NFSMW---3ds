@@ -29,6 +29,13 @@ int main(void){
  assert(mw_shop_unlock_apply(&bank,4,3,1)&&bank.records[4][0]==3&&bank.records[4][4]==1);
  MwShopUnlockBank saved_bank=bank;assert(!mw_shop_unlock_apply(&bank,57,2,1)&&!memcmp(&bank,&saved_bank,sizeof(bank)));
  bool applied=false;assert(mw_shop_award_upgrade(&bank,"engine",2,&applied)&&applied&&bank.records[8][0]==2);
+ int32_t global=99;uint32_t quote_cost=99;
+ assert(mw_shop_performance_global_level(4,2,1,&global)&&global==3);
+ assert(mw_shop_performance_global_level(0,3,1,&global)&&global==1);
+ global=99;assert(!mw_shop_performance_global_level(4,5,1,&global)&&global==99);
+ assert(!mw_shop_performance_global_level(4,2,0,&global)&&global==99);
+ assert(!mw_shop_performance_global_level(4,2,3,&global)&&global==99);
+ assert(mw_shop_performance_vehicle_price(&p,4,4,2,&global,&quote_cost)==1&&global==2&&quote_cost==5000);
  assert(mw_shop_award_upgrade(&bank,"decals",1,&applied)&&applied&&bank.records[44][0]==1);
  assert(mw_shop_award_upgrade(&bank,"decals",2,&applied)&&applied&&bank.records[46][0]==2);
  assert(mw_shop_award_upgrade(&bank,"decals",3,&applied)&&applied&&bank.records[48][0]==3);

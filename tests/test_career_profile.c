@@ -8,6 +8,9 @@
 static MwCareerProfile current,trial,loaded,offer_before,full,before,sentinel;
 static unsigned char encoded[MW_CAREER_PROFILE_SAVE_BYTES],again[MW_CAREER_PROFILE_SAVE_BYTES],bad[MW_CAREER_PROFILE_SAVE_BYTES];
 static unsigned char legacy_encoded[MW_CAREER_PROFILE_LEGACY_SAVE_BYTES];
+static unsigned char v2_encoded[MW_CAREER_PROFILE_V2_SAVE_BYTES];
+static MwCareerProfile purchase_current,purchase_trial,purchase_loaded,purchase_sentinel;
+static MwPerformanceProfile prepared,prepared_sentinel,assembled;
 static uint32_t crc(const unsigned char *p,size_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
 static void put(unsigned char *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(unsigned char)(v>>(8*i));}
 static void *read_file(const char *path,size_t *bytes){FILE *f=fopen(path,"rb");assert(f&&fseek(f,0,SEEK_END)==0);long n=ftell(f);assert(n>0);rewind(f);void *data=malloc((size_t)n);assert(data&&fread(data,1,(size_t)n,f)==(size_t)n&&fclose(f)==0);*bytes=(size_t)n;return data;}
@@ -50,8 +53,60 @@ static void legacy_copy(void){
     memcpy(legacy_encoded,encoded,sizeof(legacy_encoded));put(legacy_encoded+4,1);put(legacy_encoded+8,sizeof(legacy_encoded));
     memset(legacy_encoded+112,0,16);put(legacy_encoded+12,crc(legacy_encoded+16,sizeof(legacy_encoded)-16));
 }
+static void v2_copy(void){
+    memcpy(v2_encoded,encoded,sizeof(v2_encoded));put(v2_encoded+4,2);put(v2_encoded+8,sizeof(v2_encoded));
+    put(v2_encoded+116,576);put(v2_encoded+124,0);put(v2_encoded+12,crc(v2_encoded+16,sizeof(v2_encoded)-16));
+}
+static void performance_transactions(const MwCareerProfileSources *p){
+    purchase_current=current;assert(current.performance_present&&current.performance_car_mask==1);
+    assert(mw_career_profile_performance(&current,p,0,&assembled));
+    for(unsigned type=0;type<7;type++)assert(assembled.levels[type]==0);
+    MwCareerPerformanceQuote quote;unsigned selected=7,locked=7;
+    for(unsigned type=0;type<7;type++){
+        if(mw_career_profile_performance_quote(&current,p,0,type,1,&quote)){
+            if(quote.unlocked&&quote.cost&&quote.cost<=current.ledger.cash&&selected==7)selected=type;
+            if(!quote.unlocked)locked=type;
+        }
+    }
+    assert(selected<7&&locked<7&&mw_career_profile_performance_quote(&current,p,0,selected,1,&quote));
+    uint32_t cost=quote.cost,levels[7]={0};levels[selected]=1;
+    assert(mw_career_profile_buy_performance(&current,p,0,selected,1,&purchase_trial,&prepared));
+    assert(current.ledger.cash==purchase_current.ledger.cash&&purchase_trial.ledger.cash==current.ledger.cash-cost&&purchase_trial.generation==current.generation+1);
+    assert(purchase_trial.performance_levels[0][selected]==1&&prepared.physical_key==quote.physical_key);
+    assert(mw_performance_bank_assemble(p->performance,quote.physical_key,levels,&assembled)&&!memcmp(&assembled,&prepared,sizeof(assembled)));
+    assert(mw_career_profile_save(&purchase_trial,p,encoded,sizeof(encoded))&&mw_career_profile_load(&purchase_loaded,p,71,encoded,sizeof(encoded)));
+    assert(purchase_loaded.performance_levels[0][selected]==1&&purchase_loaded.ledger.cash==current.ledger.cash-cost);
+    assert(mw_career_profile_performance(&purchase_loaded,p,0,&assembled)&&!memcmp(&prepared,&assembled,sizeof(prepared)));
+    /* A loaded version2 bank remains known, while missing performance history
+       stays absent and is not silently turned into a stock installation. */
+    v2_copy();assert(mw_career_profile_load(&purchase_loaded,p,71,v2_encoded,sizeof(v2_encoded))&&purchase_loaded.unlocks_present&&!purchase_loaded.performance_present);
+    assert(!mw_career_profile_performance_quote(&purchase_loaded,p,0,selected,1,&quote));
+    assert(mw_career_profile_save(&purchase_loaded,p,again,sizeof(again))&&mw_career_profile_load(&purchase_loaded,p,71,again,sizeof(again))&&!purchase_loaded.performance_present);
+    memset(&purchase_sentinel,0x5a,sizeof(purchase_sentinel));memset(&prepared_sentinel,0x5a,sizeof(prepared_sentinel));
+    /* Insufficient/signed-invalid wallet, locked package, stock0, duplicate
+       purchase and unowned/preset car reject both logical and physical output. */
+    purchase_current=current;purchase_current.ledger.cash=cost-1;
+    assert(!mw_career_profile_buy_performance(&purchase_current,p,0,selected,1,&purchase_sentinel,&prepared_sentinel));
+    purchase_current.ledger.cash=0x80000000u;
+    assert(!mw_career_profile_buy_performance(&purchase_current,p,0,selected,1,&purchase_sentinel,&prepared_sentinel));
+    assert(!mw_career_profile_buy_performance(&current,p,0,locked,1,&purchase_sentinel,&prepared_sentinel));
+    assert(!mw_career_profile_buy_performance(&current,p,0,selected,0,&purchase_sentinel,&prepared_sentinel));
+    assert(!mw_career_profile_buy_performance(&purchase_trial,p,0,selected,1,&purchase_sentinel,&prepared_sentinel));
+    assert(!mw_career_profile_buy_performance(&current,p,24,selected,1,&purchase_sentinel,&prepared_sentinel));
+    for(size_t i=0;i<sizeof(purchase_sentinel);i++)assert(((unsigned char *)&purchase_sentinel)[i]==0x5a);
+    for(size_t i=0;i<sizeof(prepared_sentinel);i++)assert(((unsigned char *)&prepared_sentinel)[i]==0x5a);
+    /* Exact affordability, failed outer save and reloading the old profile
+       never publish half an installation or half a debit. */
+    purchase_current=current;purchase_current.ledger.cash=cost;
+    assert(mw_career_profile_buy_performance(&purchase_current,p,0,selected,1,&purchase_trial,&prepared)&&purchase_trial.ledger.cash==0);
+    assert(!mw_career_profile_save(&purchase_trial,p,bad,sizeof(bad)-1));
+    roundtrip(&current,p);assert(!loaded.performance_levels[0][selected]&&loaded.ledger.cash==current.ledger.cash);
+}
 int main(int argc,char **argv){
-    assert(argc==9);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes,nch_bytes,nsb_bytes,nsa_bytes;
+    assert(argc==12);size_t nfc_bytes,ncp_bytes,nrp_bytes,nvc_bytes,ncb_bytes,nch_bytes,nsb_bytes,nsa_bytes,nsp_bytes,nup_bytes,npb_bytes;
+    void *nsp=read_file(argv[9],&nsp_bytes),*nup=read_file(argv[10],&nup_bytes),*npb=read_file(argv[11],&npb_bytes);
+    MwShopPrices prices;MwUpgradeParts parts;MwPerformanceBank performance;
+    assert(mw_shop_prices_open(&prices,nsp,nsp_bytes)&&mw_upgrade_parts_open(&parts,nup,nup_bytes)&&mw_performance_bank_open(&performance,npb,npb_bytes));
     void *nsb=read_file(argv[7],&nsb_bytes),*nsa=read_file(argv[8],&nsa_bytes);MwShopBaseline baseline;MwShopAwards awards;
     assert(mw_shop_baseline_open(&baseline,nsb,nsb_bytes)&&mw_shop_awards_open(&awards,nsa,nsa_bytes));
     void *nch=read_file(argv[6],&nch_bytes);MwCareerSeriesPack series;assert(mw_career_series_open(&series,nch,nch_bytes));
@@ -59,7 +114,7 @@ int main(int argc,char **argv){
     void *nfc=read_file(argv[1],&nfc_bytes),*ncp=read_file(argv[2],&ncp_bytes),*nrp=read_file(argv[3],&nrp_bytes),*nvc=read_file(argv[4],&nvc_bytes);
     MwCareerPack opening_pack;MwCareerProgressionPack progression;MwCareerRewardsPack rewards;MwVehicleCatalog catalog;
     assert(mw_career_pack_open(&opening_pack,nfc,nfc_bytes)&&mw_career_progression_open(&progression,ncp,ncp_bytes)&&mw_career_rewards_pack_open(&rewards,nrp,nrp_bytes)&&mw_vehicle_catalog_open(&catalog,nvc,nvc_bytes));
-    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.series=&series,.rivals=&rivals,.baseline=&baseline,.awards=&awards};
+    MwCareerProfileSources sources={.garage={&opening_pack,&catalog,&rewards},.progression=&progression,.series=&series,.rivals=&rivals,.baseline=&baseline,.awards=&awards,.prices=&prices,.upgrade_parts=&parts,.performance=&performance};
     MwCareer opening=first_purchase(&opening_pack);unsigned char old_opening[128],unchanged_opening[128];assert(mw_career_save(&opening,&opening_pack,old_opening,sizeof(old_opening)));
     assert(mw_career_profile_start(&current,&sources,&opening,1,0x12345678));roundtrip(&current,&sources);
     assert(current.ledger.cash==4000&&current.ledger.current_bin==15&&current.garage.count==1&&current.garage.selected==0);
@@ -79,6 +134,7 @@ int main(int argc,char **argv){
     MwShopUnlockBank expected;mw_shop_unlock_default(&expected);assert(mw_shop_baseline_apply_parts(&baseline,&awards,15,&expected,&expected));
     assert(!memcmp(expected.records,current.unlocks.records,sizeof(expected.records))&&!memcmp(expected.maximum,current.unlocks.maximum,sizeof(expected.maximum)));
     assert(!mw_career_profile_enter_initial_bin(&current,&sources,&trial));
+    performance_transactions(&sources);
     MwCareerGarageCar car;uint32_t handle;
     assert(mw_career_garage_get(&current.garage,0,&car)&&car.kind==MW_GARAGE_FACTORY&&!strcmp(car.car.model,"COBALTSS")&&car.frontend_key==opening.owned_car&&car.filter_bits==0x000f0002);
     assert(!mw_career_garage_get(&current.garage,1,&car));
@@ -179,7 +235,7 @@ int main(int argc,char **argv){
     roundtrip(&current,&sources);memset(&sentinel,0x5a,sizeof(sentinel));full=sentinel;
     assert(!mw_career_profile_load(&sentinel,&sources,72,encoded,sizeof(encoded))&&!memcmp(&sentinel,&full,sizeof(full)));
     for(unsigned i=0;i<sizeof(encoded);i+=31){memcpy(bad,encoded,sizeof(bad));bad[i]^=1;reject(&sources);}
-    const unsigned lengths[]={0,128,2176,3200,22527,22528,23103};
+    const unsigned lengths[]={0,128,2176,3200,22527,22528,23103,23104,23551};
     for(unsigned i=0;i<sizeof(lengths)/sizeof(*lengths);i++)assert(!mw_career_profile_load(&sentinel,&sources,71,encoded,lengths[i])&&!memcmp(&sentinel,&full,sizeof(full)));
     /* Fully recomputed outer CRC cannot invent a read message/unlocked bin. */
     memcpy(bad,encoded,sizeof(bad));put(bad+80,current.challenge_read|1u);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
@@ -201,6 +257,12 @@ int main(int argc,char **argv){
         fix_section(MW_CAREER_PROFILE_LEGACY_SAVE_BYTES,576);reject(&sources);
     }
     memcpy(bad,encoded,sizeof(bad));put(bad+120,0);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
+    const unsigned installed_offsets[]={16,20,24,28,32,39};
+    for(unsigned i=0;i<sizeof(installed_offsets)/sizeof(*installed_offsets);i++){
+        memcpy(bad,encoded,sizeof(bad));bad[MW_CAREER_PROFILE_V2_SAVE_BYTES+installed_offsets[i]]^=0x80;
+        fix_section(MW_CAREER_PROFILE_V2_SAVE_BYTES,448);reject(&sources);
+    }
+    memcpy(bad,encoded,sizeof(bad));put(bad+124,0);put(bad+12,crc(bad+16,sizeof(bad)-16));reject(&sources);
     /* A late legacy save remains usable with unknown bank history; it is not
        reconstructed from the saved bin or sorted won-event list. */
     legacy_copy();assert(mw_career_profile_load(&loaded,&sources,71,legacy_encoded,sizeof(legacy_encoded))&&!loaded.unlocks_present);
@@ -209,6 +271,6 @@ int main(int argc,char **argv){
        accepted. Reloading its old file contains neither half of a new claim. */
     assert(mw_career_profile_save(&offer_before,&sources,bad,sizeof(bad))&&mw_career_profile_load(&loaded,&sources,71,bad,sizeof(bad)));
     assert(loaded.garage.count==1&&loaded.ledger.cash==15000&&!loaded.rewards.selected_mask);
-    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);free(nch);free(nsb);free(nsa);
+    free(nfc);free(ncp);free(nrp);free(nvc);free(ncb);free(nch);free(nsb);free(nsa);free(nsp);free(nup);free(npb);
     puts("career profile: opening purchase, source race/reward flow, full preset ownership+cash once, combined Alias save, capacity and cross-component rollback PASS");return 0;
 }
