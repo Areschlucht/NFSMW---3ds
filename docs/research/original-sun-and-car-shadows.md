@@ -44,8 +44,16 @@ into+0xC8. Existing privately decoded original textures are:
 
 DrawAmbientShadow802D0670 consumes+0xC4 and emits actual textured strips using
 exBeginStrip8010E928/exAddVertex8010E908/exAddColour8010E8C8/exAddUV8010E8E8.
-DrawKeithProjShadow802CFA88 consumes+0xC8. Its projection uses original collision
-geometry, convex_hull802CEEBC and smooth_shadow_corners802CF220. Those providers,
+DrawKeithProjShadow starts at802CF720 and consumes+0xC8;802CFA88 is an
+interior strip-draw address. Its base outline is the authored16-point
+PointCloud804374F8, scaled by the source dimensions and actual car matrix.
+It projects along the selected source light direction and uses the world
+terrain collider in convex_hull802CEEBC, followed by
+smooth_shadow_corners802CF220. It is not a silhouette extracted from the car's
+collision mesh. The source entry/caller gates admit near-LOD stock player
+cars in gameflow6 while excluding frontend flow3, traffic usage2 and the
+helicopter type4. Complete source-executed gate/geometry validation is still
+needed before runtime integration. Those providers,
 ground sampling, altitude/edge fading, strip clipping and draw-state consumers
 still need ports before claiming original shadow rendering. A generic flattened
 car mesh or blob would not reproduce that source system.
