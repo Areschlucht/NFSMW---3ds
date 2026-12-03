@@ -24,6 +24,7 @@ void mw_player_shadow_reset(MwPlayerShadow *p)
     if(!p)return;
     p->state=(MwOriginalAmbientShadowState){.world={.y_offset=.02500000037252903f}};
     memset(&p->geometry,0,sizeof(p->geometry));p->last_app=NULL;p->last_ticks=0;p->owner_seen=false;p->ground_admitted=false;
+    memset(&p->frontend_geometry,0,sizeof(p->frontend_geometry));
 }
 void mw_player_shadow_close(MwPlayerShadow *p)
 {
@@ -81,6 +82,24 @@ bool mw_player_shadow_draw(MwPlayerShadow *p,MwDrivingApp *app,const MwDrivingAp
     if(!mw_original_ambient_shadow_default_scale(scale)||!mw_original_ambient_shadow_bind_matrices(&in,incoming,scale))return false;
     Ground query={.terrain={terrain.triangles,terrain.count}};MwOriginalAmbientShadowGeometry geometry;
     if(!mw_original_ambient_shadow_produce(&state,&in,ground,&query,&geometry)||(!admitted&&!query.first_hit))return false;
-    if(!mw_ambient_shadow_render_draw(&p->renderer,&geometry,config))return false;
+    MwAmbientShadowRenderConfig draw_config=*config;memcpy(draw_config.car_position_source,in.position_source,12);
+    if(!mw_ambient_shadow_render_draw(&p->renderer,&geometry,&draw_config))return false;
     p->state=state;p->geometry=geometry;p->last_app=app;p->last_ticks=view->ticks;p->owner_seen=true;p->ground_admitted=true;return true;
+}
+bool mw_player_shadow_draw_frontend(MwPlayerShadow *p,const float render[16],const MwAmbientShadowRenderConfig *config)
+{
+    if(!p||!p->ready||!render||!config)return false;
+    if(!p->model_ready)return true;
+    MwOriginalAmbientShadowInput in={.sun=&p->midday,.game_flow=3,.source_car_type=p->bounds.source_car_type,
+        .type4_scale=.4300000071525574f,.texture_present=p->renderer.ready};
+    memcpy(in.position_source,render+12,12);
+    memcpy(in.bounds_min,p->bounds.minimum_source,12);memcpy(in.bounds_max,p->bounds.maximum_source,12);
+    float incoming[16],scale[16];memcpy(incoming,render,sizeof(incoming));
+    incoming[12]=incoming[13]=incoming[14]=0;
+    if(!mw_original_ambient_shadow_default_scale(scale)||!mw_original_ambient_shadow_bind_matrices(&in,incoming,scale))return false;
+    MwOriginalAmbientShadowState state={0};MwOriginalAmbientShadowGeometry geometry;
+    MwAmbientShadowRenderConfig draw_config=*config;memcpy(draw_config.car_position_source,in.position_source,12);
+    if(!mw_original_ambient_shadow_produce(&state,&in,NULL,NULL,&geometry)||
+       !mw_ambient_shadow_render_draw(&p->renderer,&geometry,&draw_config))return false;
+    p->frontend_geometry=geometry;return true;
 }

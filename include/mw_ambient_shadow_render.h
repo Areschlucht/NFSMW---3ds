@@ -17,6 +17,9 @@ typedef struct {
     int projection_location,model_location,lighting_location;
     const C3D_Mtx *projection,*view;
     float viewer_origin[3],world_scale;
+    /* Actual camera eye and CarScale translation in original world units.
+       The player/frontend bridge binds the latter from its admitted matrix. */
+    float eye_source[3],car_position_source[3];
 } MwAmbientShadowRenderConfig;
 /* Zero initialize. Loading phase only; close only after caller GPU fence.
  * Existing ready owner is preserved on malformed file/allocation failure. */
@@ -24,12 +27,14 @@ bool mw_ambient_shadow_render_open(MwAmbientShadowRender *,const char *carshadow
 void mw_ambient_shadow_render_close(MwAmbientShadowRender *);
 /* Pure bounded source->GPU vertex preparation. No SDK call/allocation/I/O.
  * Original world sourceXYZ maps viewer=(X,Z,-Y), then origin/scale. SourceUV
- * uses the same V=1-v adaptation as the existing NFM loader. Transactional. */
+ * uses the same V=1-v adaptation as the existing NFM loader. Vertex color
+ * includes original strip conversion and psModulate primary scaling.
+ * Transactional. */
 bool mw_ambient_shadow_render_pack(const MwOriginalAmbientShadowGeometry *,const float viewer_origin[3],
     float world_scale,NfsVertex out[MW_AMBIENT_SHADOW_RENDER_VERTICES]);
 /* Draw only a fully produced original shadow, inside SYNCDRAW frame. Binds
  * main vehicle program/attributes/buffer and unlit lighting(1,0), alpha-test
- * off, GREATER depth/color-write-only and SRCALPHA/INVSRCALPHA blending.
+ * off, GEQUAL reversed depth/color-write-only and SRCALPHA/INVSRCALPHA blending.
  * Does not touch RGB treatment/grade stages. Sets stage0 alpha constant for
  * the current shader's opaque output, then restores Texture0*PRIMARY_COLOR.
  * Caller restores vehicle lighting and any later material/depth policy. */

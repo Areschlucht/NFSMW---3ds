@@ -63,7 +63,14 @@ int main(int argc,char **argv)
     assert(!mw_player_shadow_model(&owner,"UNSUPPORTED",1)&&!owner.model_ready);
     const char *models[]={"BMWM3GTRE46","COBALTSS","GTI","IS300","PUNTO"};
     const uint32_t ids[]={41,68,62,47,74};
-    for(unsigned i=0;i<5;i++)assert(mw_player_shadow_model(&owner,models[i],file_scene_crc(root,models[i]))&&owner.model_ready&&owner.bounds.source_car_type==ids[i]);
+    for(unsigned i=0;i<5;i++){
+        assert(mw_player_shadow_model(&owner,models[i],file_scene_crc(root,models[i]))&&owner.model_ready&&owner.bounds.source_car_type==ids[i]);
+        terrain_ready=false;draws=flushes=0;
+        assert(mw_player_shadow_draw_frontend(&owner,view.render_matrix_original,&config)&&draws==3);
+        assert(owner.frontend_geometry.strip_mask==7&&owner.frontend_geometry.queries==0&&owner.frontend_geometry.rgba==0x6e808080u);
+        for(unsigned v=0;v<16;v++)assert(owner.frontend_geometry.positions_source[v][2]==0);
+        assert(!owner.owner_seen&&!owner.ground_admitted&&owner.state.world.y_offset==.025f);
+    }
     mw_player_shadow_close(&owner);assert(!owner.ready&&!owner.sun_bytes&&!owner.bounds_bytes&&!allocated&&!texture_live);
     puts("player shadow bridge: actual source files, first-ground admission, reset and transactional publication PASS");return 0;
 }

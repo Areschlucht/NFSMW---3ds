@@ -1,8 +1,15 @@
 #include "mw_ambient_shadow_render.h"
+#include "mw_original_strip_colour.h"
+#include "mw_original_shadow_view_bias.h"
 #include <tex3ds.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef NFS_QA_SHADOW
+/* Isolated pixel diagnosis only:1 skip in caller,2 hide player in caller,
+   4 bypass depth,8 full source-texture alpha. Never enabled by default builds. */
+extern unsigned mw_shadow_diagnostic_mode;
+#endif
 _Static_assert(sizeof(NfsVertex)==48,"Expected existing main vehicle vertex format");
 static bool finite_array(const float *p,unsigned n)
 {if(!p)return false;for(unsigned i=0;i<n;i++)if(!isfinite(p[i]))return false;return true;}
@@ -33,7 +40,8 @@ bool mw_ambient_shadow_render_pack(const MwOriginalAmbientShadowGeometry *g,cons
 {
     if(!g||!out||!finite_array(origin,3)||!isfinite(scale)||scale<=0||g->strip_mask&~7u)return false;
     NfsVertex packed[24];unsigned at=0;
-    float color[4]={(float)((g->rgba>>16)&255)/255,(float)((g->rgba>>8)&255)/255,(float)(g->rgba&255)/255,(float)(g->rgba>>24)/255};
+    uint32_t primary=mw_original_strip_modulate_rgba(g->rgba);
+    float color[4]={(float)(primary>>24)/255,(float)((primary>>16)&255)/255,(float)((primary>>8)&255)/255,(float)(primary&255)/255};
     for(unsigned row=0;row<3;row++)for(unsigned col=0;col<4;col++)for(unsigned next=0;next<2;next++){
         unsigned i=row*4+col+next*4;
         if(!finite_array(g->positions_source[i],3)||!finite_array(g->uv[i],2))return false;
@@ -52,19 +60,29 @@ bool mw_ambient_shadow_render_draw(MwAmbientShadowRender *r,const MwOriginalAmbi
     if(!r||!r->ready||!r->vertices||!g||!c||!c->program||!c->attributes||!c->projection||!c->view||
        c->projection_location<0||c->model_location<0||c->lighting_location<0||g->strip_mask&~7u)return false;
     if(!g->strip_mask)return true;
+    float bias;
+    if(!mw_original_shadow_view_bias(c->eye_source,c->car_position_source,&bias))return false;
+    C3D_Mtx shadow_view=*c->view;
+    for(unsigned row=0;row<3;row++)for(unsigned col=0;col<4;col++)shadow_view.r[row].c[col]*=bias;
     if(!mw_ambient_shadow_render_pack(g,c->viewer_origin,c->world_scale,r->vertices))return false;
     GSPGPU_FlushDataCache(r->vertices,sizeof(NfsVertex)*24);
     C3D_BindProgram(c->program);C3D_SetAttrInfo(c->attributes);C3D_SetBufInfo(&r->buffer);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,c->projection_location,c->projection);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,c->model_location,c->view);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,c->model_location,&shadow_view);
     C3D_FVUnifSet(GPU_VERTEX_SHADER,c->lighting_location,1,0,0,0);
     C3D_CullFace(GPU_CULL_NONE);C3D_AlphaTest(false,GPU_ALWAYS,0);
-    C3D_DepthTest(true,GPU_GREATER,GPU_WRITE_COLOR);
+    C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_COLOR);
+#ifdef NFS_QA_SHADOW
+    if(mw_shadow_diagnostic_mode&4u)C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+#endif
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
     C3D_TexBind(0,&r->texture);
     C3D_TexEnv *env=C3D_GetTexEnv(0);
     C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_MODULATE);
-    C3D_TexEnvColor(env,(g->rgba&0xff000000u)|0x00808080u);
+    C3D_TexEnvColor(env,((mw_original_strip_modulate_rgba(g->rgba)&255u)<<24)|0x00808080u);
+#ifdef NFS_QA_SHADOW
+    if(mw_shadow_diagnostic_mode&8u)C3D_TexEnvColor(env,0xff808080u);
+#endif
     for(unsigned strip=0;strip<3;strip++)if(g->strip_mask&(1u<<strip))C3D_DrawArrays(GPU_TRIANGLE_STRIP,strip*8,8);
     /* DrawArrays flushes the stage's dirty bit. Reacquire it so this restore
        reaches the GPU before the next vehicle draw, rather than only changing

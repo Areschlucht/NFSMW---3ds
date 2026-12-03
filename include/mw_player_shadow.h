@@ -8,6 +8,7 @@ typedef struct {
     MwOriginalSun sun;MwOriginalSunProfile midday;
     MwHeaderBounds bounds;MwOriginalAmbientShadowState state;
     MwOriginalAmbientShadowGeometry geometry;
+    MwOriginalAmbientShadowGeometry frontend_geometry;
     unsigned char *sun_bytes,*bounds_bytes;
     char root[192],model_id[16];
     const MwDrivingApp *last_app;uint64_t last_ticks;
@@ -30,6 +31,10 @@ void mw_player_shadow_reset(MwPlayerShadow *);
  * First actual center ground hit is mandatory. No per-frame allocation/I/O.
  * CPU owner state/geometry publish only after successful complete GPU draw. */
 bool mw_player_shadow_draw(MwPlayerShadow *,MwDrivingApp *,const MwDrivingAppView *,const MwAmbientShadowRenderConfig *);
+/* Original gameflow3 branch: floor at sourceZ0, no physics/collider query.
+ * Supply the actual unnormalized frontend car placement, before the NFM
+ * center/extent adapter. Shares the single renderer: one path per frame. */
+bool mw_player_shadow_draw_frontend(MwPlayerShadow *,const float render_source[16],const MwAmbientShadowRenderConfig *);
 /* Caller fences GPU first; releases source files/cached texture/linear buffer. */
 void mw_player_shadow_close(MwPlayerShadow *);
 #endif

@@ -75,6 +75,9 @@ static MwVisualTreatment visual_treatment;
 #ifdef NFS_ORIGINAL_AMBIENT_SHADOW
 #include "mw_player_shadow.h"
 static MwPlayerShadow player_shadow;
+#ifdef NFS_QA_SHADOW
+unsigned mw_shadow_diagnostic_mode;
+#endif
 #endif
 #ifdef NFS_STREAMED_WORLD
 #include "streamed_world.h"
@@ -1468,11 +1471,20 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_loc,&projection);
 #ifdef NFS_ORIGINAL_AMBIENT_SHADOW
         if(screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending){
+#ifdef NFS_QA_SHADOW
+            if(!(mw_shadow_diagnostic_mode&1u)){
+#endif
             MwAmbientShadowRenderConfig config={.program=&program,.attributes=&car_attributes,
                 .projection_location=projection_loc,.model_location=model_loc,.lighting_location=lighting_loc,
                 .projection=&projection,.view=&view,.world_scale=road.scale};
             memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
+            config.eye_source[0]=chase.eye[0]+road.origin[0];
+            config.eye_source[1]=-(chase.eye[2]+road.origin[2]);
+            config.eye_source[2]=chase.eye[1]+road.origin[1];
             (void)mw_player_shadow_draw(&player_shadow,source_player,&source_player_view,&config);
+#ifdef NFS_QA_SHADOW
+            }
+#endif
         }
 #endif
         C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
@@ -1486,6 +1498,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_Scale(&model,road.car_half_extent*scale,road.car_half_extent*scale,road.car_half_extent*scale);
         }
         C3D_Mtx combined;Mtx_Multiply(&combined,&view,&model);
+#ifdef NFS_QA_SHADOW
+        if(!(mw_shadow_diagnostic_mode&2u))
+#endif
         if(screen!=NIS||!draw_nis_actor(&body,&wheel_rig,motion,(uintptr_t)car,&view))draw_car(&combined,motion,car->steering,false);
         if(opening_actors.prepared){
             for(unsigned i=0;i<opening_actors.race.count;i++){
@@ -1517,6 +1532,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         if(screen==DRIVE)draw_destination_markers(&view);
     } else {
         C3D_Mtx environment;
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        C3D_Mtx frontend_view,frontend_car_world;
+#endif
         MwFrontendSceneCamera original_camera;MwFrontendScenePlacement placement;
         const char *camera_name=screen==GARAGE||frontend_page==FE_CAR_BROWSER?"angle19":frontend_platform_id==1?"angle_final_career_safehouse":frontend_platform_id==2?"angle_final_customization_shop":frontend_platform_id==3?"angle_carlot_car_select":frontend_page==FE_CHALLENGE?"angle_challengeseries":frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES?"angle99":"angle3";
         const unsigned garage_types[]={1,2,3,5};
@@ -1540,6 +1558,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_RotateY(&local,C3D_AngleFromDegrees(placement.car_rotation_degrees[2])+(screen==GARAGE?rotation:0),true);
             Mtx_RotateZ(&local,-C3D_AngleFromDegrees(placement.car_rotation_degrees[1]),true);
             Mtx_RotateX(&local,C3D_AngleFromDegrees(placement.car_rotation_degrees[0]),true);
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+            frontend_view=view;frontend_car_world=local;
+#endif
             Mtx_Translate(&local,body.source_center[0],body.source_center[1],body.source_center[2],true);
             Mtx_Scale(&local,road.car_half_extent,road.car_half_extent,road.car_half_extent);
             Mtx_Multiply(&model,&view,&local);
@@ -1568,6 +1589,31 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             }
             C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
         }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        if(source_view){
+            bool draw_shadow=true;
+#ifdef NFS_QA_SHADOW
+            draw_shadow=!(mw_shadow_diagnostic_mode&1u);
+#endif
+            if(draw_shadow){
+                static const unsigned axis[3]={0,2,1};static const float sign[3]={1,1,-1};
+                float original[16]={0};original[15]=1;
+                for(unsigned row=0;row<3;row++){
+                    original[12+axis[row]]=sign[row]*frontend_car_world.r[row].w;
+                    for(unsigned col=0;col<3;col++)original[axis[col]*4+axis[row]]=sign[row]*sign[col]*frontend_car_world.r[row].c[3-col];
+                }
+                MwAmbientShadowRenderConfig config={.program=&program,.attributes=&car_attributes,
+                    .projection_location=projection_loc,.model_location=model_loc,.lighting_location=lighting_loc,
+                    .projection=&projection,.view=&frontend_view,.world_scale=1};
+                memcpy(config.eye_source,original_camera.eye,sizeof(config.eye_source));
+                (void)mw_player_shadow_draw_frontend(&player_shadow,original,&config);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
+            }
+        }
+#endif
+#ifdef NFS_QA_SHADOW
+        if(!(mw_shadow_diagnostic_mode&2u))
+#endif
         draw_car(&model,motion,garage_steering,true);
         if(frontend_platform.loaded&&frontend_logo_ready){
             static const Tex3DS_SubTexture sub={.width=256,.height=64,.left=0,.top=1,.right=1,.bottom=0};
@@ -3066,6 +3112,10 @@ int main(void)
         u64 qa_now=osGetTime();
         if(qa_now-qa_last_trace>=500){
             qa_last_trace=qa_now;StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
+#ifdef NFS_QA_SHADOW
+            FILE *control=fopen(ROOT "qa-shadow-mode.txt","r");
+            if(control){unsigned mode;if(fscanf(control,"%u",&mode)==1&&mode<16)mw_shadow_diagnostic_mode=mode;fclose(control);}
+#endif
             float visual_ms=0;
 #if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
             visual_ms=visual_reference.milliseconds;

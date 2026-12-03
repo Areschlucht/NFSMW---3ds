@@ -14,7 +14,7 @@ def main(sun,bounds):
             shutil.copyfile(Path(bounds)/model/'body.nhb',private/'shadow-bounds'/(model+'.nhb'))
         binary=Path(td)/'test-player-shadow'
         sources=[root/'source_rockport'/s for s in ('mw_player_shadow.c','mw_ambient_shadow_render.c')]
-        sources += [root/'source_bmw'/s for s in ('mw_original_ambient_shadow.c','mw_original_sun.c','mw_header_bounds.c','mw_gekko_math.c','mw_nis_director.c','mw_nis.c')]
+        sources += [root/'source_bmw'/s for s in ('mw_original_ambient_shadow.c','mw_original_strip_colour.c','mw_original_shadow_view_bias.c','mw_original_sun.c','mw_header_bounds.c','mw_gekko_math.c','mw_nis_director.c','mw_nis.c')]
         subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-pedantic','-ffp-contract=off',
             '-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie','-I'+str(root/'tests/ambient_shadow_render_mock'),
             '-I'+str(root/'include'),str(root/'tests/test_player_shadow.c'),*[str(s)for s in sources],'-lm','-o',str(binary)],check=True)

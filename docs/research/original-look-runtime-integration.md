@@ -38,6 +38,13 @@ five starter-scene bounds are admitted; NPC/NIS shadow owners and the
 separate original projected silhouette remain unfinished. See
 `player-ambient-shadow-renderer.md` for exact producer/asset limitations.
 
+The source-view frontend now also invokes the original gameflow3 ambient
+branch with the actual garage car placement and camera. Both paths apply
+the recovered strip-color/TEV conversion, GEQUAL reversed depth and the
+original camera-centred sorting bias. Actual shadow on/off pixel comparisons
+now verify a visible footprint in the retained free-roam and main-menu views;
+strip submission alone had failed to establish that in the first integration.
+
 ## Verification
 
 The actual current application compiled against the pinned ARM SDK and ran

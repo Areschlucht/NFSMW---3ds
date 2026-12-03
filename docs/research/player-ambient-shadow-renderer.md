@@ -17,14 +17,22 @@ are explicitly unit-up because the main shader normalizes even when its
 lighting setting is unlit(1,0).
 
 The draw uses source alpha blending SRCALPHA/INVSRCALPHA, alpha test disabled,
-GREATER depth test and color writes only. RGB treatment/grade stages remain the
+GEQUAL reversed depth test and color writes only. RGB treatment/grade stages remain the
 caller's state. The current vehicle vertex shader outputs opaque alpha rather
 than vertex alpha, so stage0 ALPHA temporarily uses Texture0 times the source
 constant alpha, then restores Texture0 times PRIMARY_COLOR. The source constant
 color is identical across the strip's vertices. No existing shader is changed.
 The caller restores vehicle lighting and any following material/depth state.
-Depth bias, complete original GX sampler policy and exact final GPU pixels are
-separate original-state consumers; no invented depth/ground offset is added.
+The original strip color conversion and psModulate scaling are applied before
+texture multiplication: producer alpha24 becomes primary alpha96. The original
+camera-centred depth bias uses `(distance-.25)/distance` from the actual source
+camera eye and car translation. The renderer scales the top three view-matrix
+rows for this draw only, preserving screen placement while bringing depth
+toward the eye. It does not lift the world-space ground vertices. This is the
+algebraic native transport of the source homothety, not a bit-identical claim
+for the differently ordered GPU matrix operations. Complete original GX
+sampler policy and exact final GPU pixels remain separate. See
+`original-ambient-shadow-gpu-state.md` for source executions and exact states.
 
 ## Buffer and lifetime contract
 
@@ -78,6 +86,25 @@ There is no per-frame heap allocation, texture/model reload or file I/O. Only
 open/model changes read packets. The actual terrain view is borrowed for this
 one synchronous call and must never survive advance/refresh/respawn/close.
 
+## Frontend connection
+
+The current source-camera garage/menu path also calls the original gameflow3
+producer. It supplies the actual car placement before the normalized mesh's
+center/extent adapter, converting the existing viewer matrix back to source
+axes. The source branch projects the grid to sourceZ0, uses producer alpha110,
+and performs no terrain queries. The current TOD0 SunInfo is MIDDAY, as in the
+source selector; automatic TOD transitions are not added here. The camera eye
+comes from the actual selected frontend camera. The resulting shadow is drawn
+after the platform and before the car. A separate frontend geometry record
+preserves the driving owner's cached ground state. Only one shadow path uses
+the shared vertex buffer per frame.
+
+The source-view condition is required: no fabricated floor is introduced for
+the fallback inspection camera. The five currently admitted bounds scenes
+work in both paths; unsupported car scenes remain selectable without borrowing
+another model's shadow. The original flow3 caller skips the separate projected
+silhouette path after ambient rendering.
+
 ## Original texture conversion
 
 `build_carshadow_texture.py` pins supplied GLOBALB SHA256, selects actual
@@ -118,6 +145,31 @@ not an original-gameplay recording or a hardware performance claim.
 
 The current NHB selections retain their documented KIT00/LOD_B/provisional BMW
 wheel limits. This supplies ambient CARSHADOW for the normal current player
-path. It does not complete Keith collision-hull projection, all NPC/cinematic
+and source-view frontend paths. It does not complete Keith collision-hull projection, all NPC/cinematic
 owners, original full RideInfo/LOD selection, dynamic sun transitions, complete
 car lighting or whole-game shadow parity.
+
+## Visible-pixel regression
+
+The isolated current-application `NFS_QA_SHADOW` build can hide the player and
+enable/disable its shadow while keeping the same parked pose, camera, world
+and treatment. Its private `qa-shadow-mode.txt` is read by the existing QA
+trace interval only; the default executable has no such control or file reads.
+Mode3 hides the player and skips the shadow, mode2 hides only the player.
+Mode0 restores ordinary rendering. Bits4(depth bypass) and8(alpha boost) are
+diagnostic overrides and must not be used as evidence for production visibility.
+
+`tools/compare_shadow_pixels.py --box left,top,right,bottom` compares the actual
+top-LCD pixels of paired captures, excluding emulator counters and the HUD.
+The original current view with strict GREATER, no source view bias and producer
+alpha used directly changed zero pixels. GEQUAL plus corrected primary alpha
+alone still changed zero pixels in that road view. The complete correction,
+including the source camera-centred bias, changed2470pixels, bounded to
+(169,156)..(227,212) of the400x240 image, maximumRGBdifference26. No depth bypass
+or alpha boost was enabled. The source-view main-menu comparison changed2875
+pixels in its floor footprint, maximumRGBdifference67. These actual GPU checks
+establish visible rendering in the retained views, not full original-console
+pixel parity, all road surfaces, or a hardware performance target.
+
+Private paired captures and JSON reports are retained under the existing
+isolated emulator state and `/workspace/port-research/shadow-bounds/`.
