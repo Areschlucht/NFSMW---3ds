@@ -19,6 +19,7 @@
 #include "world_index.h"
 #include "mw_ui.h"
 #include "mw_alias.h"
+#include "mw_alias_files.h"
 #include "mw_race_session.h"
 #include "mw_world_state.h"
 #include "mw_frontend_top.h"
@@ -341,33 +342,17 @@ static uint8_t *read_file(const char *path,size_t *size)
 }
 static void load_aliases(void)
 {
-    const char *paths[]={ROOT "aliases.sav",ROOT "aliases.bak"};
-    for(unsigned i=0;i<2;i++) {
-        FILE *check=fopen(paths[i],"rb");if(!check){if(errno!=ENOENT)alias_storage_blocked=true;continue;}fclose(check);
-        size_t n=0;unsigned char *raw=read_file(paths[i],&n);
-        bool valid=raw&&mw_alias_decode(&aliases,raw,n);free(raw);
-        if(valid){frontend_notice=i?"RECOVERED SAVED ALIASES":NULL;return;}
-        alias_storage_blocked=true;
-    }
-    if(alias_storage_blocked)frontend_notice="ALIAS SAVE COULD NOT BE READ";
+    MwAliasFilesResult result=mw_alias_files_load(ROOT,&aliases);
+    alias_storage_blocked=result!=MW_ALIAS_FILES_OK&&result!=MW_ALIAS_FILES_EMPTY&&result!=MW_ALIAS_FILES_RECOVERED;
+    frontend_notice=alias_storage_blocked?"ALIAS SAVE COULD NOT BE READ":result==MW_ALIAS_FILES_RECOVERED?"RECOVERED SAVED ALIASES":NULL;
 }
 static bool save_aliases(const MwAliasStore *next)
 {
     if(alias_storage_blocked){frontend_notice="ALIAS SAVE COULD NOT BE READ";return false;}
-    unsigned char data[MW_ALIAS_SAVE_BYTES];
-    if(!mw_alias_encode(next,data,sizeof(data)))return false;
-    FILE *existing=fopen(ROOT "aliases.sav","rb");
-    if(!existing&&errno!=ENOENT){alias_storage_blocked=true;frontend_notice="ALIAS SAVE COULD NOT BE READ";return false;}
-    bool previous=existing!=NULL;if(existing)fclose(existing);
-    FILE *f=fopen(ROOT "aliases.pending","wb");if(!f){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    bool ok=fwrite(data,1,sizeof(data),f)==sizeof(data);
-    if(fflush(f))ok=false;
-    if(fclose(f))ok=false;
-    if(!ok){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    if(previous&&rename(ROOT "aliases.sav",ROOT "aliases.bak")){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    if(rename(ROOT "aliases.pending",ROOT "aliases.sav")) {
-        if(previous)(void)rename(ROOT "aliases.bak",ROOT "aliases.sav");
-        frontend_notice="COULD NOT SAVE ALIAS";return false;
+    errno=0;MwAliasFilesResult result=mw_alias_files_save(ROOT,next);
+    if(result!=MW_ALIAS_FILES_OK){
+        static char message[64];snprintf(message,sizeof(message),"ALIAS SAVE FAILED (%u/%d)",(unsigned)result,errno);
+        frontend_notice=message;return false;
     }
     aliases=*next;frontend_notice=NULL;return true;
 }
@@ -384,6 +369,9 @@ static void edit_alias(bool rename_existing)
     C3D_FrameSync();
     if(swkbdInputText(&keyboard,name,sizeof(name))!=SWKBD_BUTTON_RIGHT)return;
     MwAliasStore next=aliases;
+    if(!rename_existing&&!mw_alias_files_reserve_ids(ROOT,&next)){
+        frontend_notice="CANNOT INSPECT SAVED ALIASES";return;
+    }
     bool valid=rename_existing?mw_alias_rename(&next,aliases.aliases[frontend_selected-1].id,name):mw_alias_create(&next,name);
     if(!valid){frontend_notice="INVALID OR DUPLICATE ALIAS";return;}
     if(save_aliases(&next)){frontend_page=FE_MAIN;frontend_selected=0;}
@@ -1852,9 +1840,7 @@ static bool save_career_state(const MwCareer *state)
     snprintf(backup,sizeof(backup),ROOT "career-%08lx.bak",(unsigned long)state->alias_id);
     FILE *f=fopen(pending,"wb");if(!f)return false;
     bool ok=fwrite(data,1,sizeof(data),f)==sizeof(data);if(fflush(f))ok=false;if(fclose(f))ok=false;if(!ok)return false;
-    struct stat st;bool previous=!stat(path,&st);
-    if(previous&&rename(path,backup))return false;
-    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    if(mw_alias_files_publish(path,pending,backup)!=MW_ALIAS_FILES_OK)return false;
     return true;
 }
 static bool save_career(void){return save_career_state(&career);}
@@ -1891,9 +1877,7 @@ static bool career_commit_profile(const MwCareerProfile *next)
     size_t bytes;void *raw=read_file(pending,&bytes);
     ok=raw&&mw_career_profile_load(&career_verify,&career_sources,aliases.selected,raw,bytes);free(raw);
     if(!ok)return false;
-    struct stat st;bool previous=!stat(path,&st);
-    if(previous&&rename(path,backup))return false;
-    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    if(mw_alias_files_publish(path,pending,backup)!=MW_ALIAS_FILES_OK)return false;
     career_profile=*next;career_profile_loaded=true;return true;
 }
 #ifdef NFS_STREAMED_WORLD
