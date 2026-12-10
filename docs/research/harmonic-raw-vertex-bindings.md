@@ -35,6 +35,10 @@ the source local light context before shading its untransformed raw integers.
 
 ## NHR1 layout
 
+The default exporter preserves this format byte-for-byte. The optional NHR2
+format also retains the original compiled `eStripEntry.Flags` in the same
+32-byte record; see `harmonic-runtime-inputs.md` for its exact layout and tests.
+
 All scalar fields are little-endian. The fixed header is160bytes:
 
 | Offset | Value |

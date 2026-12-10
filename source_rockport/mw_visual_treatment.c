@@ -162,7 +162,7 @@ static bool draw(MwVisualTreatment *t,C3D_RenderTarget *target,
     C3D_BindProgram(&t->program);C3D_SetAttrInfo(&t->attributes);C3D_SetBufInfo(&t->buffers);
     C3D_TexBind(0,&t->scene);
     if(copy){
-        C3D_TexBind(1,NULL);C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);
+        C3D_TexBind(1,&t->scene);C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);
         for(unsigned stage=0;stage<6;stage++)C3D_TexEnvInit(C3D_GetTexEnv(stage));
         C3D_TexEnvSrc(C3D_GetTexEnv(0),C3D_Both,GPU_TEXTURE0,0,0);
         C3D_TexEnvFunc(C3D_GetTexEnv(0),C3D_Both,GPU_REPLACE);
@@ -226,7 +226,9 @@ bool mw_visual_treatment_apply(MwVisualTreatment *t,const C3D_Tex *scene,C3D_Ren
     C3D_DrawArrays(GPU_TRIANGLES,0,18);
     if(!C3D_FrameDrawOn(t->intensity_target))return false;
     C3D_SetViewport(0,0,240,400);C3D_BindProgram(&t->program);C3D_SetBufInfo(&t->fast_buffers);reset_pass();intensity_copy();
-    C3D_TexBind(0,&t->filtered_gpu);C3D_TexBind(1,NULL);C3D_TexBind(2,NULL);C3D_DrawArrays(GPU_TRIANGLES,0,6);
+    /* Citro3D 1.7.1 dereferences units 1/2 even when their TEV inputs are
+       unused. Keep live 2D textures bound; NULL is supported only on unit 0. */
+    C3D_TexBind(0,&t->filtered_gpu);C3D_TexBind(1,&t->filtered_gpu);C3D_TexBind(2,&t->filtered_gpu);C3D_DrawArrays(GPU_TRIANGLES,0,6);
     if(!C3D_FrameDrawOn(display))return false;
     C3D_BindProgram(&t->program);reset_pass();compositor(&t->constants);
     C3D_TexBind(0,(C3D_Tex *)scene);C3D_TexBind(1,&t->intensity_gpu);C3D_LightEnvBind(&t->environment);

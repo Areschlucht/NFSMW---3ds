@@ -64,7 +64,7 @@ int main(void){
         C3D_TexEnvSrc(C3D_GetTexEnv(0),C3D_Both,GPU_TEXTURE0,0,0);C3D_TexEnvFunc(C3D_GetTexEnv(0),C3D_Both,GPU_REPLACE);
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_CullFace(GPU_CULL_NONE);C3D_AlphaTest(false,GPU_ALWAYS,0);
         C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
-        C3D_TexBind(0,&pattern_texture);C3D_TexBind(1,NULL);C3D_TexBind(2,NULL);C3D_DrawArrays(GPU_TRIANGLES,0,6);
+        C3D_TexBind(0,&pattern_texture);C3D_TexBind(1,&pattern_texture);C3D_TexBind(2,&pattern_texture);C3D_DrawArrays(GPU_TRIANGLES,0,6);
         assert(mw_visual_treatment_apply(&treatment,&source,display));C3D_FrameEnd(0);
         if(++frame==16){
             C3D_FrameSync();frame_dump(source_target,"sdmc:/pica-fast-scene.bin");
