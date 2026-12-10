@@ -1,0 +1,19 @@
+{
+  "comparisons": 24576,
+  "different": 0,
+  "max_ulp": 0,
+  "cases_per_function": 8192,
+  "compiler": "c++ (Debian 14.2.0-19) 14.2.0",
+  "upstream_commit": "80993f35224c61d2f1b135beba76c6f8234c7940",
+  "upstream_files": {
+    "src/Speed/Indep/Src/Physics/PhysicsInfo.cpp": "29c46dc39bd0d5eb1feeeb3a30c1e2db5cc54ce529e157d60ce9c5769ba25013",
+    "src/Speed/Indep/Src/Physics/Behaviors/EngineRacer.cpp": "911632c5970fc247aaeb3018cb734d9660e46a9f99a43afd309b86bc8982d358",
+    "src/Speed/Indep/Src/Sim/Util.h": "f3361cd3fa78d0c4f71a97c3f11ca43e8dd74ab002575bd58a190585da8dbfef",
+    "src/Speed/Indep/Libs/Support/Utility/UMath.h": "1fb4f9bfe0f26e525b11d7bfa87e4f88604518d3c9bfd11a702081e79c49a33c",
+    "src/Speed/Indep/Tools/Inc/ConversionUtil.hpp": "2a895831ae6ff27c62069f38332cee7ba477566ba70bc47a5c2db0f60b1c98d5",
+    "src/Speed/Indep/Src/Sim/SimTypes.h": "44d7a1319452754be9bac1c6e0bed1a3537418fc1e6a947dc1cc85cc0b60d8af"
+  },
+  "scope": "Finite synthetic torque / torque boost / engine braking only; not full handling equivalence",
+  "upstream_host_flags": "-O2 -march=native -ffp-contract=fast",
+  "native_host_flags": "-O2 -ffp-contract=off; explicit fmaf retained"
+}

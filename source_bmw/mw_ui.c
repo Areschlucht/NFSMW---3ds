@@ -305,7 +305,16 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         text(c,14,106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
         text(c,14,125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
         snprintf(s,sizeof(s),"FPS %u",m->fps>999?999:m->fps);text(c,14,151,s,1,MUTED);
-        if (m->panel==MW_UI_HELP) help(c,118,39);
+        if(m->road_status==MW_UI_MAP_PAUSED&&m->map_failure_reason){
+            text(c,118,39,"LOAD ERROR",1,ALERT);
+            const char *reason=m->map_failure_reason;
+            for(unsigned row=0;row<6&&*reason;row++){
+                char line[29];unsigned count=0;
+                while(count<28&&*reason)line[count++]=*reason++;
+                line[count]=0;text(c,118,57+(int)row*16,line,1,TEXT);
+            }
+        }
+        else if (m->panel==MW_UI_HELP) help(c,118,39);
         else if (m->panel==MW_UI_DIAGNOSTICS) {
             text(c,118,39,"PERFORMANCE",1,ACCENT);
             stat(c,59,"GPU",m->gpu_ms);stat(c,75,"DRAW",m->draw_ms);stat(c,91,"LOGIC",m->logic_ms);

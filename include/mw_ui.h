@@ -39,6 +39,7 @@ typedef struct {
     unsigned rival_rank,rival_page;
     const char *rival_name,*rival_car,*rival_strength;
     const char *interaction_prompt,*audio_status;
+    const char *map_failure_reason; /* Borrowed diagnostic; only on failed load. */
     const MwMenuLayout *icon_menu;
     const MwMenuIcons *menu_icons;
     const char *car_name;

@@ -1711,7 +1711,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
 #ifdef NFS_STREAMED_WORLD
     (void)height;
     ui.streamed_map=true;ui.exploration=world_state.bin==1;
-    if (screen==DRIVE && stream_blocked) ui.road_status=MW_UI_MAP_PAUSED;
+    if (screen==DRIVE && stream_blocked) {ui.road_status=MW_UI_MAP_PAUSED;ui.map_failure_reason=error;}
     else if (screen==DRIVE && !stream_has_frame) ui.road_status=MW_UI_MAP_LOADING;
 #else
     if (screen==DRIVE && !edge && road_edge_ahead(&road,car,height))
@@ -3173,6 +3173,29 @@ int main(void)
             }
 #endif
 #endif
+        }
+#endif
+#ifdef NFS_STREAMED_WORLD
+        /* Record once per failed admission, outside the GPU frame. Failure to
+           write diagnostics must not hide the visible reason or alter saves. */
+        static bool map_failure_logged;
+        if(!stream_blocked)map_failure_logged=false;
+        else if(!map_failure_logged){
+            map_failure_logged=true;
+            FILE *log=fopen(ROOT "map-load-error.txt","w");
+            if(log){
+                StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
+                fprintf(log,"v0.18 map diagnostics 20261210\nreason=%s\nscreen=%d bin=%u event=%08lx\n"
+                    "world_result=%d detail=%s\nnormal=%lu/%lu linear=%lu/%lu linear_free=%lu\n"
+                    "sections=%lu models=%lu textures=%lu collision=%d\n",
+                    error,(int)screen,(unsigned)world_state.bin,(unsigned long)world_state.event,
+                    (int)stats.result,stats.detail,(unsigned long)stats.normal_used,(unsigned long)stats.normal_budget,
+                    (unsigned long)stats.linear_used,(unsigned long)stats.linear_budget,(unsigned long)linearSpaceFree(),
+                    (unsigned long)stats.source_sections,(unsigned long)stats.resident_models,
+                    (unsigned long)stats.resident_textures,stream_collision_error);
+                if(source_player)fprintf(log,"physics=%s\n",mw_driving_app_error(source_player));
+                fclose(log);
+            }
         }
 #endif
         if (before!=screen || ui_changed || (screen==MENU && down) ||
