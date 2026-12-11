@@ -42,6 +42,18 @@ int main(int argc,char **argv){
             snprintf(path,sizeof(path),"%s/physics/%s.%s",argv[1],argv[4],extensions[i]);*views[i]=read_file(path);
         }
         config.vehicle_profile=&profile;
+        /* Failures identify the actual car packet, not player save metadata.
+           Repeated rejected opens must leave no live output or borrowed data. */
+        unsigned char *body_bytes=(unsigned char *)profile.body_spec.data;
+        body_bytes[0]^=1;
+        assert(mw_driving_app_open(&app,&config,error,sizeof(error))==MW_DRIVING_APP_ASSET&&!app);
+        assert(strstr(error,"Invalid car body profile")&&strstr(error,".nbs"));
+        body_bytes[0]^=1;
+        unsigned char *owner_bytes=(unsigned char *)profile.owner.data;
+        owner_bytes[0]^=1;
+        assert(mw_driving_app_open(&app,&config,error,sizeof(error))==MW_DRIVING_APP_ASSET&&!app);
+        assert(strstr(error,"Invalid car owner profile")&&strstr(error,".nvp"));
+        owner_bytes[0]^=1;
         profile.wheels.bytes--;
         assert(mw_driving_app_open(&app,&config,error,sizeof(error))==MW_DRIVING_APP_ASSET&&!app);
         profile.wheels.bytes++;

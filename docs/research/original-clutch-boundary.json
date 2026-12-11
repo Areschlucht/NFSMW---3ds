@@ -1,0 +1,41 @@
+{
+  "native_files": {
+    "source_bmw/mw_physics_transmission.c": "396b0aed98695726c9d5640bd4ebf21b7978959df76ca37c4c96ae29136be873",
+    "source_bmw/mw_physics_engine.c": "ee7ab6e158fce9043e6c3825a7cf64fe7a27e89c3c0e14e66367a4261639e293"
+  },
+  "dol_sha256": "33c5eae699f871beac059b6932475cad5e9f610bb2b2298e046d043757b94166",
+  "cases": 2594,
+  "differences": 0,
+  "first_differences": [],
+  "upstream_first_disagreement_replayed": {
+    "input": [
+      2,
+      -0.10000000894069672,
+      0.25,
+      0,
+      0.5,
+      335.103271484375,
+      0.0,
+      0.09999999403953552,
+      800.0
+    ],
+    "original": [
+      1,
+      0.05000000074505806,
+      0.05000000074505806,
+      0.25
+    ],
+    "native": [
+      1,
+      0.05000000074505806,
+      0.05000000074505806,
+      0.25
+    ]
+  },
+  "original_windows": [
+    "802578A8..80257988",
+    "80257AF0..80257BA8"
+  ],
+  "original_reciprocal_literal": 0.10471976548433304,
+  "scope": "Isolated countdown/coupling and engagement policy with supplied input and idle state; not full engine/vehicle trajectories"
+}

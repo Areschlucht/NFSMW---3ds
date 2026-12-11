@@ -118,7 +118,7 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     MwDrivingAppConfig selected=*config;char profile[48],bounds[48];
     if(!config->profile||!config->bounds){
         if(config->profile||config->bounds||!binding(config->asset_root,config->physical_key,&selected.model_key,profile,bounds)){
-            if(message&&capacity)snprintf(message,capacity,"Missing/mismatched physical profile binding");
+            if(message&&capacity)snprintf(message,capacity,"Invalid vehicle-bindings.ndb or missing car %08lx",(unsigned long)config->physical_key);
             return MW_DRIVING_APP_ASSET;
         }
         selected.profile=profile;selected.bounds=bounds;
@@ -132,15 +132,28 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     a->config=*config;
     /* Strings are used only while loading; live simulation retains no paths. */
     MwDrivingBytes nbs={0},nvp={0};int status=MW_DRIVING_APP_ASSET;
-    bool sidecars=config->vehicle_profile?
-        (copy_profile_bytes(config->vehicle_profile->body_spec,&nbs)&&copy_profile_bytes(config->vehicle_profile->owner,&nvp)):
-        (read_asset(config->asset_root,config->profile,"nbs",&nbs)&&read_asset(config->asset_root,config->profile,"nvp",&nvp));
-    if(!sidecars){error(a,"Missing source body/owner profile sidecar");goto failed;}
+    bool body_ready=config->vehicle_profile?copy_profile_bytes(config->vehicle_profile->body_spec,&nbs):
+        read_asset(config->asset_root,config->profile,"nbs",&nbs);
+    if(!body_ready){snprintf(a->error,sizeof(a->error),"Cannot read car body profile %.47s.nbs",config->profile);goto failed;}
+    bool owner_ready=config->vehicle_profile?copy_profile_bytes(config->vehicle_profile->owner,&nvp):
+        read_asset(config->asset_root,config->profile,"nvp",&nvp);
+    if(!owner_ready){snprintf(a->error,sizeof(a->error),"Cannot read car owner profile %.47s.nvp",config->profile);goto failed;}
     MwVehicleSourceParams owner;
-    if(!mw_vehicle_body_spec_open(&a->spec,nbs.data,nbs.bytes)||
-       !mw_vehicle_source_params_open(&owner,nvp.data,nvp.bytes)||
-       a->spec.physical_key!=config->physical_key||owner.physical_key!=config->physical_key||
-       !mw_vehicle_source_context_init(&a->owner,&owner)){error(a,"Source profile identity mismatch");goto failed;}
+    if(!mw_vehicle_body_spec_open(&a->spec,nbs.data,nbs.bytes)){
+        snprintf(a->error,sizeof(a->error),"Invalid car body profile %.47s.nbs",config->profile);goto failed;
+    }
+    if(!mw_vehicle_source_params_open(&owner,nvp.data,nvp.bytes)){
+        snprintf(a->error,sizeof(a->error),"Invalid car owner profile %.47s.nvp",config->profile);goto failed;
+    }
+    if(a->spec.physical_key!=config->physical_key){
+        snprintf(a->error,sizeof(a->error),"Car body key %08lx; expected %08lx",(unsigned long)a->spec.physical_key,(unsigned long)config->physical_key);goto failed;
+    }
+    if(owner.physical_key!=config->physical_key){
+        snprintf(a->error,sizeof(a->error),"Car owner key %08lx; expected %08lx",(unsigned long)owner.physical_key,(unsigned long)config->physical_key);goto failed;
+    }
+    if(!mw_vehicle_source_context_init(&a->owner,&owner)){
+        snprintf(a->error,sizeof(a->error),"Car owner context rejected: %.47s.nvp",config->profile);goto failed;
+    }
     if(config->owner){
         if(config->owner->chassis.physical_key!=owner.physical_key||config->owner->chassis.chassis_key!=owner.chassis_key){error(a,"Owner does not match selected profile");goto failed;}
         a->owner=*config->owner;

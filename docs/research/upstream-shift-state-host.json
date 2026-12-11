@@ -1,0 +1,30 @@
+{
+  "sequences": 256,
+  "frames_per_sequence": 512,
+  "gear_commits": 131072,
+  "clutch_steps": 131072,
+  "observations": 1179648,
+  "differences": 11547,
+  "first_different_field": "clutch mode",
+  "first_difference_context": "sequence=0 frame=55 field=clutch mode expected=2 actual=1 gear=0 mode=2 remaining=-0.100000009 duration=0.25 dt=0.5 engine=335.103271 shaft=0 throttle=0.099999994",
+  "native_files": {
+    "source_bmw/mw_physics_transmission.c": "396b0aed98695726c9d5640bd4ebf21b7978959df76ca37c4c96ae29136be873",
+    "source_bmw/mw_physics_engine.c": "ee7ab6e158fce9043e6c3825a7cf64fe7a27e89c3c0e14e66367a4261639e293",
+    "include/mw_physics_transmission.h": "e9f6380c3998294b9abdb24973299b5d03d891b1ffbfc6fbed68fa487372fc71",
+    "include/mw_physics_engine.h": "b69cf7c5db48b7115b0870c2a60acb65ea5a62a116a5692f2cff081a865654d4"
+  },
+  "fixture_sha256": "432d4ffa5f6c83af9c5f56cdb03c8982580dde2e884a9f8658e4769adb492e08",
+  "upstream_commit": "80993f35224c61d2f1b135beba76c6f8234c7940",
+  "upstream_files": {
+    "src/Speed/Indep/Src/Physics/Behaviors/EngineRacer.cpp": "911632c5970fc247aaeb3018cb734d9660e46a9f99a43afd309b86bc8982d358",
+    "src/Speed/Indep/Src/Physics/PhysicsTypes.h": "26d8d2a95db26d373676f10d8759bc69cd672922c2c1fd628b9ce1645c8d9a4c",
+    "src/Speed/Indep/Libs/Support/Utility/UMath.h": "1fb4f9bfe0f26e525b11d7bfa87e4f88604518d3c9bfd11a702081e79c49a33c",
+    "src/Speed/Indep/Tools/Inc/ConversionUtil.hpp": "2a895831ae6ff27c62069f38332cee7ba477566ba70bc47a5c2db0f60b1c98d5"
+  },
+  "scope": "Authorized gear commit and clutch timer/coupling/engagement only; not full shift policy or handling",
+  "upstream_field_access": "Clutch private fields exposed for observation only; arithmetic bodies unchanged",
+  "conversion_mode": "Unmodified upstream RPM2RPS division",
+  "sanitize": false,
+  "host_flags": "-O2 -ffp-contract=off",
+  "compiler": "c++ (Debian 14.2.0-19) 14.2.0"
+}

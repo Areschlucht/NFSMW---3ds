@@ -1,5 +1,13 @@
 # Opening and starter car runtime audit
 
+Rechecked on 11 December after splitting car body/owner profile diagnostics:
+all five staged profiles again pass the ASan/UBSan 1,560-tick native fixture.
+The memory-profile path separately rejects individually corrupted NBS/NVP
+headers with distinct messages, then successfully executes the same fixture.
+Private reports are under `driving-session/starter-cars-20261211` and
+`driving-session/profile-diagnostics-20261211` in port-research. These checks
+do not establish the cause of the user's console load failure.
+
 December 2: the existing physical-key binding path successfully loads and
 executes all five beginning player profiles against the current private staged
 world. No runtime binding substitution or fallback was needed.

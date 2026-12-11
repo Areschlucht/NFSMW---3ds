@@ -52,6 +52,10 @@ python tests/test_mw_transmission.py
 No driving runtime change was necessary for these three functions. Replacing
 them wholesale would not by itself improve the tested behavior.
 
+The next gear/clutch state comparison and a GameCube-specific arithmetic
+boundary are recorded in [upstream-shift-state-comparison.md](upstream-shift-state-comparison.md).
+The explicit platform adapter is essential to interpreting those results.
+
 ## Integration order and remaining checks
 
 | System | Upstream starting point | Native starting point | Next gate |
