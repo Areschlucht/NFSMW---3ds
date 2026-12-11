@@ -2863,6 +2863,9 @@ int main(void)
             circlePosition pad;hidCircleRead(&pad);
             float steering=abs(pad.dx)>15?pad.dx/156.0f:0;
             steering+=!!(held&KEY_RIGHT)-!!(held&KEY_LEFT);
+            /* Both devices feed one normalized gamepad axis, not two axes
+               whose sum can double the source steering/assist input. */
+            steering=fmaxf(-1.0f,fminf(1.0f,steering));
             DriveInput input={.throttle=!!(held&KEY_A)-!!(held&KEY_Y),.brake=!!(held&KEY_B),.steering=-steering,.handbrake=held&KEY_R};
 #ifndef NFS_STREAMED_WORLD
             if(story_engine.blown)input.throttle=0;

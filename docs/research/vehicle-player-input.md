@@ -1,5 +1,9 @@
 # Original player steering, wheel tuning, burnout and drifting
 
+The later [sustained handbrake sequence audit](handbrake-sequences.md) adds
+press/hold/release and threshold checks, plus normalization of combined 3DS
+Circle Pad/D-pad steering before it enters this numerical path.
+
 This module recovers original player steering and the complete scalar
 `SuspensionRacer::TuneWheelParams` arithmetic. Original debug ELF symbols are
 available from the independently verified executable whose nine initialized
