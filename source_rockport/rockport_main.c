@@ -26,6 +26,7 @@
 #include "mw_frontend_scene.h"
 #include "mw_frontend_camera.h"
 #include "mw_frontend_camera_pose.h"
+#include "mw_feng.h"
 #include "mw_free_roam.h"
 #include "mw_destination_icons.h"
 #include "mw_trigger_sphere.h"
@@ -2499,6 +2500,9 @@ static bool cancel_race(void)
 }
 int main(void)
 {
+    /* Request libctru's supported New 3DS performance mode. The immediate
+     * playable-frame-rate target assumes New 3DS speedup is enabled. */
+    osSetSpeedupEnable(true);
     gfxInitDefault();gfxSet3D(false);consoleInit(GFX_BOTTOM,NULL);gfxSetDoubleBuffering(GFX_BOTTOM,false);
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);
