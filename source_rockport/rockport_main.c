@@ -27,6 +27,7 @@
 #include "mw_frontend_camera.h"
 #include "mw_frontend_camera_pose.h"
 #include "mw_feng.h"
+#include "mw_frontend_original.h"
 #include "mw_free_roam.h"
 #include "mw_destination_icons.h"
 #include "mw_trigger_sphere.h"
@@ -282,6 +283,8 @@ static bool frontend_camera_ready,frontend_camera_active;
 static int frontend_camera_platform=-1;
 static FrontendPage frontend_camera_page=FE_TITLE;
 static Screen frontend_camera_screen;
+static MwFrontendOriginal *original_title;
+static bool original_title_enabled,original_title_available;
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
@@ -1266,6 +1269,9 @@ static bool initialize(void)
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
     C3D_TexEnv *env=C3D_GetTexEnv(0);C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(env,C3D_Both,GPU_MODULATE);
+    original_title=mw_frontend_original_open(ROOT "frontend-original");
+    original_title_enabled=original_title!=NULL;
+    original_title_available=original_title_enabled;
     error[0]=0;return true;
 }
 #ifndef NFS_STREAMED_WORLD
@@ -1688,10 +1694,22 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         if(!(mw_shadow_diagnostic_mode&2u))
 #endif
         draw_car(&model,motion,garage_steering,true);
-        if(frontend_platform.loaded&&frontend_logo_ready){
+        if(frontend_platform.loaded&&frontend_logo_ready&&!(original_title_enabled&&frontend_page==FE_TITLE)){
             static const Tex3DS_SubTexture sub={.width=256,.height=64,.left=0,.top=1,.right=1,.bottom=0};
             C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
             C2D_Image image={.tex=&frontend_logo_texture,.subtex=&sub};C2D_DrawImageAt(image,208,6,0,NULL,.7f,.7f);C2D_Flush();
+        }
+    }
+    if(screen==MENU&&frontend_page==FE_TITLE&&original_title_enabled){
+        if(!mw_frontend_original_draw(original_title,&world_program,world_projection_loc,world_model_loc)){
+            original_title_enabled=false;original_title_available=false;
+            FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+            if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
+        }else{
+            /* Preserve the original 4:3 canvas on the wider top display. */
+            C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+            C2D_DrawRectSolid(0,0,0,40,240,0xff000000);
+            C2D_DrawRectSolid(360,0,0,40,240,0xff000000);C2D_Flush();
         }
     }
 }
@@ -2522,6 +2540,10 @@ int main(void)
 #endif
     while (aptMainLoop()) {
         u64 cpu_begin=svcGetSystemTick();
+        if(screen==MENU&&frontend_page==FE_TITLE&&!original_title&&original_title_available){
+            C3D_FrameSync();original_title=mw_frontend_original_open(ROOT "frontend-original");
+            original_title_enabled=original_title!=NULL;original_title_available=original_title_enabled;
+        }
         hidScanInput();u32 down=hidKeysDown(),held=hidKeysHeld();Screen before=screen;bool ui_changed=false,resume_drive=false;
         if (!ok) { if (down&KEY_START) break;gfxFlushBuffers();gfxSwapBuffers();gspWaitForVBlank();continue; }
         float source_player_position[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
@@ -2560,7 +2582,8 @@ int main(void)
                 if(down&(KEY_LEFT|KEY_CPAD_LEFT))frontend_selected=(frontend_selected+rows-1)%rows;
                 if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))frontend_selected=(frontend_selected+1)%rows;
             }
-            if(frontend_page==FE_TITLE&&(accept||(down&KEY_START))){frontend_page=aliases.count?FE_MAIN:FE_ALIASES;frontend_selected=0;}
+            if(frontend_page==FE_TITLE&&(accept||(down&KEY_START))&&
+               (!original_title_enabled||mw_frontend_original_can_continue(original_title))){frontend_page=aliases.count?FE_MAIN:FE_ALIASES;frontend_selected=0;}
             else if(frontend_page==FE_MAIN&&(down&KEY_Y)){
                 if(cancel_race()){race_base_bin=1;(void)restore_exploration();screen=DRIVE;}
             }
@@ -2573,7 +2596,7 @@ int main(void)
             else if(frontend_page==FE_SOURCE_TEXT&&(down&KEY_X)){if(source_text_page){source_text_page--;source_text_presented=false;}frontend_selected=0;}
             else if(frontend_page==FE_ALIASES&&(down&KEY_X)&&frontend_selected)edit_alias(true);
             else if(frontend_page==FE_ALIASES&&(down&KEY_Y)&&frontend_selected){alias_delete_id=aliases.aliases[frontend_selected-1].id;frontend_page=FE_DELETE;frontend_selected=1;}
-            else if(down&KEY_B){
+            else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)){
                 (void)mw_game_audio_effect(&game_audio,1,.8f);
                 if(frontend_page==FE_RACE_SETUP){
                     (void)mw_race_session_cancel(&race_session);
@@ -2867,8 +2890,17 @@ int main(void)
             stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
 #endif
         }
+        if(original_title&&frontend_page!=FE_TITLE){
+            C3D_FrameSync();mw_frontend_original_close(original_title);original_title=NULL;original_title_enabled=false;
+        }
         if(!refresh_frontend_platform(screen))frontend_notice="GARAGE SCENE COULD NOT BE LOADED";
         u64 now=osGetTime();float dt=(now-previous)*.001f;previous=now;if (dt>.1f) dt=.1f;
+        if(original_title_enabled&&screen==MENU&&frontend_page==FE_TITLE&&
+           !mw_frontend_original_step(original_title,dt)){
+            original_title_enabled=false;original_title_available=false;
+            FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+            if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
+        }
         if(screen==NIS){
             MwNisCamera camera;
 #ifdef NFS_STREAMED_WORLD
@@ -3342,6 +3374,8 @@ int main(void)
     mw_visual_reference_close(&visual_reference);
 #endif
     stop_game_audio();mw_cinema_stop(&cinema);
+    if(gpu_ready)C3D_FrameSync();
+    mw_frontend_original_close(original_title);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
     for(unsigned layer=0;layer<2;layer++)free_mesh(sky_layers+layer);
     for(unsigned i=0;i<5;i++)free_mesh(destination_meshes+i);

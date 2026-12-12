@@ -142,6 +142,20 @@ def stage(base, research, destination, attributes=None):
         for p in files:
             add(p, target + '/' + p.name)
 
+    # Original FEng packages and converted original art/metrics. These are
+    # private game assets, never part of a source-only Git checkpoint.
+    frontend_inventory = json.loads((research/'frontend-flow/inventory.json').read_text())
+    for package in frontend_inventory['packages']:
+        source = research/'frontend-flow'/package['name']
+        if source.name != package['name'] or digest(source) != package['decoded_sha256']:
+            raise ValueError('Original frontend package differs: ' + package['name'])
+        add(source, 'frontend-original/packages/' + package['name'])
+    tree(research/'feng-resources-20261212/all-original/resources',
+         'frontend-original/resources', '*.nfr')
+    tree(research/'feng-fonts-20261212/fonts', 'frontend-original/fonts', '*.nff')
+    add(research/'menu-reference/native-feng-math.nmt', 'frontend-original/math.nmt')
+    add(research/'feng-resources-20261212/english.nll', 'frontend-original/english.nll')
+
     for name in ('body.nfm', 'wheels.nwa', 'road.nrd', 'ui.nui',
                  'world-streaming.bin', 'world.mwp', 'world.nwc'):
         add(base/name, name)

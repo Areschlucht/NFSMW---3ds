@@ -55,6 +55,13 @@ rendering, streaming, memory use, CPU scheduling and asset quality settings.
 The desired targets remain 60 FPS on New 3DS and 30 FPS on Old 3DS; these are
 goals, not established results or guarantees.
 
+After the full original game is complete, produce separate Old 3DS and New 3DS
+versions. Share game behavior and original content while allowing each version
+to use an appropriate memory, rendering and CPU configuration. The New 3DS
+version should use its available clock/cache and hardware capabilities; the
+Old 3DS version must remain compatible with Old 3DS. Do not fork gameplay or
+start two separate implementations during the incomplete original-game phase.
+
 Updated user direction, 12 December 2026: during the first phase, do the
 performance work necessary for playable 25–30 FPS with the New 3DS 804 MHz
 clock and L2 cache enabled. This is the immediate performance target; it does

@@ -10,4 +10,9 @@
 #include "mw_feng_transform.h"
 #include "mw_feng_font.h"
 #include "mw_feng_resource.h"
+#include "mw_feng_player.h"
+#include "mw_feng_messages.h"
+#include "mw_feng_text.h"
+#include "mw_feng_quad.h"
+#include "mw_feng_language.h"
 #endif

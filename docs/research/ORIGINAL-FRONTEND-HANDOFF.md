@@ -34,7 +34,7 @@ The second has SHA256
 `501cd48d3a98f74b33d61bc216d92432c884cef96ff364367118ceb3488a9366`.
 It also compiles the new UI building blocks and requests libctru's New 3DS
 performance mode at startup; unused UI functions are discarded by the linker.
-The new original UI renderer/controller is **not wired**.
+These older builds predate original title-screen rendering; see the update below.
 The pinned SDK's `osSetSpeedupEnable(true)` requests PTMSYSM CPU configuration
 3: high clock (804 MHz on New 3DS) and L2 cache. Its void wrapper handles service
 initialization failure and ignores configuration errors. This is a supported
@@ -83,8 +83,8 @@ Full font metric packs:
 `/workspace/port-research/feng-fonts-20261212/fonts`.
 Original math lookup:
 `/workspace/port-research/menu-reference/native-feng-math.nmt` (1736 bytes).
-These assets are not in source Git or runtime staging yet. Do not invent missing
-resources: the resource manifest's unresolved entries describe only the three
+These assets remain outside source Git; the update below now stages them for
+runtime use. Do not invent missing resources: the resource manifest's unresolved entries describe only the three
 searched texture archives, not the entire supplied game.
 
 ## Details that prevent a false recreation
@@ -105,11 +105,70 @@ searched texture archives, not the entire supplied game.
 - Original menu icons are assigned into dynamic placeholders by the original
   menu controller. Empty placeholders must not receive invented artwork.
 
-Next connect the original script/event lifecycle and menu controllers to the
-new state/data components, then render the authored object hierarchy using its
-original fonts, textures, transforms, visibility, clipping and source blend
-rules. Preserve physical-control access and existing saves. Compare connected
-screens/transitions against the original before replacing prototype UI.
+## Update: original title screen connected
+
+`mw_frontend_original` now renders `MW_LS_Splash.fng` on the top display in the
+existing dev build, using original object data, scripts/chains, response/event
+tables, full fonts, English localization, image UVs and textures. It applies the
+original Splash controller's visibility/label changes and the generic original
+PC-object hide callback. It does not show the PC "CLICK to continue" prompt.
+The original 4800-unit initialization event enables Start after four seconds.
+After Start, the existing alias/main-menu flow remains in charge. Other menus
+still use the prototype renderer/controller; their full original flow, dynamic
+icons, platform navigation and menu sounds remain unconnected.
+
+The source 640x480 title canvas is fitted at half scale inside the wider top
+display with black side padding. PICA V coordinates are adapted for the unchanged
+top-to-bottom NFR pixels. Original copy/alpha/additive texture metadata is used,
+including alpha cutoff40 for punch-through. Source raster color scale2 is
+reproduced before texture modulation; GPU rounding/sampling are not bit-verified
+against GameCube hardware. The original heap-dependent text-width quirk remains
+explicit in the native font API; native allocation addresses are not claimed to
+match GameCube allocations.
+
+Important ordering correction: original sorting is stable ascending positive Z,
+but `FEGameInterface::RenderObjectList` consumes the result **backward**. Actual
+drawing is descending Z, and equal-Z ties reverse traversal order. The original
+callback path is verified in `verify_feng_quad.py`. Sorting forward would draw
+the opaque black background over the title. Do not reintroduce that mistake.
+
+Current internal SDK build:
+`/workspace/NFSMW---3ds/nfsmw-original-title-work-20261212.3dsx`, SHA256
+`0edfc7f7397777ebc84670681dd04d69705ccd4d3333f75d929b8a5980cfbaa4`.
+It loads optional staged assets under `frontend-original/`. Missing optional
+assets retain the existing presentation; rejected playback/draw disables the
+new title and records `frontend-load-error.txt`. Its CPU/GPU assets are freed
+behind a GPU fence on leaving the title, before world loading. Frame diagnostics
+are compiled out unless `NFS_QA_FENG` is explicitly defined.
+
+Final emulator smoke check passed: Start leaves the original title, the existing
+main menu opens, and Explore Rockport loads the world. Screenshots are in
+`/workspace/toolchains/azahar/state/nfsmw-shop-qa-rsq3e9_3/`:
+`original_title_final_candidate.png`, `original_title_final_main.png`, and
+`original_title_final_world.png`. This is not hardware performance evidence.
+The Citro3D texture binding contract test also passes.
+
+New module verification reports cover native playback, message routing, text,
+quads and English localization in the same private research directories. Source
+docs `feng-player.md`, `feng-messages.md`, `feng-text.md`, `feng-quad.md` and
+`feng-language.md` describe the exact checked boundaries. English conversion
+preserves all4464labels, including123non-ASCII packed strings; it does not invent
+labels or use UTF-8 as a substitute for the original histogram.
+
+The opening-runtime stager now includes all99original packages,121converted
+textures,3full font-metric packs, original quaternion lookup and English bank.
+These remain private assets outside source Git. The private download server and
+delivered release ZIP are unchanged; this is an internal integration build.
+
+Next connect the other original controllers and dynamic menu icon/mask pipeline,
+then native safehouse, career, alias and remaining UI flows. Preserve the current
+controls and saves while replacing each presentation. Original clipping, special
+materials, full sound/controller dispatch and all game behavior remain broader
+work. Do not call this title-screen milestone a finished game or full menu port.
+
+User also requests separate Old3DS/New3DS versions **after the full game**; this
+is recorded in `PROJECT-DIRECTION.md`. Keep shared original gameplay/content and
+defer the per-model configuration/quality split to that later phase.
 
 Continue source-only GitHub backups through
 `/workspace/nfsmw-github-checkpoint-20261103`, branch
