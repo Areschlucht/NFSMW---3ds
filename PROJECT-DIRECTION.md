@@ -32,7 +32,15 @@ selection/purchase, and working safehouse/shop/race destinations. Continue
 through the full career and remaining original modes/content, using original
 progression and world activation rather than prototype unlock shortcuts.
 
-Original assets only remain the map/content rule. Extra features such as a
+Use only the supplied original game assets across the whole game, including
+menus, fonts, textures, models, audio, movies and authored animations. Convert
+these into formats the 3DS can consume; do not create or add replacement art,
+audio or other content. Menu camera transitions and layouts must follow the
+original data and behavior. Platform code and conversion tools are necessary
+to interpret those assets and reproduce their rendering and gameplay; asset
+conversion alone does not reproduce the original engine.
+
+Extra features such as a
 custom continuous day/night cycle or redesigned menus are not part of this
 baseline and should be revisited after it exists.
 
@@ -46,6 +54,14 @@ After the original game baseline is functionally complete, profile and improve
 rendering, streaming, memory use, CPU scheduling and asset quality settings.
 The desired targets remain 60 FPS on New 3DS and 30 FPS on Old 3DS; these are
 goals, not established results or guarantees.
+
+Updated user direction, 12 December 2026: during the first phase, do the
+performance work necessary for playable 25–30 FPS with the New 3DS 804 MHz
+clock and L2 cache enabled. This is the immediate performance target; it does
+not establish measured performance or supersede original behavior with new
+content. The more ambitious targets above remain later goals. Validate frame
+times on representative gameplay, including crowded views, rather than
+inferring hardware performance from emulator FPS.
 
 Crashes, save integrity, missing assets and resource failures still require
 fixes throughout development so the game remains testable. Necessary bounded
