@@ -58,6 +58,50 @@ unchanged and emits nothing. A callback may explicitly stop a valid traversal;
 earlier callback side effects are then retained, and result metrics are not
 published.
 
+## Outer MaxWidth shrink and dynamic text
+
+The glyph producer is only part of `cFEngRender::RenderString`. The outer
+renderer at `8016b748` measures the first line with flags zero, MaxWidth zero
+and wrapping disabled. At `8016b8e0..8016b920`, if the authored MaxWidth is
+nonzero, that first-line width exceeds it, and Format does not request wrapping,
+it computes `MaxWidth / width` and postmultiplies the text render transform by
+`diag(scale,1,1,1)`. It shrinks X only. This is separate from changing the
+glyph's atlas rectangle, font size, Y scale or line leading. The original uses
+the first measured line, rather than automatically taking the widest of all
+lines.
+
+`mw_feng_text_scale_x` exposes that exact decision and factor.
+`mw_feng_text_scale_transform` applies the original bMulMatrix arithmetic order
+to a caller-owned render matrix, supporting in-place output. Call the latter
+only when the factor is less than one, preserving the original bypass when no
+shrink is needed. Apply the result as the text transform; multiplying individual
+local X positions instead changes the order of floating-point rounding.
+Many original main/alias strings have explicit MaxWidth fields, so leaving this
+outer pass out can make an otherwise correct original font appear too large.
+
+`mw_feng_text_literal_flags` reproduces the valid FESetString/FEPrintf update:
+`flags | 0x00400002`. Flag value `2` selects the dynamic literal instead of consulting
+the object's localization hash; `0x00400000` marks code dirty. FESetString
+retains the existing localization hash. Conversely,
+`mw_feng_text_localized_flags` reproduces FEngSetLanguageHash's
+`(flags & ~2) | 0x00400000`; its caller also sets the new label hash. The helpers
+do not own string memory, send label callbacks or invalidate a GPU cache.
+
+The original main-menu controller prints the profile name into
+PLAYERNAMEGROUP (`b514e2d8`). Its text child is object hash `eb406fec`, with
+authored buffer length 21 in MainMenu, MC_ProfileManager and MC_DeleteProfile.
+The original DoFEngPrintf at `80132528` terminates the formatted byte buffer at
+the existing `mulBufferLength - 1` when that capacity is below 1024, before
+assigning the string. Thus this authored profile-name presentation permits 20
+formatted bytes. That is a display limit, not permission to truncate the saved
+profile or alias. A native setter must preserve the separate label and literal
+state and the original controller's visibility rules.
+
+No enabled `$icon$` request was found among the authored literal strings or
+their resolved original English labels in MainMenu, MainMenu_Sub, PressStart,
+MC_ProfileManager or MC_DeleteProfile. Markup remains explicitly deferred for
+this milestone, rather than adding unnecessary substitute controller icons.
+
 ## Confirmed address-dependent original width quirk
 
 The shipped GetLineWidth passes a pointer's truncated low bits as the kerning
@@ -104,3 +148,13 @@ This verifies the supported numeric text producer. It does not establish a
 complete original menu, localization coverage, icon markup, exact original
 allocation addresses, parent transform composition, clipping, color packing,
 blending, GPU output or physical-hardware performance.
+
+Additional `--outer-only` verification executes the unpatched outer-renderer
+fragment `8016b894..8016b924`, including the original identity/matrix
+concatenation callees, and the original setter flag-update tails. It passed
+360 shrink/no-shrink decisions, 54 actual scale-matrix concatenations with
+nontrivial finite input matrices, and 1032 literal/localized flag updates.
+Sixteen rejection checks preserve outputs. This bounded fragment evidence
+does not exercise localization lookup, string allocation, special-sequence
+conversion, label callbacks or a complete outer render lifecycle. Private
+result: `/workspace/port-research/feng-fonts-20261212/text-outer-verification.json`.

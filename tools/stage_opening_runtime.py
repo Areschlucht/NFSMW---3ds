@@ -152,6 +152,17 @@ def stage(base, research, destination, attributes=None):
         add(source, 'frontend-original/packages/' + package['name'])
     tree(research/'feng-resources-20261212/all-original/resources',
          'frontend-original/resources', '*.nfr')
+    # Original default-alpha, scroller bookends and Alias Manager icons.
+    # The supplemental conversion also shares several existing resources;
+    # accept duplicates only when their complete native files agree.
+    for bank in ('default-original', 'menu-original'):
+        for source in sorted((research/'feng-resources-20261212'/bank/'resources').glob('*.nfr')):
+            name = 'frontend-original/resources/' + source.name
+            if name in planned:
+                if digest(source) != digest(planned[name]):
+                    raise ValueError('Different supplemental frontend resource: ' + name)
+            else:
+                add(source, name)
     tree(research/'feng-fonts-20261212/fonts', 'frontend-original/fonts', '*.nff')
     add(research/'menu-reference/native-feng-math.nmt', 'frontend-original/math.nmt')
     add(research/'feng-resources-20261212/english.nll', 'frontend-original/english.nll')

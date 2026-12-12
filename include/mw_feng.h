@@ -14,5 +14,7 @@
 #include "mw_feng_messages.h"
 #include "mw_feng_text.h"
 #include "mw_feng_quad.h"
+#include "mw_feng_image.h"
+#include "mw_feng_scroller.h"
 #include "mw_feng_language.h"
 #endif

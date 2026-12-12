@@ -285,6 +285,8 @@ static FrontendPage frontend_camera_page=FE_TITLE;
 static Screen frontend_camera_screen;
 static MwFrontendOriginal *original_title;
 static bool original_title_enabled,original_title_available;
+static MwFrontendOriginal *original_main;
+static bool original_main_enabled,original_main_available;
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
@@ -1272,6 +1274,7 @@ static bool initialize(void)
     original_title=mw_frontend_original_open(ROOT "frontend-original");
     original_title_enabled=original_title!=NULL;
     original_title_available=original_title_enabled;
+    original_main_available=original_title_available;
     error[0]=0;return true;
 }
 #ifndef NFS_STREAMED_WORLD
@@ -1694,17 +1697,20 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         if(!(mw_shadow_diagnostic_mode&2u))
 #endif
         draw_car(&model,motion,garage_steering,true);
-        if(frontend_platform.loaded&&frontend_logo_ready&&!(original_title_enabled&&frontend_page==FE_TITLE)){
+        if(frontend_platform.loaded&&frontend_logo_ready&&!(original_title_enabled&&frontend_page==FE_TITLE)&&!(original_main_enabled&&frontend_page==FE_MAIN)){
             static const Tex3DS_SubTexture sub={.width=256,.height=64,.left=0,.top=1,.right=1,.bottom=0};
             C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
             C2D_Image image={.tex=&frontend_logo_texture,.subtex=&sub};C2D_DrawImageAt(image,208,6,0,NULL,.7f,.7f);C2D_Flush();
         }
     }
-    if(screen==MENU&&frontend_page==FE_TITLE&&original_title_enabled){
-        if(!mw_frontend_original_draw(original_title,&world_program,world_projection_loc,world_model_loc)){
-            original_title_enabled=false;original_title_available=false;
+    MwFrontendOriginal *original_scene=screen==MENU&&frontend_page==FE_TITLE&&original_title_enabled?original_title:
+        screen==MENU&&frontend_page==FE_MAIN&&original_main_enabled?original_main:NULL;
+    if(original_scene){
+        if(!mw_frontend_original_draw(original_scene,&world_program,world_projection_loc,world_model_loc)){
+            if(original_scene==original_title){original_title_enabled=false;original_title_available=false;}
+            else {original_main_enabled=false;original_main_available=false;}
             FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
-            if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
+            if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_scene));fclose(diagnostic);}
         }else{
             /* Preserve the original 4:3 canvas on the wider top display. */
             C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
@@ -1882,7 +1888,7 @@ static void upload_ui(void)
     if (!mw_ui_texture_pack(ui_texture.data,ui_texture.size,ui_pixels,sizeof(ui_pixels))) return;
     C3D_TexFlush(&ui_texture);ui_pending=false;
 }
-static void present_ui(void)
+static void present_ui(Screen screen)
 {
     if (!ui_texture_ready||!ui_gpu_ready) return;
     /* Present the cached HUD every frame so both LCD buffers receive the same
@@ -1893,6 +1899,13 @@ static void present_ui(void)
     /* Full-screen treatment uses all combiners and fragment lighting. The HUD
        owns an independent neutral pipeline on the other LCD. */
     C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
+    if(screen==MENU&&((frontend_page==FE_TITLE&&original_title_enabled)||
+                     (frontend_page==FE_MAIN&&original_main_enabled))){
+        /* These pages now have their original UI on the top display.
+         * Present black to both bottom buffers rather than a second menu.
+         * Keep the GPU-owned swap path used by every other page. */
+        C3D_FrameDrawOn(ui_target);return;
+    }
     C2D_Prepare();C2D_SceneBegin(ui_target);
     /* This is one opaque full-screen image, with no depth layering or alpha
        rejection. Do not inherit either test from the car/world passes. */
@@ -2544,6 +2557,11 @@ int main(void)
             C3D_FrameSync();original_title=mw_frontend_original_open(ROOT "frontend-original");
             original_title_enabled=original_title!=NULL;original_title_available=original_title_enabled;
         }
+        if(screen==MENU&&frontend_page==FE_MAIN&&!original_main&&original_main_available){
+            C3D_FrameSync();original_main=mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,mw_alias_selected_name(&aliases));
+            original_main_enabled=original_main!=NULL;original_main_available=original_main_enabled;
+            if(!original_main){FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
+        }
         hidScanInput();u32 down=hidKeysDown(),held=hidKeysHeld();Screen before=screen;bool ui_changed=false,resume_drive=false;
         if (!ok) { if (down&KEY_START) break;gfxFlushBuffers();gfxSwapBuffers();gspWaitForVBlank();continue; }
         float source_player_position[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
@@ -2552,7 +2570,9 @@ int main(void)
         ui_changed=old_near!=has_near_destination||(has_near_destination&&old_key!=near_destination.key);
         if (screen==MENU) {
             bool accept=!!(down&KEY_A);
-            if((down&KEY_TOUCH)&&!(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
+            bool original_main_input=frontend_page==FE_MAIN&&original_main_enabled;
+            if((down&KEY_TOUCH)&&!original_main_input&&!(frontend_page==FE_TITLE&&original_title_enabled)&&
+               !(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
                 touchPosition touch;hidTouchRead(&touch);
                 if(frontend_page==FE_TITLE)accept=true;
                 else if(frontend_page==FE_SOURCE_TEXT&&source_text_bio){
@@ -2572,15 +2592,26 @@ int main(void)
                     if(row<frontend_rows()){frontend_selected=row;accept=true;}
                 }
             }
-            if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
-            else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
+            if(!original_main_input){
+                if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
+                else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
+            }
             unsigned rows=frontend_rows();
             bool reading_bio=frontend_page==FE_SOURCE_TEXT&&source_text_bio;
-            if(rows&&!reading_bio&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
-            if(rows&&!reading_bio&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
-            if(frontend_icons()&&rows){
+            if(rows&&!reading_bio&&!original_main_input&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
+            if(rows&&!reading_bio&&!original_main_input&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
+            if(frontend_icons()&&rows&&!original_main_input){
                 if(down&(KEY_LEFT|KEY_CPAD_LEFT))frontend_selected=(frontend_selected+rows-1)%rows;
                 if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))frontend_selected=(frontend_selected+1)%rows;
+            }
+            if(original_main_input){
+                (void)mw_frontend_original_select(original_main,frontend_selected);
+                if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_frontend_original_move(original_main,-1);
+                if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))(void)mw_frontend_original_move(original_main,1);
+                frontend_selected=mw_frontend_original_selected(original_main);
+                if(accept)(void)mw_frontend_original_accept(original_main);
+                accept=mw_frontend_original_take_action(original_main,&frontend_selected);
+                if(accept)ui_changed=true;
             }
             if(frontend_page==FE_TITLE&&(accept||(down&KEY_START))&&
                (!original_title_enabled||mw_frontend_original_can_continue(original_title))){frontend_page=aliases.count?FE_MAIN:FE_ALIASES;frontend_selected=0;}
@@ -2596,7 +2627,7 @@ int main(void)
             else if(frontend_page==FE_SOURCE_TEXT&&(down&KEY_X)){if(source_text_page){source_text_page--;source_text_presented=false;}frontend_selected=0;}
             else if(frontend_page==FE_ALIASES&&(down&KEY_X)&&frontend_selected)edit_alias(true);
             else if(frontend_page==FE_ALIASES&&(down&KEY_Y)&&frontend_selected){alias_delete_id=aliases.aliases[frontend_selected-1].id;frontend_page=FE_DELETE;frontend_selected=1;}
-            else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)){
+            else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)&&!original_main_input){
                 (void)mw_game_audio_effect(&game_audio,1,.8f);
                 if(frontend_page==FE_RACE_SETUP){
                     (void)mw_race_session_cancel(&race_session);
@@ -2620,7 +2651,7 @@ int main(void)
                 frontend_selected=0;frontend_notice=NULL;
             }
             else if(accept){
-                (void)mw_game_audio_effect(&game_audio,0,.8f);
+                if(!original_main_input)(void)mw_game_audio_effect(&game_audio,0,.8f);
                 if(frontend_page==FE_ALIASES){
                     if(!frontend_selected)edit_alias(false);
                     else {MwAliasStore next=aliases;if(mw_alias_select(&next,next.aliases[frontend_selected-1].id)&&save_aliases(&next)){frontend_page=FE_MAIN;frontend_selected=0;}}
@@ -2893,6 +2924,9 @@ int main(void)
         if(original_title&&frontend_page!=FE_TITLE){
             C3D_FrameSync();mw_frontend_original_close(original_title);original_title=NULL;original_title_enabled=false;
         }
+        if(original_main&&(frontend_page!=FE_MAIN||screen!=MENU)){
+            C3D_FrameSync();mw_frontend_original_close(original_main);original_main=NULL;original_main_enabled=false;
+        }
         if(!refresh_frontend_platform(screen))frontend_notice="GARAGE SCENE COULD NOT BE LOADED";
         u64 now=osGetTime();float dt=(now-previous)*.001f;previous=now;if (dt>.1f) dt=.1f;
         if(original_title_enabled&&screen==MENU&&frontend_page==FE_TITLE&&
@@ -2900,6 +2934,20 @@ int main(void)
             original_title_enabled=false;original_title_available=false;
             FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
+        }
+        if(original_main_enabled&&screen==MENU&&frontend_page==FE_MAIN){
+            if(!mw_frontend_original_step(original_main,dt)){
+                original_main_enabled=false;original_main_available=false;
+                FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+                if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_main));fclose(diagnostic);}
+            }
+            uint32_t sound;
+            while(mw_frontend_original_take_sound(original_main,&sound)){
+                if(sound==0x7b6b89d7)(void)mw_game_audio_effect(&game_audio,0,.8f);
+                else if(sound==0x48122792)(void)mw_game_audio_effect(&game_audio,4,.7f);
+                /* Original right/startup/exit selectors remain unbound. Do
+                 * not substitute the left clip for a different source sound. */
+            }
         }
         if(screen==NIS){
             MwNisCamera camera;
@@ -3304,7 +3352,7 @@ int main(void)
                 render(render_screen,&car,height,rotation,display_motion,0,&pose);target=display;
                 bool shown=mw_visual_treatment_apply(&visual_treatment,&visual_scene_texture,display);
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
-                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+                present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
 #elif defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
@@ -3340,13 +3388,13 @@ int main(void)
 #endif
                 }
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
-                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+                present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
 #endif
         if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
             render(render_screen,&car,height,rotation,display_motion,screen==GARAGE?garage_steering:0,&pose);
-            present_ui();C3D_FrameEnd(0);++fps_frames;
+            present_ui(screen);C3D_FrameEnd(0);++fps_frames;
         }
         u64 fps_now=osGetTime();
         if (fps_now-fps_start>=1000) { measured_fps=(unsigned)((fps_frames*1000ULL+(fps_now-fps_start)/2)/(fps_now-fps_start));fps_start=fps_now;fps_frames=0; }
@@ -3376,6 +3424,7 @@ int main(void)
     stop_game_audio();mw_cinema_stop(&cinema);
     if(gpu_ready)C3D_FrameSync();
     mw_frontend_original_close(original_title);
+    mw_frontend_original_close(original_main);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
     for(unsigned layer=0;layer<2;layer++)free_mesh(sky_layers+layer);
     for(unsigned i=0;i<5;i++)free_mesh(destination_meshes+i);

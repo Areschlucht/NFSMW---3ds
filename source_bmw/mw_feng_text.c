@@ -1,6 +1,7 @@
 #include "mw_feng_text.h"
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 static float f32(float value){volatile float result=value;return result;}
 static bool newline(uint16_t c){return c==10||c==94;}
 static uint16_t convert(uint16_t c)
@@ -65,19 +66,27 @@ static float offset_x(uint32_t format,float width)
 {return format&1?f32(width*-.5f):format&2?-width:0;}
 static float offset_y(uint32_t format,float height)
 {return format&4?f32(height*-.5f):format&8?-height:0;}
-MwFengTextStatus mw_feng_text_layout(const MwFengFont *font,const MwFengTextRequest *r,
-    MwFengTextEmit emit,void *context,MwFengTextMetrics *out)
+static MwFengTextStatus validate(const MwFengFont *font,const MwFengTextRequest *r,
+    MwFengFontInfo *info,int32_t *leading)
 {
-    MwFengFontInfo info;
-    if(!r||!out||(r->length&&!r->text)||r->length>4096||(r->format&~31u)||
-       !mw_feng_font_info(font,&info))return MW_FENG_TEXT_INVALID;
-    float scaled=f32((float)r->leading*info.leading_scale);
+    if(!r||(r->length&&!r->text)||r->length>4096||(r->format&~31u)||
+       !mw_feng_font_info(font,info))return MW_FENG_TEXT_INVALID;
+    float scaled=f32((float)r->leading*info->leading_scale);
     if(!isfinite(scaled)||scaled< -2147483648.f||scaled>=2147483648.f)return MW_FENG_TEXT_INVALID;
-    int32_t leading=(int32_t)scaled;
+    *leading=(int32_t)scaled;
     for(size_t i=0;i<r->length;i++){
         if(!r->text[i]||(r->text[i]<32&&r->text[i]!=10&&r->text[i]!=13))return MW_FENG_TEXT_INVALID;
         if(r->text[i]=='$'&&!(r->object_flags&0x820))return MW_FENG_TEXT_UNSUPPORTED_MARKUP;
     }
+    return MW_FENG_TEXT_OK;
+}
+MwFengTextStatus mw_feng_text_layout(const MwFengFont *font,const MwFengTextRequest *r,
+    MwFengTextEmit emit,void *context,MwFengTextMetrics *out)
+{
+    if(!out)return MW_FENG_TEXT_INVALID;
+    MwFengFontInfo info;int32_t leading;
+    MwFengTextStatus status=validate(font,r,&info,&leading);
+    if(status!=MW_FENG_TEXT_OK)return status;
     MwFengTextMetrics metrics={.line_count=1};
     metrics.first_line_width=line_width(font,r,0);metrics.text_height=text_height(font,&info,r,leading);
     float x=offset_x(r->format,metrics.first_line_width),y=offset_y(r->format,metrics.text_height),line_start=x;
@@ -113,3 +122,34 @@ MwFengTextStatus mw_feng_text_layout(const MwFengFont *font,const MwFengTextRequ
     }
     metrics.final_x=x;metrics.final_y=y;*out=metrics;return MW_FENG_TEXT_OK;
 }
+MwFengTextStatus mw_feng_text_scale_x(const MwFengFont *font,const MwFengTextRequest *r,float *out)
+{
+    if(!out)return MW_FENG_TEXT_INVALID;
+    MwFengFontInfo info;int32_t leading;
+    MwFengTextStatus status=validate(font,r,&info,&leading);
+    if(status!=MW_FENG_TEXT_OK)return status;
+    float scale=1;
+    if(r->max_width&&!(r->format&16)){
+        MwFengTextRequest measure=*r;measure.object_flags=0;measure.max_width=0;measure.format=0;
+        float width=line_width(font,&measure,0);
+        if(width>(float)r->max_width)scale=f32((float)r->max_width/width);
+    }
+    if(!isfinite(scale)||scale<0||scale>1)return MW_FENG_TEXT_INVALID;
+    *out=scale;return MW_FENG_TEXT_OK;
+}
+bool mw_feng_text_scale_transform(const float transform[16],float scale_x,float out[16])
+{
+    if(!transform||!out||!isfinite(scale_x)||scale_x<0||scale_x>1)return false;
+    for(unsigned i=0;i<16;i++)if(!isfinite(transform[i]))return false;
+    float scale[16]={0},result[16];scale[0]=scale_x;scale[5]=scale[10]=scale[15]=1;
+    for(unsigned row=0;row<4;row++)for(unsigned col=0;col<4;col++){
+        float value=f32(scale[row*4]*transform[col]);
+        value=fmaf(scale[row*4+1],transform[4+col],value);
+        value=fmaf(scale[row*4+2],transform[8+col],value);
+        result[row*4+col]=fmaf(scale[row*4+3],transform[12+col],value);
+        if(!isfinite(result[row*4+col]))return false;
+    }
+    memcpy(out,result,sizeof result);return true;
+}
+uint32_t mw_feng_text_literal_flags(uint32_t flags){return flags|0x00400002u;}
+uint32_t mw_feng_text_localized_flags(uint32_t flags){return (flags&~2u)|0x00400000u;}

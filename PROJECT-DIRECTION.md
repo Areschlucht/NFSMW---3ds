@@ -26,6 +26,12 @@ usable during the transition; do not break a playable build by removing the
 bottom interface before its replacement works. Further bottom-screen layout,
 touch workflow and information redistribution are deferred.
 
+Latest user direction: remove duplicate bottom-screen menus once their original
+top-screen page is usable. Title and Main now present only on the top display;
+the bottom display is black and its hidden menu touch hitboxes are disabled.
+Pages whose original top-screen interface is still missing keep their temporary
+controls until replacement, so they remain usable during this transition.
+
 Start with a connected original beginning: alias creation and recovery, intro
 and opening events, police involvement, loss of the opening car, starter-car
 selection/purchase, and working safehouse/shop/race destinations. Continue

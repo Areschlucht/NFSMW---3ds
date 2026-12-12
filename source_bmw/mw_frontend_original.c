@@ -12,13 +12,14 @@
 #include <stdlib.h>
 #include <string.h>
 enum { MAX_NODES=512,MAX_RESOURCES=64,MAX_TEXTURES=64,MAX_VERTICES=24000,MAX_MESSAGES=256 };
+static char open_error[160];
 typedef struct {
     MwFengObject object;MwFengPlayer player;unsigned char *state;int parent;
-    uint32_t label_hash;uint16_t *text;size_t text_length;
+    uint32_t label_hash,texture_index;uint16_t *text;size_t text_length;
     float render[16],traversal[16],traversal_view[16],depth;int32_t color[4];bool visible;
 } Node;
 typedef struct {uint32_t key,source_blend,alpha_usage;C3D_Tex texture;MwFengFont font;unsigned char *font_bytes;bool loaded,is_font;} Resource;
-typedef struct {uint32_t message,target;} Message;
+typedef struct {uint32_t message,target;int origin;} Message;
 typedef struct {unsigned first,count,texture;} Batch;
 struct MwFrontendOriginal {
     char directory[384],error[160];unsigned char *package_bytes,*math_bytes,*language_bytes;
@@ -26,6 +27,10 @@ struct MwFrontendOriginal {
     Node *nodes;Resource resources[MAX_RESOURCES];unsigned resource_count,texture_count;
     unsigned char staging[4096];MwFengKey keys[256];MwFengStateScratch scratch;
     Message messages[MAX_MESSAGES];unsigned queued;bool can_continue,input_enabled,failed;
+    bool main_menu,pending_accept,action_ready;
+    unsigned selection;
+    MwFengScroller scroller;bool scroller_ready;
+    uint32_t sound_events[32];unsigned sound_count;
     WorldVertex *vertices;unsigned vertex_count;Batch batches[MAX_VERTICES/6];unsigned batch_count;
     C3D_AttrInfo attributes;C3D_BufInfo buffer;
 };
@@ -47,6 +52,7 @@ static uint32_t texture_key(const char *name){
 }
 static int find_guid(const MwFrontendOriginal*s,uint32_t guid){for(uint32_t i=0;i<s->package.object_count;i++)if(s->nodes[i].object.guid==guid)return (int)i;return -1;}
 static int find_hash(const MwFrontendOriginal*s,uint32_t hash){for(uint32_t i=0;i<s->package.object_count;i++)if(s->nodes[i].object.name_hash==hash)return (int)i;return -1;}
+static uint32_t slot_hash(unsigned slot){return slot<9?0x4b4e3888u+slot:0xb51549b8u;}
 static bool below(const MwFrontendOriginal*s,unsigned index,unsigned ancestor){for(int i=(int)index;i>=0;i=s->nodes[i].parent)if((unsigned)i==ancestor)return true;return false;}
 static void visibility_at(MwFrontendOriginal*s,unsigned at,bool show){
     if(show&&(s->nodes[at].player.flags&8))return;
@@ -70,16 +76,46 @@ static bool update_text(MwFrontendOriginal*s,Node*n){
     for(size_t i=0;i<span.bytes/2;i++){uint16_t c=span.data[i*2]|(uint16_t)span.data[i*2+1]<<8;if(!c){n->text_length=i;n->text[i]=0;return true;}n->text[i]=c;}return false;
 }
 static bool language_hash(MwFrontendOriginal*s,uint32_t hash,uint32_t label){int at=find_hash(s,hash);if(at<0)return true;for(uint32_t i=0;i<s->package.object_count;i++)if(below(s,i,(unsigned)at)&&s->nodes[i].object.type==2){Node*n=s->nodes+i;n->label_hash=label;n->player.flags=(n->player.flags&~2u)|0x02400000u;n->object.flags=n->player.flags;if(!update_text(s,n))return false;}return true;}
-static bool enqueue(MwFrontendOriginal*s,uint32_t message,uint32_t target){if(s->queued>=MAX_MESSAGES)return fail(s,"Original frontend message queue full",message);s->messages[s->queued++]=(Message){message,target};return true;}
+static bool literal_text(MwFrontendOriginal*s,uint32_t hash,const char *text){
+    int at=find_hash(s,hash);if(at<0)return true;
+    size_t length=strlen(text);if(length>=1024)return false;
+    for(size_t c=0;c<length;c++)if((unsigned char)text[c]<32||(unsigned char)text[c]>126)return false;
+    for(uint32_t i=0;i<s->package.object_count;i++)if(below(s,i,(unsigned)at)&&s->nodes[i].object.type==2){
+        Node*n=s->nodes+i;MwFengSpan capacity;size_t visible=length;
+        if(mw_feng_object_tag(&n->object,"Sb",&capacity)&&capacity.bytes==4){uint32_t count=word(capacity.data);if(count&&visible>=count)visible=count-1;}
+        for(size_t c=0;c<visible;c++)n->text[c]=(unsigned char)text[c];
+        n->text[visible]=0;n->text_length=visible;n->player.flags=mw_feng_text_literal_flags(n->player.flags);n->object.flags=n->player.flags;
+    }return true;
+}
+static bool image_texture(MwFrontendOriginal*s,unsigned at,uint32_t key){
+    Node*n=s->nodes+at;if(n->object.type!=1)return false;
+    unsigned index=0;for(;index<s->resource_count;index++)if(s->resources[index].key==key)break;
+    if(index==s->resource_count){if(index==MAX_RESOURCES)return fail(s,"Original UI resource budget exceeded",key);s->resources[index].key=key;s->resource_count++;}
+    uint32_t previous=n->texture_index<s->resource_count?s->resources[n->texture_index].key:0;
+    n->player.flags=mw_feng_image_texture_flags(n->player.flags,previous,key);n->object.flags=n->player.flags;n->texture_index=index;return true;
+}
+static bool script_hash(MwFrontendOriginal*s,uint32_t hash,uint32_t script){
+    int index=find_hash(s,hash);if(index<0)return true;Node*n=s->nodes+index;
+    int r=mw_feng_player_select(&n->player,&n->object,script,true,n->state,n->object.static_data.bytes);
+    return r==1||r==MW_FENG_STATE_MISSING_SCRIPT;
+}
+static bool enqueue(MwFrontendOriginal*s,uint32_t message,uint32_t target,int origin){if(s->queued>=MAX_MESSAGES)return fail(s,"Original frontend message queue full",message);s->messages[s->queued++]=(Message){message,target,origin};return true;}
+static bool sound_event(MwFrontendOriginal*s,uint32_t hash){if(s->sound_count==32)return fail(s,"Original frontend sound queue full",hash);s->sound_events[s->sound_count++]=hash;return true;}
 typedef struct {MwFrontendOriginal*s;int object;} Dispatch;
+static bool game_message(MwFrontendOriginal*,uint32_t,int);
 static bool current_script(void *context,uint32_t *id){Dispatch*d=context;if(d->object<0)return false;*id=d->s->nodes[d->object].player.script_id;return true;}
 static bool command(void *context,const MwFengCommand*c){
     Dispatch*d=context;MwFrontendOriginal*s=d->s;
     if(c->id==0){if(d->object<0)return true;Node*n=s->nodes+d->object;int r=mw_feng_player_select(&n->player,&n->object,c->parameter,true,n->state,n->object.static_data.bytes);return r==1||r==MW_FENG_STATE_MISSING_SCRIPT;}
-    if(c->id==1)return enqueue(s,c->parameter,c->target);
-    if(c->id==2)return enqueue(s,c->parameter,0xffffffffu);
-    if(c->id==3)return fail(s,"Unbound original frontend sound command",c->parameter);
-    if(c->id==257){s->input_enabled=c->parameter!=0;return true;}
+    if(c->id==1)return enqueue(s,c->parameter,c->target,d->object);
+    /* NotifyGame is synchronous: later authored commands may disable input.
+     * Queuing it would incorrectly discard a valid button press after that. */
+    if(c->id==2)return game_message(s,c->parameter,d->object);
+    if(c->id==3){
+        if(s->main_menu&&(c->parameter==0x48122792u||c->parameter==0x4ac5e165u)&&!s->scroller.changed)return true;
+        return sound_event(s,c->parameter);
+    }
+    if(c->id==257){s->input_enabled=c->parameter==1;return true;}
     return fail(s,"Unbound original frontend controller command",c->id);
 }
 static bool response(MwFrontendOriginal*s,int index,uint32_t message){
@@ -89,10 +125,55 @@ static bool response(MwFrontendOriginal*s,int index,uint32_t message){
     if(!mw_feng_response_find(&table,message,&r))return true;
     return mw_feng_response_dispatch(&r,current_script,command,&d)==MW_FENG_MESSAGES_OK;
 }
+static bool refresh_header(MwFrontendOriginal*s){
+    static const uint32_t labels[]={0x5815a2b5,0xcc8cb746,0x54020a7a,0x1afd5be6,0xbcb18f38,0x19a8c0af};
+    if(s->selection>=6)return false;
+    if(!language_hash(s,0x5e7b09c9,labels[s->selection])||!language_hash(s,0x0dfb7a2e,labels[s->selection])||!script_hash(s,0x9c7d33ff,0x0016a259))return false;
+    if(!s->selection&&!enqueue(s,0xd7118934,0,-1))return false;
+    if(s->selection==5&&!enqueue(s,0xb9b17747,0,-1))return false;
+    return true;
+}
+static bool focus(MwFrontendOriginal*s,unsigned old,unsigned selected){
+    for(unsigned i=0;i<10;i++){
+        int at=find_hash(s,slot_hash(i));if(at<0)return false;Node*n=s->nodes+at;
+        if(i==selected+2)n->player.flags&=~0x04000000u;else n->player.flags|=0x04000000u;
+        n->object.flags=n->player.flags;
+    }
+    {int index=find_hash(s,0x4b4e388au+old);if(index>=0&&!enqueue(s,0x55d1e635,s->nodes[index].object.guid,index))return false;}
+    int index=find_hash(s,0x4b4e388au+selected);
+    return index>=0&&enqueue(s,0xabc08912,s->nodes[index].object.guid,index);
+}
+static bool game_message(MwFrontendOriginal*s,uint32_t message,int origin){
+    if(message==0x35f8620bu){s->can_continue=true;if(s->scroller_ready)s->scroller.delay=false;return true;}
+    if(s->main_menu){
+        /* Original UIMain/IconScrollerMenu controller notifications. Camera
+         * entry is already owned by the surrounding frontend scene. */
+        if(message==0x1265ece9u)return true;
+        /* FORWARD ends with PAD_ACCEPT after EXITCOMPLETE. The selected
+         * option's deferred React already owns the transition; UIMain has
+         * no additional PAD_ACCEPT branch. */
+        if(message==0x406415e3u||message==0x998e9b00u)return true;
+        if(message==0x84378befu)return !s->scroller_ready||mw_feng_scroller_fade(&s->scroller,false);
+        if(message==0x9120409eu||message==0xb5971bf1u){
+            if(!s->scroller_ready||s->pending_accept||!s->input_enabled)return true;
+            unsigned old=s->selection;
+            if(!mw_feng_scroller_move(&s->scroller,message==0x9120409eu?-1:1))return true;
+            s->selection=s->scroller.selected;return focus(s,old,s->selection)&&refresh_header(s);
+        }
+        if(message==0x0c407210u){
+            int selected=find_hash(s,0x4b4e388au+s->selection);
+            if(origin!=selected||s->pending_accept||!s->input_enabled)return true;
+            s->pending_accept=true;return enqueue(s,0x587c018bu,0,-1);
+        }
+        if(message==0xe1fde1d1u){if(s->pending_accept)s->action_ready=true;return true;}
+    }
+    return fail(s,"Unbound original game notification",message);
+}
 static bool dispatch(MwFrontendOriginal*s){
     for(unsigned at=0;at<s->queued;at++){
         Message m=s->messages[at];
-        if(m.target==0xffffffffu){if(m.message==0x35f8620bu){s->can_continue=true;continue;}return fail(s,"Unbound original game notification",m.message);}
+        if(m.target==0xffffffffu){if(!game_message(s,m.message,m.origin))return false;continue;}
+        if(m.target==0xfffffffbu){if(!sound_event(s,m.message))return false;continue;}
         if(m.target==0||m.target==0xfffffffcu){
             if(!response(s,-1,m.message))return false;
             MwFengTargets targets;MwFengTargetList list;if(!mw_feng_package_targets(&s->package,&targets))return false;
@@ -110,10 +191,13 @@ static bool load_texture(MwFrontendOriginal*s,unsigned index){
     memcpy(r->texture.data,texture.pixels,texture.pixel_bytes);C3D_TexFlush(&r->texture);
     C3D_TexSetFilter(&r->texture,GPU_LINEAR,GPU_LINEAR);C3D_TexSetWrap(&r->texture,GPU_REPEAT,GPU_REPEAT);r->loaded=true;s->texture_count++;free(raw);return true;
 }
-MwFrontendOriginal *mw_frontend_original_open(const char *directory){
+static MwFrontendOriginal *open_package(const char *directory,const char *package_name,bool splash){
+    open_error[0]=0;
     if(!directory||strlen(directory)>=384)return NULL;
-    MwFrontendOriginal*s=calloc(1,sizeof *s);if(!s)return NULL;snprintf(s->directory,sizeof s->directory,"%s",directory);
-    size_t bytes;s->package_bytes=file(s,"packages/MW_LS_Splash.fng",&bytes);
+    MwFrontendOriginal*s=calloc(1,sizeof *s);if(!s)return NULL;snprintf(s->directory,sizeof s->directory,"%s",directory);s->main_menu=!splash;
+    char package_path[96];
+    if(snprintf(package_path,sizeof package_path,"packages/%s",package_name)>=(int)sizeof package_path)goto bad;
+    size_t bytes;s->package_bytes=file(s,package_path,&bytes);
     if(!s->package_bytes||!mw_feng_package_open(&s->package,s->package_bytes,bytes)||s->package.object_count>MAX_NODES||s->package.resource_count>MAX_RESOURCES)goto bad;
     s->math_bytes=file(s,"math.nmt",&bytes);if(!s->math_bytes||!mw_feng_math_open(&s->math_pack,s->math_bytes,bytes)||!mw_feng_math_bind(&s->math_pack,&s->math))goto bad;
     s->language_bytes=file(s,"english.nll",&bytes);if(!s->language_bytes||!mw_feng_language_open(&s->language,s->language_bytes,bytes))goto bad;
@@ -121,11 +205,12 @@ MwFrontendOriginal *mw_frontend_original_open(const char *directory){
     s->scratch=(MwFengStateScratch){s->staging,sizeof s->staging,s->keys,256};s->resource_count=s->package.resource_count;
     for(unsigned i=0;i<s->resource_count;i++){
         MwFengResource original;if(!mw_feng_resource(&s->package,i,&original))goto bad;
-        Resource*r=s->resources+i;r->key=texture_key(original.filename);r->is_font=original.type==2;
+        Resource*r=s->resources+i;r->key=original.type==7&&!original.handle?0x66994f4au:texture_key(original.filename);r->is_font=original.type==2;
         if(r->is_font){char name[80];snprintf(name,sizeof name,"fonts/%08lx.nff",(unsigned long)r->key);r->font_bytes=file(s,name,&bytes);if(!r->font_bytes||!mw_feng_font_open(&r->font,r->font_bytes,bytes))goto bad;}
     }
     for(uint32_t i=0;i<s->package.object_count;i++){
         Node*n=s->nodes+i;if(!mw_feng_object(&s->package,i,&n->object))goto bad;
+        n->texture_index=n->object.resource_index;
         if(n->object.type==1&&n->object.static_data.bytes<sizeof(MwFengImageData))goto bad;
         if(n->object.type==2&&(n->object.resource_index>=s->resource_count||!s->resources[n->object.resource_index].is_font))goto bad;
         n->parent=n->object.has_parent?find_guid(s,n->object.parent_guid):-1;if(n->object.has_parent&&(n->parent<0||n->parent>=(int)i))goto bad;
@@ -136,16 +221,72 @@ MwFrontendOriginal *mw_frontend_original_open(const char *directory){
      * controller, then applies the platform callbacks after activation. */
     if(!mw_frontend_original_step(s,0))goto bad;
     /* Original USA SplashScreen constructor, not replacement presentation. */
+    if(splash){
     visibility(s,0x534cc377,false);visibility(s,0x43d41f73,false);visibility(s,0xc4df3ff2,true);
     visibility(s,0x13cf446d,false);visibility(s,0x8c0bd743,false);visibility(s,0x4b98c4b9,false);visibility(s,0x4b98c4b9,true);
     if(!language_hash(s,0x4b98c4b9,0x9ba134fc)||!language_hash(s,0xc4df3ff2,0x9b580a55))goto bad;
+    }
     for(uint32_t i=0;i<s->package.object_count;i++)if(s->nodes[i].player.flags&8){
         visibility_at(s,i,false);s->nodes[i].player.flags&=~0x10000000u;s->nodes[i].object.flags=s->nodes[i].player.flags;
     }
     AttrInfo_Init(&s->attributes);AttrInfo_AddLoader(&s->attributes,0,GPU_FLOAT,3);AttrInfo_AddLoader(&s->attributes,1,GPU_FLOAT,2);AttrInfo_AddLoader(&s->attributes,2,GPU_FLOAT,4);
     BufInfo_Init(&s->buffer);BufInfo_Add(&s->buffer,s->vertices,sizeof(WorldVertex),3,0x210);
     return s;
-bad:mw_frontend_original_close(s);return NULL;
+bad:snprintf(open_error,sizeof open_error,"%.48s: %.108s",package_name,mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+}
+MwFrontendOriginal *mw_frontend_original_open(const char *directory){
+    return open_package(directory,"MW_LS_Splash.fng",true);
+}
+MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias){
+    if(selected>=6||!alias)return NULL;
+    MwFrontendOriginal*s=open_package(directory,"MainMenu.fng",false);if(!s)return NULL;
+    static const uint32_t icons[]={0x03704f3d,0x9a962438,0x4e6fbb02,0xb0c46023,0x6b303856,0x3058fe37};
+    /* Original ctor hashes its saved master argument (r5), despite the
+     * recovered source naming scroll_region here. Read and hide that object. */
+    float widths[10],heights[10];int master=find_hash(s,0xb04669e3);MwFengObjectData master_data;
+    if(master<0||!mw_feng_state_object_data(s->nodes[master].state,s->nodes[master].object.static_data.bytes,&master_data))goto bad;
+    for(unsigned i=0;i<10;i++){
+        int index=find_hash(s,slot_hash(i));MwFengObjectData data;
+        if(index<0){fail(s,"Original option slot missing",slot_hash(i));goto bad;}
+        if(!mw_feng_state_object_data(s->nodes[index].state,s->nodes[index].object.static_data.bytes,&data)||
+           !image_texture(s,(unsigned)index,i<2||i>=8?0x43b6310f:icons[i-2]))goto bad;
+        widths[i]=data.size[0];heights[i]=data.size[1];
+    }
+    if(!mw_feng_scroller_init(&s->scroller,master_data.position[0],master_data.position[1],widths,heights,6,selected))goto bad;
+    s->selection=selected;s->scroller_ready=true;
+    visibility_at(s,(unsigned)master,false);
+    if(!language_hash(s,0xb71b576d,0xb24aae58)||!focus(s,selected,selected)||!refresh_header(s))goto bad;
+    /* Native saves do not yet supply original overall/rap-sheet completion
+     * statistics. Keep that unbound group hidden instead of displaying authored
+     * placeholder percentages as if they were the player's progress. */
+    visibility(s,0x8913e195,false);visibility(s,0xfb80cdac,*alias!=0);
+    if(!literal_text(s,0xb514e2d8,alias)||!dispatch(s))goto bad;
+    return s;
+bad:snprintf(open_error,sizeof open_error,"Main controller: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+}
+bool mw_frontend_original_move(MwFrontendOriginal*s,int direction){
+    if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||(direction!=-1&&direction!=1))return false;
+    return enqueue(s,direction<0?0x9120409e:0xb5971bf1,0,-1)&&dispatch(s);
+}
+bool mw_frontend_original_select(MwFrontendOriginal*s,unsigned selected){
+    if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||selected>=6)return false;
+    unsigned old=s->selection;if(old==selected)return true;
+    if(!mw_feng_scroller_select(&s->scroller,selected))return false;
+    s->selection=selected;return focus(s,old,selected)&&refresh_header(s)&&dispatch(s);
+}
+unsigned mw_frontend_original_selected(const MwFrontendOriginal*s){return s?s->selection:0;}
+bool mw_frontend_original_accept(MwFrontendOriginal*s){
+    if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept)return false;
+    int index=find_hash(s,0x4b4e388au+s->selection);
+    return index>=0&&enqueue(s,0x0c407210,s->nodes[index].object.guid,index)&&dispatch(s);
+}
+bool mw_frontend_original_take_action(MwFrontendOriginal*s,unsigned*selected){
+    if(!s||s->failed||!selected||!s->action_ready)return false;
+    *selected=s->selection;s->action_ready=false;return true;
+}
+bool mw_frontend_original_take_sound(MwFrontendOriginal*s,uint32_t*hash){
+    if(!s||!hash||!s->sound_count)return false;
+    *hash=s->sound_events[0];s->sound_count--;memmove(s->sound_events,s->sound_events+1,s->sound_count*sizeof *s->sound_events);return true;
 }
 void mw_frontend_original_close(MwFrontendOriginal*s){if(!s)return;
     /* Unit0 supports an empty binding in the pinned SDK. Do not retain a
@@ -160,8 +301,24 @@ bool mw_frontend_original_step(MwFrontendOriginal*s,float seconds){
         int r=mw_feng_player_step(&n->player,&n->object,delta,&s->math,n->state,n->object.static_data.bytes,&s->scratch,&events);
         if(r!=1)return fail(s,"Original UI playback rejected",n->object.guid);
         n->object.flags=n->player.flags;
-        for(size_t e=0;e<events.count;e++){if(pending[e].target==0xffffffffu&&pending[e].event_id==0x35f8620bu)s->can_continue=true;else if(!enqueue(s,pending[e].event_id,pending[e].target))return false;}
-    }return dispatch(s);
+        for(size_t e=0;e<events.count;e++){
+            if(pending[e].target==0xffffffffu){if(!game_message(s,pending[e].event_id,(int)i))return false;}
+            else if(!enqueue(s,pending[e].event_id,pending[e].target,(int)i))return false;
+        }
+    }
+    if(!dispatch(s))return false;
+    if(s->scroller_ready&&!s->scroller.delay){
+        MwFengScrollerPose poses[10];if(!mw_feng_scroller_frame(&s->scroller,seconds,poses,10))return fail(s,"Original icon scroller rejected",0);
+        for(unsigned i=0;i<10;i++){
+            int index=find_hash(s,slot_hash(i));if(index<0)return false;Node*n=s->nodes+index;MwFengObjectData data;
+            if(!mw_feng_state_object_data(n->state,n->object.static_data.bytes,&data))return false;
+            data.position[0]=poses[i].center_x;data.position[1]=poses[i].center_y;data.size[0]=poses[i].width;data.size[1]=poses[i].height;
+            if(poses[i].color_valid)for(unsigned c=0;c<4;c++)data.color_bgra[c]=(poses[i].color_argb>>(c*8))&255;
+            memcpy(n->state,&data,sizeof data);
+            if(poses[i].visible)n->player.flags&=~1u;else n->player.flags|=1u;
+            n->object.flags=n->player.flags;
+        }
+    }return true;
 }
 static bool emit_quad(MwFrontendOriginal*s,const MwFengQuad*q,unsigned texture){
     if(s->vertex_count>MAX_VERTICES-6)return fail(s,"Original UI vertex budget exceeded",s->vertex_count);
@@ -178,12 +335,12 @@ static bool emit_quad(MwFrontendOriginal*s,const MwFengQuad*q,unsigned texture){
     else s->batches[s->batch_count++]=(Batch){first,6,texture};
     return true;
 }
-typedef struct {MwFrontendOriginal*s;Node*node;unsigned texture;} TextSink;
+typedef struct {MwFrontendOriginal*s;Node*node;unsigned texture;const float *transform;} TextSink;
 static bool text_quad(void*context,const MwFengTextQuad*g){
     TextSink*t=context;MwFengQuad q;uint32_t c=0;const int32_t *v=t->node->color;
     if(!mw_feng_quad_color(v,&c))return false;
     uint32_t colors[4]={c,c,c,c};
-    if(mw_feng_quad_rect(t->node->render,g->x0,g->y0,g->x1,g->y1,g->z,g->u0,g->v0,g->u1,g->v1,colors,&q)!=1)return false;
+    if(mw_feng_quad_rect(t->transform,g->x0,g->y0,g->x1,g->y1,g->z,g->u0,g->v0,g->u1,g->v1,colors,&q)!=1)return false;
     return emit_quad(t->s,&q,t->texture);
 }
 static uint32_t tag_word(const Node*n,const char tag[2]){MwFengSpan p;return mw_feng_object_tag(&n->object,tag,&p)&&p.bytes==4?word(p.data):0;}
@@ -205,11 +362,14 @@ bool mw_frontend_original_draw(MwFrontendOriginal*s,shaderProgram_s*program,int 
     for(unsigned i=0;i<count;i++){
         /* Original FEGameInterface::RenderObjectList predecrements Count:
          * consume the stable ascending sort in reverse, including its ties. */
-        Node*n=s->nodes+order[count-1-i];unsigned resource=n->object.resource_index;if(resource>=s->resource_count)return fail(s,"Original UI resource index rejected",resource);
+        Node*n=s->nodes+order[count-1-i];unsigned resource=n->texture_index;if(resource>=s->resource_count)return fail(s,"Original UI resource index rejected",resource);
         Resource*r=s->resources+resource;if(!load_texture(s,resource))return false;
         if(n->object.type==1){MwFengImageData d;memcpy(&d,n->state,sizeof d);MwFengQuad q;
             if(mw_feng_quad_make(1,n->object.flags,&d,NULL,n->render,n->color,r->texture.width,r->texture.height,0,&q)!=1||!emit_quad(s,&q,resource))return false;
-        }else if(n->object.type==2){MwFengTextMetrics metrics;MwFengTextRequest request={n->text,n->text_length,n->object.flags,tag_word(n,"Sj"),tag_word(n,"Sw"),(int32_t)tag_word(n,"Sl"),(uint16_t)(uintptr_t)n->text};TextSink sink={s,n,resource};
+        }else if(n->object.type==2){MwFengTextMetrics metrics;MwFengTextRequest request={n->text,n->text_length,n->object.flags,tag_word(n,"Sj"),tag_word(n,"Sw"),(int32_t)tag_word(n,"Sl"),(uint16_t)(uintptr_t)n->text};float scale=1,scaled[16];const float *transform=n->render;
+            if(mw_feng_text_scale_x(&r->font,&request,&scale)!=MW_FENG_TEXT_OK)return fail(s,"Original UI text width rejected",n->object.guid);
+            if(scale!=1){if(!mw_feng_text_scale_transform(n->render,scale,scaled))return false;transform=scaled;}
+            TextSink sink={s,n,resource,transform};
             if(mw_feng_text_layout(&r->font,&request,text_quad,&sink,&metrics)!=MW_FENG_TEXT_OK)return fail(s,"Original UI text layout rejected",n->object.guid);
         }else return fail(s,"Original title object type unsupported",n->object.type);
     }
@@ -239,4 +399,5 @@ bool mw_frontend_original_draw(MwFrontendOriginal*s,shaderProgram_s*program,int 
     }return true;
 }
 bool mw_frontend_original_can_continue(const MwFrontendOriginal*s){return s&&!s->failed&&s->can_continue&&s->input_enabled;}
-const char *mw_frontend_original_error(const MwFrontendOriginal*s){return !s?"Original title assets unavailable":*s->error?s->error:"Original title composition rejected";}
+const char *mw_frontend_original_error(const MwFrontendOriginal*s){return !s?"Original title assets unavailable":*s->error?s->error:"Original frontend composition rejected";}
+const char *mw_frontend_original_open_error(void){return open_error;}

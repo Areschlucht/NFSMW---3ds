@@ -114,7 +114,7 @@ original Splash controller's visibility/label changes and the generic original
 PC-object hide callback. It does not show the PC "CLICK to continue" prompt.
 The original 4800-unit initialization event enables Start after four seconds.
 After Start, the existing alias/main-menu flow remains in charge. Other menus
-still use the prototype renderer/controller; their full original flow, dynamic
+at that checkpoint still used the prototype renderer/controller; their full original flow, dynamic
 icons, platform navigation and menu sounds remain unconnected.
 
 The source 640x480 title canvas is fitted at half scale inside the wider top
@@ -177,3 +177,85 @@ do not overwrite it with the canonical checkout's older README. Preserve all
 private assets and unrelated untracked work. The original game and full handling
 are still incomplete. Console map/alias failures still require exact diagnostics
 or hardware confirmation; do not claim these emulator checks resolved them.
+
+## Update: original main menu and top-screen-only title/main
+
+The current adapter also opens original `MainMenu.fng`, binds the original six
+UIMain icons and four authored scroller bookend slots, and uses the original
+selected-option labels, header override, source font metrics and animation.
+Physical Left/Right moves without wrapping, including original edge behavior.
+A goes through selected-object MsgR, synchronous NotifyGame, LEAVE_SCREEN and
+the authored 600-unit exit script before EXITCOMPLETE hands the selection back
+to the existing native Career/Challenge/Quick/My Cars/Alias/Options owners.
+Those destination pages are not yet their complete original controllers/UI.
+
+New modules: `mw_feng_image` (texture assignment and live image helpers),
+`mw_feng_scroller` (original numeric poses/navigation/cubic/fade), and original
+outer-string MaxWidth shrink in `mw_feng_text`. Their source docs and verifier
+tools state the checked boundaries. The root adapter applies scroller poses
+after playback. Full mutable base-key/cache updates made by original object
+setters remain unported; helper numeric matches do not establish that parity.
+
+Important binary correction: original IconScroller hashes its saved **master**
+argument, reads that object's center and hides it. For these menus it is
+`OPTION_MASTER`, not `ICON_SCROLL_REGION` as the recovered source says.
+Using the latter visibly superimposes a template icon on the selected icon.
+Do not introduce a blanket MouseObject render filter: that bit is hit testing.
+See `frontend-menu-controller.md` for original addresses and verified probes.
+
+Per the latest user request, the title and main menu now present a black bottom
+display, through the existing GPU-owned double-buffer swap path, and disable
+their hidden bottom-screen touch hitboxes. Physical controls remain active.
+Other pages/HUD retain temporary bottom controls until their original top-screen
+replacement is usable. This is removal of duplicate UI, not a new dual-screen
+design. No additional artwork was made.
+
+The stager now includes 132 original NFR resources: the original request bank
+plus supplemental default-alpha, bookend and correct dynamic icons. My Cars
+uses MAIN_ICON_CUSTOMIZE_CAR (`b0c46023`), not OPTION_MASTER's CAR_SELECT art.
+The private supplemental conversion is under
+`/workspace/port-research/feng-resources-20261212/default-original/resources`;
+its complete manifest is `main-supplemental-manifest.json`. Original pixels,
+dimensions, texture blend and alpha metadata are preserved.
+
+Profile name text uses the original literal-string flag and authored display
+capacity (`Sb=21`, at most20 ASCII bytes here); the actual native saved alias is
+not truncated. Original overall/rap-sheet completion statistics are unbound,
+so GAME STATS GROUP stays hidden instead of displaying authored placeholder
+values. Original boot MC_Main_GC, Alias Manager actions, file picker and
+MainMenu_Sub still need their own connected controller work. Original Main
+selection/reentry persistence across all those controllers is not complete.
+
+Main accept and left-navigation sounds use the existing corresponding source
+clips. Right navigation, startup and exit selectors remain unbound/silent; a
+left clip must not substitute for the unresolved original right sound. Title
+Start still uses the existing bridge rather than full original sound dispatch.
+Do not claim complete frontend audio or full original menu equivalence.
+
+Current internal SDK build:
+`/workspace/NFSMW---3ds/nfsmw-original-main-work-20261212.3dsx`, SHA256
+`927e2f7b417d4e545e4a78e7da26cebc233699009c9e5006ede132c2a6918c79`.
+The private download server and previously delivered release ZIP remain
+unchanged. This is not a finished-game release.
+
+Verification for this checkpoint: pinned SDK build passed; the configured host
+suite passed224tests. Original-executable image, text, controller and scroller
+comparisons are described in their individual docs. Read-only integration review
+found and fixed the unresolved-right-sound substitution and a latent delayed-
+scroller uninitialized-pose path. No hardware FPS/save/map-fault claim follows.
+
+Latest isolated emulator smoke check visibly passed title -> Main -> Career,
+return to Main, then Explore Rockport loaded the world. CPU-read pixel checks
+confirmed the bottom320x240 region is fully black on title/Main/return-to-Main;
+Career and the driving HUD regain their current controls. No new
+`frontend-load-error.txt` was produced in that QA profile. Final screenshots:
+
+- `original_title_top_only.png`
+- `original_main_top_only_confirmed.png`
+- `original_menu_child_controls_restored_confirmed.png`
+- `original_main_return_top_only.png`
+- `original_menu_world_loaded.png`
+
+All are under the same isolated QA directory given above. Earlier scratch
+captures may depict failed intermediate attempts or may have premature names;
+use the final list as evidence. Actual 3DS performance remains unmeasured here.

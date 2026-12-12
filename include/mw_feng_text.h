@@ -32,4 +32,16 @@ typedef struct {
  * metrics; callback failure can follow earlier emitted quads. */
 MwFengTextStatus mw_feng_text_layout(const MwFengFont *,const MwFengTextRequest *,
     MwFengTextEmit,void *,MwFengTextMetrics *);
+/* Outer cFEngRender pass, separate from the local glyph producer. Measure
+ * flags=0/maxWidth=0/noWrap; shrink X only when the authored MaxWidth is
+ * exceeded and word-wrap is disabled. A zero MaxWidth leaves scale=1. */
+MwFengTextStatus mw_feng_text_scale_x(const MwFengFont *,const MwFengTextRequest *,float *);
+/* Exact original bMulMatrix(transform, transform, diag(scale,1,1,1)) order.
+ * Apply to the text's render transform, not by rescaling atlas coordinates.
+ * Aliasing input/output is supported. Failed calls preserve output. */
+bool mw_feng_text_scale_transform(const float transform[16],float scale_x,float out[16]);
+/* Original valid FESetString/FEPrintf and FEngSetLanguageHash flag updates.
+ * String storage, label callbacks and cache invalidation remain caller-owned. */
+uint32_t mw_feng_text_literal_flags(uint32_t);
+uint32_t mw_feng_text_localized_flags(uint32_t);
 #endif
