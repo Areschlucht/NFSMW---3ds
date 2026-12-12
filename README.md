@@ -1,6 +1,6 @@
 # NFS Most Wanted → 3DS research
 
-The game is made using the Gamecube version's assets because that one had the lowest resolution textures and stuff compared to the other versions of the game.
+The game is made using the Gamecube version's assets.
 
 However for now I won't give out any releases yet since the game is still in pretty early states.
 But I can show you an image of the current state the game is in.
