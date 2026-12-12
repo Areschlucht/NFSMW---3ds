@@ -15,7 +15,7 @@ struct MwDrivingApp {
     MwDrivingSessionHooks world_hooks;
     MwVehicleBodyInitialization initialization;
     MwPlayerCollisionState pending_collision;
-    float offset[3],tick_time,committed_time;
+    float offset[3],tick_time,committed_time,wheel_rotation_radians[4];
     uint64_t collision_events,engine_blown_events;
     bool pending,in_advance,batch_bound;
     char error[192];
@@ -85,7 +85,15 @@ static void publish(void *context,const MwBodyWorldEvent *events,size_t count,
     }
 }
 static void commit(void *context,const MwVehicleRuntimeState *state,const MwVehicleRuntimeOutput *output,
-    const MwDrivingSessionFrame *frame){MwDrivingApp *a=context;a->committed_time=a->tick_time;a->engine_blown_events+=output->engine_blown_event;a->world_hooks.commit(a->world_hooks.context,state,output,frame);}
+    const MwDrivingSessionFrame *frame){
+    MwDrivingApp *a=context;a->committed_time=a->tick_time;a->engine_blown_events+=output->engine_blown_event;
+    /* Visual wheel phase follows each committed simulation tick. Sampling only
+       the last angular speed loses rotation during acceleration/braking when
+       a render frame advances multiple source ticks. It never feeds physics. */
+    for(unsigned i=0;i<4;i++)a->wheel_rotation_radians[i]=fmodf(a->wheel_rotation_radians[i]+
+        state->wheels.wheels[i].tire.brake.angular_speed*mw_driving_backend_step_seconds(),6.283185307179586f);
+    a->world_hooks.commit(a->world_hooks.context,state,output,frame);
+}
 static void abort_tick(void *context){MwDrivingApp *a=context;a->pending=false;a->world_hooks.abort(a->world_hooks.context);}
 static MwDrivingSessionHooks hooks(MwDrivingApp *a){
     return (MwDrivingSessionHooks){.begin=begin,.end_body=end_body,.tail_world=tail_world,
@@ -249,7 +257,8 @@ bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const f
     }
     if(a->session){mw_driving_session_close(a->session);free(a->session);}mw_driving_world_close(a->world);
     a->world=world;a->session=session;a->world_hooks=world_hooks;a->initialization=initialization;
-    a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;return true;
+    a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;
+    memset(a->wheel_rotation_radians,0,sizeof(a->wheel_rotation_radians));return true;
 }
 bool mw_driving_app_spawn_source(MwDrivingApp *a,const MwEventNode *node,float time){
     if(!a||!node||(node->present&3)!=3)return false;
@@ -290,6 +299,7 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
        previous_contact_count is that committed DoWheelForces count, not the
        separate body-contact count. CDActionDrive8006D18C tests it >0. */
     v.camera_grounded=a->backend.state.previous_contact_count>0;
+    memcpy(v.wheel_rotation_radians,a->wheel_rotation_radians,sizeof(v.wheel_rotation_radians));
     for(unsigned i=0;i<4;i++){v.wheel_angular_speed[i]=a->backend.state.wheels.wheels[i].tire.brake.angular_speed;
         v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;}
     v.signed_speed=a->session->committed.source.signed_speed_cache;v.absolute_speed=a->session->committed.source.absolute_speed_cache;

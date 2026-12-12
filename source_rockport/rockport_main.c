@@ -2881,8 +2881,7 @@ int main(void)
                 MwDrivingAdvance result=mw_driving_app_advance(source_player,&raw,dt,MW_DRIVING_MAX_TICKS);
                 if(result.status==MW_DRIVING_OK&&source_player_sync(&car,&height,&pose)){
                     advanced=1;
-                    for(unsigned i=0;i<4;i++)motion.angle[i]=fmodf(motion.angle[i]+
-                        source_player_view.wheel_angular_speed[i]*result.completed_ticks*mw_driving_backend_step_seconds(),6.283185307179586f);
+                    memcpy(motion.angle,source_player_view.wheel_rotation_radians,sizeof(motion.angle));
                 }else snprintf(error,sizeof(error),"Source drive: %.140s",mw_driving_app_error(source_player));
             }
             edge=advanced!=1;
