@@ -342,3 +342,31 @@ Before/after synthetic fixtures remain in port-research/native-qa; no user save
 or original asset was removed. Actual console alias/map failure reports still
 need hardware confirmation. Original boot, full profile/ride refresh, complete
 parent dialogs and other original menus/gameplay remain unfinished.
+
+## Hardware-test delivery,12December2026
+
+User requested the current build for their3DS. Delivered the exact emulator-
+tested executable (SHA822b1f65b099dbea2c62654f53e7e80211c67010d8558b24056e0eca868a3722),
+without SDK/runtime edits, via two verified private archives:
+
+- dist/nfsmw-v0.18-dev-20261212-original-menus-install.zip:1112078212bytes,
+  SHA256cb28ea7d55114003f7e33a2040f481a41a7ec495f6a75594a81555dffb75aca9.
+  Full4606-member installer, exactly the4602manifest assets plus app/icon/info/notes.
+- dist/nfsmw-v0.18-dev-20261212-original-menus-update.zip:2349521bytes,
+  SHA256189026284b0d38e4ae7a20e17a68543ae772b088b89caba856aa5bb0b851413b.
+  Requires full3December installation;237changed/new assets plus same app/icon.
+  Update entries agree exactly with full installer. No saves/QA files included.
+
+package_current_devbuild.py verifies every source and archive-entry digest.
+Standalone executable also copied to dist/nfsmw-v0.18-dev-20261212-original-menus.3dsx.
+Original matching ELF remains nfsmw-original-alias-list-work-20261212.elf.
+Console stability is not yet confirmed; do not describe this delivery as a
+stable/complete game or as resolving the earlier hardware failures.
+
+Existing personal HTTP3000download page now serves current-update.zip and
+current-install.zip routes. Runtime source is private-download-page/server-20261212.py
+under port-research. New read-only container nfsmw-private-download-page-20261212
+keeps all previous download routes; the old alias container is stopped/preserved
+for rollback. No environment configuration was published. Entire update HTTP
+payload SHA and full-install first/last HTTP206ranges were checked successfully.
+The configured owner-only preview is temporary and depends on this environment.
