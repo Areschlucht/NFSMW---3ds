@@ -15,6 +15,7 @@ import shutil
 import struct
 import zlib
 from build_frontend_scene import build_frontend_scene, build_frontend_stances
+from build_frontend_camera import build_frontend_camera
 
 MODELS = ('COBALTSS', 'GTI', 'IS300', 'PUNTO', 'TRAFHA', 'COPMIDSIZE',
           'MUSTANGGT', 'SUPRA', 'SLR', 'GTO', 'IMPREZAWRX', 'RX8')
@@ -122,6 +123,8 @@ def stage(base, research, destination, attributes=None):
     planned = {}
     generated = {}
     generated['frontend-scene.nfp'] = build_frontend_scene(json.loads(
+        (research/'menu-reference/frontend-source-placement.json').read_text()))
+    generated['frontend-camera.nfa'] = build_frontend_camera(json.loads(
         (research/'menu-reference/frontend-source-placement.json').read_text()))
 
     def add(source, name):

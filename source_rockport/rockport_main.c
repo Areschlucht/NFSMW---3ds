@@ -24,6 +24,8 @@
 #include "mw_world_state.h"
 #include "mw_frontend_top.h"
 #include "mw_frontend_scene.h"
+#include "mw_frontend_camera.h"
+#include "mw_frontend_camera_pose.h"
 #include "mw_free_roam.h"
 #include "mw_destination_icons.h"
 #include "mw_trigger_sphere.h"
@@ -271,6 +273,14 @@ static unsigned char *menu_icon_bytes;
 static MwMenuCamera menu_camera;
 static MwFrontendScenePack frontend_scene;
 static unsigned char *frontend_scene_bytes;
+static MwFrontendCameraPack frontend_camera_pack;
+static unsigned char *frontend_camera_bytes;
+static MwFrontendCamera frontend_camera;
+static MwFrontendSceneCamera frontend_camera_pose;
+static bool frontend_camera_ready,frontend_camera_active;
+static int frontend_camera_platform=-1;
+static FrontendPage frontend_camera_page=FE_TITLE;
+static Screen frontend_camera_screen;
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
@@ -734,6 +744,49 @@ static bool select_player_vehicle(const char *id)
     for(uint32_t i=0;i<body.gpu_vertex_count;i++)car_ground_offset=fmaxf(car_ground_offset,-body.vertices[i].position[1]*road.car_half_extent);
     active_car_name=spec.display_name;active_car_id=spec.id;source_player_spawn_pending=true;source_player_pose_ready=false;player_camera_reset_pending=true;return true;
 }
+/* Known original screen camera references from the frontend vault. The
+ * prototype's other pages still share their existing garage context until
+ * their original FEng package/controller is connected. */
+static const char *frontend_camera_name(Screen screen)
+{
+    if(screen==GARAGE||frontend_page==FE_CAR_BROWSER||frontend_page==FE_OWNED_CARS)return "angle19";
+    if(frontend_page==FE_CAREER)return "angle99";
+    if(frontend_page==FE_CAR_CHOICE)return "angle_carlot_car_select";
+    if(frontend_page==FE_PURCHASE)return "angle_carlot_showcase";
+    if(frontend_platform_id==1)return "angle_final_career_safehouse";
+    if(frontend_platform_id==2)return "angle_final_customization_shop";
+    if(frontend_platform_id==3)return "angle_carlot_car_select";
+    if(frontend_page==FE_CHALLENGE)return "angle_challengeseries";
+    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES)return "angle99";
+    return "angle3";
+}
+static void update_frontend_camera(Screen screen,float seconds)
+{
+    frontend_camera_ready=false;
+    if(screen==DRIVE||screen==NIS||screen==MOVIE||screen==QUIT||!frontend_platform.loaded||
+       frontend_platform_id<0||frontend_platform_id>3||!frontend_camera_pack.data){
+        frontend_camera_active=false;return;
+    }
+    MwFrontendCameraRecord goal;bool ok=true;
+    if(!frontend_camera_active||frontend_camera_platform!=frontend_platform_id){
+        /* GarageMainScreen::UpdateCurrentCameraView: authored entry -> final,
+         * using the final record's own duration, damping and period count. */
+        static const char *const entries[]={"angle_entry_main_fe","angle_entry_career_safehouse","angle_entry_customization_shop","angle_entry_car_lot"};
+        static const char *const finals[]={"angle_final_main_fe","angle_final_career_safehouse","angle_final_customization_shop","angle_final_car_lot"};
+        MwFrontendCameraRecord entry;
+        ok=mw_frontend_camera_record(&frontend_camera_pack,entries[frontend_platform_id],&entry)&&
+           mw_frontend_camera_record(&frontend_camera_pack,finals[frontend_platform_id],&goal)&&
+           mw_frontend_camera_start(&frontend_camera,&entry)&&mw_frontend_camera_desire(&frontend_camera,&goal);
+    }else if(frontend_camera_page!=frontend_page||frontend_camera_screen!=screen){
+        ok=mw_frontend_camera_record(&frontend_camera_pack,frontend_camera_name(screen),&goal)&&
+           mw_frontend_camera_desire(&frontend_camera,&goal);
+    }
+    if(ok)ok=mw_frontend_camera_step(&frontend_camera,seconds)&&
+        mw_frontend_camera_pose(frontend_camera.current,frontend_camera_pose.eye,frontend_camera_pose.target,frontend_camera_pose.up);
+    if(ok){frontend_camera_pose.fov_degrees=frontend_camera.current[4];frontend_camera_ready=true;}
+    frontend_camera_active=ok;frontend_camera_platform=frontend_platform_id;
+    frontend_camera_page=frontend_page;frontend_camera_screen=screen;
+}
 static bool refresh_frontend_platform(Screen screen)
 {
     if(screen==DRIVE||screen==QUIT||screen==MOVIE||screen==NIS){
@@ -1123,6 +1176,13 @@ static bool initialize(void)
     career_sources=(MwCareerProfileSources){.garage={&career_pack,&vehicle_catalog,&career_rewards},.progression=&career_progression,.series=&career_series,.rivals=&career_rivals,.baseline=&shop_baseline,.awards=&shop_awards,.prices=&shop_prices,.upgrade_parts=&upgrade_parts,.performance=&performance_bank};
     frontend_scene_bytes=read_file(ROOT "frontend-scene.nfp",&size);
     if(!frontend_scene_bytes||!mw_frontend_scene_open(&frontend_scene,frontend_scene_bytes,size)){snprintf(error,sizeof(error),"Invalid frontend-scene.nfp");return false;}
+    /* Optional for existing installations: the source static cameras remain
+     * available without this newly converted attribute pack. Invalid present
+     * data must be reported rather than used as a camera state. */
+    frontend_camera_bytes=read_file(ROOT "frontend-camera.nfa",&size);
+    if(frontend_camera_bytes&&!mw_frontend_camera_open(&frontend_camera_pack,frontend_camera_bytes,size)){
+        snprintf(error,sizeof(error),"Invalid frontend-camera.nfa");return false;
+    }
     camera_asset_bytes=read_file(ROOT "camera.ncp",&size);
     if(!camera_asset_bytes||!mw_chase_asset_open(&camera_asset,camera_asset_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate camera.ncp");return false;}
     if(!mw_opening_cinema_open(&opening_cinema,ROOT "opening-nis.nni",ROOT "opening-nis-actors.nna",ROOT "opening-nis-actions.nac")){
@@ -1547,12 +1607,13 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         C3D_Mtx frontend_view,frontend_car_world;
 #endif
         MwFrontendSceneCamera original_camera;MwFrontendScenePlacement placement;
-        const char *camera_name=screen==GARAGE||frontend_page==FE_CAR_BROWSER?"angle19":frontend_platform_id==1?"angle_final_career_safehouse":frontend_platform_id==2?"angle_final_customization_shop":frontend_platform_id==3?"angle_carlot_car_select":frontend_page==FE_CHALLENGE?"angle_challengeseries":frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES?"angle99":"angle3";
+        const char *camera_name=frontend_camera_name(screen);
         const unsigned garage_types[]={1,2,3,5};
         bool source_view=frontend_platform.loaded&&frontend_platform_id>=0&&frontend_platform_id<4&&
             mw_frontend_scene_camera(&frontend_scene,camera_name,&original_camera)&&
             mw_frontend_scene_placement(&frontend_scene,garage_types[frontend_platform_id],&placement);
         if(source_view){
+            if(frontend_camera_ready)original_camera=frontend_camera_pose;
             C3D_FVec eye=FVec3_New(original_camera.eye[0],original_camera.eye[2],-original_camera.eye[1]);
             C3D_FVec at=FVec3_New(original_camera.target[0],original_camera.target[2],-original_camera.target[1]);
             C3D_FVec up=FVec3_New(original_camera.up[0],original_camera.up[2],-original_camera.up[1]);
@@ -2979,6 +3040,7 @@ int main(void)
         if(screen==MENU&&frontend_icons())camera_action=menu_layout.actions[menu_layout.selected];
         (void)mw_menu_camera_focus(&menu_camera,camera_action,false);
         (void)mw_menu_camera_step(&menu_camera,dt);
+        update_frontend_camera(screen,dt);
 #ifdef NFS_STREAMED_WORLD_PROBE
         if (screen==DRIVE) {
             const float eye[3]={360,180,-2410};
@@ -3290,7 +3352,7 @@ int main(void)
     }
     free(opponent_pack_bytes);free(opponent_pool_bytes);free(ai_potential_bytes);free(race_knockout_bytes);free(pursuit_pack_bytes);free(career_pack_bytes);free(career_progression_bytes);free(career_rewards_bytes);free(career_rivals_bytes);free(career_series_bytes);
     free(shop_prices_bytes);free(shop_baseline_bytes);free(shop_awards_bytes);free(upgrade_parts_bytes);free(performance_bank_bytes);
-    free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
+    free(frontend_camera_bytes);free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
     free(traffic_world_bytes);free(vehicle_catalog_bytes);free(menu_icon_bytes);
     free(destination_icon_bytes);free(free_roam_bytes);free(frontend_art_bytes);free(event_catalog_bytes);
     road_free(&road);road_map_free(&navigation);
