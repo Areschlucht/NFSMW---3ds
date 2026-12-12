@@ -1,0 +1,199 @@
+{
+  "profiles": {
+    "m3gtre46careerstart": {
+      "right": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 58,
+        "rear_reduction_frames": 58,
+        "peak_rear_reduction_rad_s": 72.9830475,
+        "peak_yaw_delta_rad_s": 0.334747136,
+        "peak_lateral_delta_m_s": 2.19734716,
+        "pull_entry_speed_m_s": 24.3084583,
+        "release_speed_m_s": 14.5326653,
+        "ending_speed_m_s": 17.0188866,
+        "handbrake_wall_contacts": 37,
+        "collision_free_pull_frames": 58,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 8,
+        "old_phase_differences": 120
+      },
+      "left": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 73.003418,
+        "peak_yaw_delta_rad_s": 0.336028636,
+        "peak_lateral_delta_m_s": 2.27627563,
+        "pull_entry_speed_m_s": 24.3084583,
+        "release_speed_m_s": 14.354105,
+        "ending_speed_m_s": 16.675539,
+        "handbrake_wall_contacts": 48,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 21,
+        "old_phase_differences": 120
+      }
+    },
+    "cobaltss": {
+      "right": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 44.5290565,
+        "peak_yaw_delta_rad_s": 0.406412721,
+        "peak_lateral_delta_m_s": 1.58071733,
+        "pull_entry_speed_m_s": 14.4171362,
+        "release_speed_m_s": 10.5126734,
+        "ending_speed_m_s": 8.34306622,
+        "handbrake_wall_contacts": 27,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 116,
+        "old_phase_differences": 120
+      },
+      "left": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 44.5260582,
+        "peak_yaw_delta_rad_s": 0.429779887,
+        "peak_lateral_delta_m_s": 1.6375885,
+        "pull_entry_speed_m_s": 14.4171362,
+        "release_speed_m_s": 10.7328053,
+        "ending_speed_m_s": 3.54012513,
+        "handbrake_wall_contacts": 8,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 74,
+        "old_phase_differences": 120
+      }
+    },
+    "gti": {
+      "right": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 59,
+        "peak_rear_reduction_rad_s": 62.2280426,
+        "peak_yaw_delta_rad_s": 0.20765245,
+        "peak_lateral_delta_m_s": 1.59106874,
+        "pull_entry_speed_m_s": 20.2803211,
+        "release_speed_m_s": 11.9692421,
+        "ending_speed_m_s": 10.8627481,
+        "handbrake_wall_contacts": 181,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 27,
+        "old_phase_differences": 120
+      },
+      "left": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 59,
+        "peak_rear_reduction_rad_s": 62.1558037,
+        "peak_yaw_delta_rad_s": 0.228140473,
+        "peak_lateral_delta_m_s": 1.58849287,
+        "pull_entry_speed_m_s": 20.2803211,
+        "release_speed_m_s": 12.0266228,
+        "ending_speed_m_s": 10.7913942,
+        "handbrake_wall_contacts": 73,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 39,
+        "old_phase_differences": 120
+      }
+    },
+    "is300": {
+      "right": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 64.1865387,
+        "peak_yaw_delta_rad_s": 0.233651042,
+        "peak_lateral_delta_m_s": 1.60185242,
+        "pull_entry_speed_m_s": 20.1235218,
+        "release_speed_m_s": 13.4393139,
+        "ending_speed_m_s": 9.18726921,
+        "handbrake_wall_contacts": 102,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 21,
+        "old_phase_differences": 120
+      },
+      "left": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 64.184433,
+        "peak_yaw_delta_rad_s": 0.250594974,
+        "peak_lateral_delta_m_s": 1.57449448,
+        "pull_entry_speed_m_s": 20.1235218,
+        "release_speed_m_s": 13.4739399,
+        "ending_speed_m_s": 8.24218369,
+        "handbrake_wall_contacts": 53,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 33,
+        "old_phase_differences": 120
+      }
+    },
+    "punto": {
+      "right": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 58.1781158,
+        "peak_yaw_delta_rad_s": 0.229771137,
+        "peak_lateral_delta_m_s": 1.74329042,
+        "pull_entry_speed_m_s": 16.6791515,
+        "release_speed_m_s": 7.97050953,
+        "ending_speed_m_s": 9.58114624,
+        "handbrake_wall_contacts": 0,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 119,
+        "old_phase_differences": 120
+      },
+      "left": {
+        "ticks_per_variant": 540,
+        "identical_prefix_ticks": 240,
+        "pull_motion_differences": 60,
+        "rear_reduction_frames": 60,
+        "peak_rear_reduction_rad_s": 58.1813889,
+        "peak_yaw_delta_rad_s": 0.22892952,
+        "peak_lateral_delta_m_s": 1.74811018,
+        "pull_entry_speed_m_s": 16.6791515,
+        "release_speed_m_s": 7.92129135,
+        "ending_speed_m_s": 10.4792728,
+        "handbrake_wall_contacts": 0,
+        "collision_free_pull_frames": 60,
+        "batched_equal_frames": 135,
+        "released_rotating_frames_before_wall": 118,
+        "old_phase_differences": 120
+      }
+    }
+  },
+  "sanitize": true,
+  "limits": [
+    "Identical native paired inputs on original static roads, not original-game trajectory comparison",
+    "Same 240-tick prefix, 60-tick handbrake intervention, then countersteer and braking",
+    "Walls and terrain remain active; pull deltas exclude wall-contact frames and long recovery can be obstructed",
+    "Third replay groups four physics ticks per call; wheel phases and motion must match single-tick replay",
+    "Yaw/lateral differences alone are not a drift-fidelity criterion"
+  ],
+  "compiled_binary_sha256": "be8c05480e24afaf11a87f56a5e278327f1707f7e6a6d960783008e58fdc68f1",
+  "native_files": {
+    "source_bmw/mw_driving_app.c": "2fb706e708e188044a0a355e820ded0c72a491db7292134a4c501fb6b65f24b5",
+    "include/mw_driving_app.h": "78dadc369f224e43e8b5ef7ea4fa1637b257ed02b5ff9b1901887a13503df655",
+    "source_rockport/rockport_main.c": "267687a796155a81ab74f34ad18f66547d191c78ddd31e7638c57cbfc448dcba",
+    "tests/test_handbrake_motion.c": "43730777542e6e91c893df5e86cf9b1746b5fe971df77fa9d152f53ba9bc816c"
+  }
+}

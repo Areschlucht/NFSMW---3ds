@@ -140,7 +140,10 @@ int world_collision_ground_query_normal(const float v[3][3],float normal[3]) {
     for(unsigned i=0;i<3;i++)for(unsigned a=0;a<3;a++)if(!isfinite(v[i][a]))return -1;
     float u[3],w[3];
     for(unsigned a=0;a<3;a++){u[a]=v[1][a]-v[0][a];w[a]=v[0][a]-v[2][a];}
-    float values[3]={fmaf(u[1],w[2],-u[2]*w[1]),-fmaf(u[0],w[2],-u[2]*w[0]),-fmaf(u[1],w[0],-u[0]*w[1])};
+    /* bVector3::Cross801917D0 rounds the subtracted product before the
+       fused multiply/subtract. Negating the reversed expression changes
+       rounding for the Y/Z components, and therefore ray hit distances. */
+    float values[3]={fmaf(u[1],w[2],-u[2]*w[1]),fmaf(u[2],w[0],-u[0]*w[2]),fmaf(u[0],w[1],-u[1]*w[0])};
     if(values[0]==0&&values[1]==0&&values[2]==0){values[0]=0;values[1]=1;values[2]=0;}
     else {
         float squared=fmaf(values[2],values[2],fmaf(values[0],values[0],values[1]*values[1]));

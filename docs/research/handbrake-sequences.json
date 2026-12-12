@@ -1,0 +1,51 @@
+{
+  "dol_sha256": "33c5eae699f871beac059b6932475cad5e9f610bb2b2298e046d043757b94166",
+  "attributes_sha256": "5b69c44ffcfc7013a3f24900b33617002b1f68f2484a9108daa5bfe5d72ad20c",
+  "profiles": [
+    {
+      "name": "m3gtre46careerstart",
+      "physical_key": "39dae0f8"
+    },
+    {
+      "name": "bmwm3gtre46",
+      "physical_key": "4e085fb3"
+    },
+    {
+      "name": "cobaltss",
+      "physical_key": "5a784095"
+    },
+    {
+      "name": "gti",
+      "physical_key": "79054b53"
+    },
+    {
+      "name": "is300",
+      "physical_key": "5bff2fb0"
+    },
+    {
+      "name": "punto",
+      "physical_key": "a6ee7a11"
+    }
+  ],
+  "steps": {
+    "steering": 2880,
+    "routing": 2880
+  },
+  "witnesses": {
+    "rear_handbrake": 2880,
+    "front_handbrake": 0,
+    "hard_turn_multiplier": 432,
+    "history_floor": 1368,
+    "history_recovered": 384
+  },
+  "float_bit_differences": 0,
+  "native_files": {
+    "source_bmw/mw_original_player_input.c": "d677cdd037f3d9ad17b2e84a1caefdf7b070476b6f79c62e4da75c2fb1d78528",
+    "source_bmw/mw_physics_grip.c": "65a0cbb9d58bee65fbfe891e593e34ab9b347d1451276cd0d291ffa894d00aac"
+  },
+  "limits": [
+    "Original steering and wheel-routing prefix only; not complete TuneWheelParams or full vehicle motion",
+    "Synthetic speed/slip/yaw-limit/controller/tuning inputs; actual stock STEERING attribute",
+    "Reference uses existing bounded Gekko runner; excludes FPSCR/subnormal claims"
+  ]
+}

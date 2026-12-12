@@ -18,6 +18,7 @@ def source_modules():
         "mw_driving_world", "mw_driving_session", "mw_driving_backend", "mw_vehicle_source",
         "mw_vehicle_runtime", "mw_vehicle_dynamics", "mw_vehicle_initialization", "mw_vehicle_body_spec",
         "mw_world_cache", "mw_world_position_global", "mw_world_state", "mw_wheel_world",
+        "mw_pursuit_world_ray", "mw_world_raycast", "mw_world_raycast_grid", "mw_world_segment_cache",
         "mw_body_ground2d", "mw_body_world", "mw_body_end_frame", "mw_vehicle_world",
         "mw_vehicle_world_intersection", "mw_body_collision_shapes", "mw_body_collision_response",
         "mw_body_collision", "mw_chassis_tail", "mw_original_rigid_body", "mw_original_player_input",

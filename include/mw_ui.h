@@ -15,7 +15,7 @@ typedef enum { MW_UI_NAVIGATION, MW_UI_HELP, MW_UI_DIAGNOSTICS } MwUiPanel;
 typedef enum { MW_UI_NONE, MW_UI_OPEN_MENU, MW_UI_SELECT_DRIVE,
     MW_UI_SELECT_GARAGE, MW_UI_SELECT_CONTROLS, MW_UI_QUIT,
     MW_UI_TOGGLE_HELP, MW_UI_TOGGLE_DIAGNOSTICS, MW_UI_SELECT_DISPLAY,
-    MW_UI_TOGGLE_PISS_FILTER } MwUiAction;
+    MW_UI_TOGGLE_PISS_FILTER, MW_UI_ENTER_DESTINATION } MwUiAction;
 typedef enum { MW_UI_ROAD_LOADED, MW_UI_EDGE_AHEAD, MW_UI_EDGE_BEHIND,
                MW_UI_EDGE_REACHED, MW_UI_MAP_PAUSED, MW_UI_MAP_LOADING } MwUiRoadStatus;
 typedef struct MwUiAssets MwUiAssets;
@@ -35,11 +35,16 @@ typedef struct {
     const char *frontend_rows[6];
     unsigned frontend_count;
     bool frontend_title_body; /* Localized route names need the full body atlas. */
+    bool rival_dossier,rival_can_back,rival_last_page;
+    unsigned rival_rank,rival_page;
+    const char *rival_name,*rival_car,*rival_strength;
     const char *interaction_prompt,*audio_status;
+    const char *map_failure_reason; /* Borrowed diagnostic; only on failed load. */
     const MwMenuLayout *icon_menu;
     const MwMenuIcons *menu_icons;
     const char *car_name;
     bool movie_muted;
+    bool destination_can_enter;
 } MwUiModel;
 
 /* Optional map is tightly packed RGB8 at exactly MAP_WIDTH x MAP_HEIGHT.

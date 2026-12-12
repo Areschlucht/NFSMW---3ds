@@ -15,7 +15,7 @@ struct MwDrivingApp {
     MwDrivingSessionHooks world_hooks;
     MwVehicleBodyInitialization initialization;
     MwPlayerCollisionState pending_collision;
-    float offset[3],tick_time,committed_time;
+    float offset[3],tick_time,committed_time,wheel_rotation_radians[4];
     uint64_t collision_events,engine_blown_events;
     bool pending,in_advance,batch_bound;
     char error[192];
@@ -32,6 +32,11 @@ static bool read_asset(const char *root,const char *name,const char *extension,M
         data=malloc((size_t)n);if(data&&fread(data,1,(size_t)n,f)==(size_t)n){*out=(MwDrivingBytes){data,(size_t)n};ok=true;}
     }}
     fclose(f);if(!ok)free(data);return ok;
+}
+static bool copy_profile_bytes(MwDrivingBytes source,MwDrivingBytes *out){
+    if(!source.data||!source.bytes||source.bytes>65536)return false;
+    void *copy=malloc(source.bytes);if(!copy)return false;
+    memcpy(copy,source.data,source.bytes);*out=(MwDrivingBytes){copy,source.bytes};return true;
 }
 static bool begin(void *context,MwVehicleWorldActor *actor,const MwVehicleRuntimeState *state,MwDrivingSessionFrame *frame){
     MwDrivingApp *a=context;a->pending=false;a->tick_time=a->backend.source_clock;
@@ -80,7 +85,15 @@ static void publish(void *context,const MwBodyWorldEvent *events,size_t count,
     }
 }
 static void commit(void *context,const MwVehicleRuntimeState *state,const MwVehicleRuntimeOutput *output,
-    const MwDrivingSessionFrame *frame){MwDrivingApp *a=context;a->committed_time=a->tick_time;a->engine_blown_events+=output->engine_blown_event;a->world_hooks.commit(a->world_hooks.context,state,output,frame);}
+    const MwDrivingSessionFrame *frame){
+    MwDrivingApp *a=context;a->committed_time=a->tick_time;a->engine_blown_events+=output->engine_blown_event;
+    /* Visual wheel phase follows each committed simulation tick. Sampling only
+       the last angular speed loses rotation during acceleration/braking when
+       a render frame advances multiple source ticks. It never feeds physics. */
+    for(unsigned i=0;i<4;i++)a->wheel_rotation_radians[i]=fmodf(a->wheel_rotation_radians[i]+
+        state->wheels.wheels[i].tire.brake.angular_speed*mw_driving_backend_step_seconds(),6.283185307179586f);
+    a->world_hooks.commit(a->world_hooks.context,state,output,frame);
+}
 static void abort_tick(void *context){MwDrivingApp *a=context;a->pending=false;a->world_hooks.abort(a->world_hooks.context);}
 static MwDrivingSessionHooks hooks(MwDrivingApp *a){
     return (MwDrivingSessionHooks){.begin=begin,.end_body=end_body,.tail_world=tail_world,
@@ -113,7 +126,7 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     MwDrivingAppConfig selected=*config;char profile[48],bounds[48];
     if(!config->profile||!config->bounds){
         if(config->profile||config->bounds||!binding(config->asset_root,config->physical_key,&selected.model_key,profile,bounds)){
-            if(message&&capacity)snprintf(message,capacity,"Missing/mismatched physical profile binding");
+            if(message&&capacity)snprintf(message,capacity,"Invalid vehicle-bindings.ndb or missing car %08lx",(unsigned long)config->physical_key);
             return MW_DRIVING_APP_ASSET;
         }
         selected.profile=profile;selected.bounds=bounds;
@@ -127,13 +140,28 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     a->config=*config;
     /* Strings are used only while loading; live simulation retains no paths. */
     MwDrivingBytes nbs={0},nvp={0};int status=MW_DRIVING_APP_ASSET;
-    if(!read_asset(config->asset_root,config->profile,"nbs",&nbs)||
-       !read_asset(config->asset_root,config->profile,"nvp",&nvp)) {error(a,"Missing source body/owner profile sidecar");goto failed;}
+    bool body_ready=config->vehicle_profile?copy_profile_bytes(config->vehicle_profile->body_spec,&nbs):
+        read_asset(config->asset_root,config->profile,"nbs",&nbs);
+    if(!body_ready){snprintf(a->error,sizeof(a->error),"Cannot read car body profile %.47s.nbs",config->profile);goto failed;}
+    bool owner_ready=config->vehicle_profile?copy_profile_bytes(config->vehicle_profile->owner,&nvp):
+        read_asset(config->asset_root,config->profile,"nvp",&nvp);
+    if(!owner_ready){snprintf(a->error,sizeof(a->error),"Cannot read car owner profile %.47s.nvp",config->profile);goto failed;}
     MwVehicleSourceParams owner;
-    if(!mw_vehicle_body_spec_open(&a->spec,nbs.data,nbs.bytes)||
-       !mw_vehicle_source_params_open(&owner,nvp.data,nvp.bytes)||
-       a->spec.physical_key!=config->physical_key||owner.physical_key!=config->physical_key||
-       !mw_vehicle_source_context_init(&a->owner,&owner)){error(a,"Source profile identity mismatch");goto failed;}
+    if(!mw_vehicle_body_spec_open(&a->spec,nbs.data,nbs.bytes)){
+        snprintf(a->error,sizeof(a->error),"Invalid car body profile %.47s.nbs",config->profile);goto failed;
+    }
+    if(!mw_vehicle_source_params_open(&owner,nvp.data,nvp.bytes)){
+        snprintf(a->error,sizeof(a->error),"Invalid car owner profile %.47s.nvp",config->profile);goto failed;
+    }
+    if(a->spec.physical_key!=config->physical_key){
+        snprintf(a->error,sizeof(a->error),"Car body key %08lx; expected %08lx",(unsigned long)a->spec.physical_key,(unsigned long)config->physical_key);goto failed;
+    }
+    if(owner.physical_key!=config->physical_key){
+        snprintf(a->error,sizeof(a->error),"Car owner key %08lx; expected %08lx",(unsigned long)owner.physical_key,(unsigned long)config->physical_key);goto failed;
+    }
+    if(!mw_vehicle_source_context_init(&a->owner,&owner)){
+        snprintf(a->error,sizeof(a->error),"Car owner context rejected: %.47s.nvp",config->profile);goto failed;
+    }
     if(config->owner){
         if(config->owner->chassis.physical_key!=owner.physical_key||config->owner->chassis.chassis_key!=owner.chassis_key){error(a,"Owner does not match selected profile");goto failed;}
         a->owner=*config->owner;
@@ -143,7 +171,22 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
         !a->owner.input_player_behavior_present&&a->owner.ai_controls_present;
     if((!local_human&&!source_ai)||a->owner.destroyed){error(a,"Unsupported source owner/behavior assignment");status=MW_DRIVING_APP_UNSUPPORTED;goto failed;}
     char directory[1024];int n=snprintf(directory,sizeof(directory),"%s/physics",config->asset_root);
-    if(n<=0||(size_t)n>=sizeof(directory)||!mw_driving_backend_open_files(&a->backend,directory,config->profile,config->bounds,config->model_key,a->spec.collision_box_pad)){
+    bool backend_ready=false;
+    if(n>0&&(size_t)n<sizeof(directory)){
+        if(config->vehicle_profile){
+            MwDrivingBytes bounds_bytes={0};
+            if(read_asset(config->asset_root,config->bounds,"bnd",&bounds_bytes)){
+                const MwDrivingAppProfile *p=config->vehicle_profile;
+                MwDrivingAssets assets={.runtime=p->runtime,.wheels=p->wheels,.mechanical=p->mechanical,
+                    .bounds=bounds_bytes,.model_key=config->model_key};
+                memcpy(assets.collision_box_pad,a->spec.collision_box_pad,12);
+                backend_ready=mw_driving_backend_open(&a->backend,&assets);
+                if(backend_ready)a->backend.owned_bounds=(void *)bounds_bytes.data;
+                else free((void *)bounds_bytes.data);
+            }
+        }else backend_ready=mw_driving_backend_open_files(&a->backend,directory,config->profile,config->bounds,config->model_key,a->spec.collision_box_pad);
+    }
+    if(!backend_ready){
         error(a,"Missing or mismatched staged source vehicle assets");goto failed;
     }
     if(!read_asset(config->asset_root,"world-grid","carp",&a->grid)||!read_asset(config->asset_root,"surfaces","nds",&a->surfaces)){
@@ -153,7 +196,7 @@ int mw_driving_app_open(MwDrivingApp **out,const MwDrivingAppConfig *config,char
     const unsigned char *p=a->backend.actor.compound.data;int16_t extra[3];
     for(unsigned i=0;i<3;i++)extra[i]=(int16_t)((uint16_t)p[40+2*i]|(uint16_t)p[41+2*i]<<8);
     if(!mw_vehicle_model_offset(extra,a->offset)){error(a,"Invalid source model origin");goto failed;}
-    free((void*)nbs.data);free((void*)nvp.data);a->config.asset_root=NULL;a->config.profile=NULL;a->config.bounds=NULL;a->config.owner=NULL;
+    free((void*)nbs.data);free((void*)nvp.data);a->config.asset_root=NULL;a->config.profile=NULL;a->config.bounds=NULL;a->config.owner=NULL;a->config.vehicle_profile=NULL;
     *out=a;if(message&&capacity)*message=0;return MW_DRIVING_APP_OK;
 failed:
     if(message&&capacity)snprintf(message,capacity,"%s",a->error);
@@ -214,7 +257,8 @@ bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const f
     }
     if(a->session){mw_driving_session_close(a->session);free(a->session);}mw_driving_world_close(a->world);
     a->world=world;a->session=session;a->world_hooks=world_hooks;a->initialization=initialization;
-    a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;return true;
+    a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;
+    memset(a->wheel_rotation_radians,0,sizeof(a->wheel_rotation_radians));return true;
 }
 bool mw_driving_app_spawn_source(MwDrivingApp *a,const MwEventNode *node,float time){
     if(!a||!node||(node->present&3)!=3)return false;
@@ -246,11 +290,16 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
     memcpy(v.native_angular_velocity,a->backend.state.body.angular_velocity,12);
     v.story=a->backend.state.story_engine;v.engine_blown_events=a->engine_blown_events;
     v.maximum_speedometer=mw_vehicle_source_max_speed(&a->backend.params);
+    v.body_radius=a->session->committed.body.radius;
     /* IsNOSEngaged80269CDC compares activity+104>=1; IsGearChanging80269EBC
        compares actual transmission shift-delay+8C>0. Neither is a request. */
     v.nos_engaged=a->backend.state.engine.nos.activity>=1;
     v.gear_changing=a->backend.state.engine.mechanical.shift_delay>0;
+    /* SuspensionRacer.GetNumWheelsOnGround80268ECC reads owner+0x104.
+       previous_contact_count is that committed DoWheelForces count, not the
+       separate body-contact count. CDActionDrive8006D18C tests it >0. */
     v.camera_grounded=a->backend.state.previous_contact_count>0;
+    memcpy(v.wheel_rotation_radians,a->wheel_rotation_radians,sizeof(v.wheel_rotation_radians));
     for(unsigned i=0;i<4;i++){v.wheel_angular_speed[i]=a->backend.state.wheels.wheels[i].tire.brake.angular_speed;
         v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;}
     v.signed_speed=a->session->committed.source.signed_speed_cache;v.absolute_speed=a->session->committed.source.absolute_speed_cache;
@@ -303,6 +352,15 @@ static bool ensure_world(MwDrivingApp *a){
 }
 bool mw_driving_app_ground_native(MwDrivingApp *a,const float point[3],bool rigorous,bool *hit,float *height){
     return ensure_world(a)&&mw_driving_world_height(a->world,point,rigorous,hit,height);
+}
+bool mw_driving_app_terrain(const MwDrivingApp *a,MwDrivingTerrainView *out){
+    return a&&a->world&&!a->in_advance&&(!a->session||!a->session->trial_active)&&
+        mw_driving_world_terrain(a->world,out);
+}
+bool mw_driving_app_pursuit_ray(void *context,const float from[4],const float to[4],unsigned mode,bool *hit){
+    MwDrivingApp *a=context;
+    return a&&a->world&&!a->in_advance&&(!a->session||!a->session->trial_active)&&
+        mw_driving_world_pursuit_ray(a->world,from,to,mode,hit);
 }
 bool mw_driving_app_placement_hooks(MwDrivingApp *a,float halfheight,MwVehicleGroundPlacementHooks *out){
     return ensure_world(a)&&mw_driving_world_placement_with_height(a->world,halfheight,out);

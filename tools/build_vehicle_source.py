@@ -11,11 +11,13 @@ from vehicle_export_contact import component_reference
 from vehicle_ppc_reference import DOL_SHA256
 from vehicle_verify_original import ATTR_SHA
 
-def export(attributes,dol,profile,chassis_level):
+def export(attributes,dol,profile,chassis_level,*,db=None):
     raw=attributes.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=ATTR_SHA or hashlib.sha256(dol.read_bytes()).hexdigest()!=DOL_SHA256:
         raise ValueError('Unrecognized original revision')
-    db=VehicleAttributes(raw);physical=db.find('pvehicle',profile)
+    db=VehicleAttributes(raw) if db is None else db
+    if db.raw!=raw or db.sha256!=ATTR_SHA:raise ValueError('Injected attribute view does not bind original source')
+    physical=db.find('pvehicle',profile)
     row,binding=component_reference(db,physical,'chassis',chassis_level)
     fields={name:db.field_value(row,name) for name in ('FRONT_WEIGHT_BIAS','ROLL_CENTER')}
     data=bytearray(112)

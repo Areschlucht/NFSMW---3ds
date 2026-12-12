@@ -27,7 +27,8 @@ typedef struct {
 } MwGameAudio;
 /* Zero initialize. Start owns NDSP/channel0 through the existing verified
  * three-buffer music worker. Channels1(engine) and2..9(effects) belong to this
- * owner only. Stop BEFORE starting movie or speech playback. No shared owner.
+ * owner only. Stop BEFORE starting exclusive movie playback. Speech may borrow
+ * channel10 through mw_story_audio_start_shared and must stop before this owner.
  * Music is an original segment, not an assertion about the PathFinder playlist.
  */
 bool mw_game_audio_start(MwGameAudio *,const char *music_path);
@@ -37,7 +38,8 @@ bool mw_game_audio_muted(const MwGameAudio *);
 bool mw_game_audio_issued(const MwGameAudio *);
 bool mw_game_audio_finished(MwGameAudio *);
 void mw_game_audio_pause(MwGameAudio *,bool);
-/* Releases ALL channels, waits worker completion, frees buffers and closes files.
+/* Releases owned channels0..9, waits worker completion, frees buffers and closes files.
+ * Caller must first stop any borrowed channel10 speech queue.
  * Restart after yielding begins the selected source segment again. This native
  * policy must not be described as sample-exact original music resumption. */
 void mw_game_audio_stop(MwGameAudio *);

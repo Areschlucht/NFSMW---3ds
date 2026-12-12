@@ -15,6 +15,7 @@ import shutil
 import struct
 import zlib
 from build_frontend_scene import build_frontend_scene, build_frontend_stances
+from build_frontend_camera import build_frontend_camera
 
 MODELS = ('COBALTSS', 'GTI', 'IS300', 'PUNTO', 'TRAFHA', 'COPMIDSIZE',
           'MUSTANGGT', 'SUPRA', 'SLR', 'GTO', 'IMPREZAWRX', 'RX8')
@@ -123,6 +124,8 @@ def stage(base, research, destination, attributes=None):
     generated = {}
     generated['frontend-scene.nfp'] = build_frontend_scene(json.loads(
         (research/'menu-reference/frontend-source-placement.json').read_text()))
+    generated['frontend-camera.nfa'] = build_frontend_camera(json.loads(
+        (research/'menu-reference/frontend-source-placement.json').read_text()))
 
     def add(source, name):
         source = Path(source)
@@ -160,8 +163,15 @@ def stage(base, research, destination, attributes=None):
         'events.nre': 'race-story/events-v3.nre',
         'free-roam.nfd': 'free-roam-destinations/free-roam.nfd',
         'destination-icons.nfi': 'free-roam-destinations/icons-v1/destination-icons.nfi',
+        'shop-prices.nsp': 'parts-shop/source-prices-v1/shop-prices.nsp',
+        'shop-baseline.nsb': 'parts-shop/source-baseline-v1/shop-baseline.nsb',
+        'shop-awards.nsa': 'parts-shop/source-awards-v1/shop-awards.nsa',
+        'upgrade-parts.nup': 'parts-shop/source-components-v1/upgrade-parts.nup',
+        'performance-bank.npb': 'parts-shop/installed-bank-v1/performance-bank.npb',
+        'visual-looks.nvl': 'visual-treatment/native-v1/visual-looks.nvl',
+        'sun.nsu': 'lighting-source/native-v1/sun.nsu',
         'menu-icons.nmi': 'menu-reference/icons-v1/menu-icons.nmi',
-        'camera.ncp': 'menu-reference/source-camera-v2/camera.ncp',
+        'camera.ncp': 'menu-reference/source-camera-v3/camera.ncp',
         'frontend-top.nut': 'frontend-two-screen/native-v1/frontend-top.nut',
         'exploration.nws': 'free-roam-activation/exploration.nws',
         'career-bin15.nws': 'free-roam-activation/career-bin15.nws',
@@ -195,6 +205,18 @@ def stage(base, research, destination, attributes=None):
         for name in ('platform.nfm', 'placement.bin'):
             add(source/name, 'platforms/'+scene+'/'+name)
         tree(source/'textures', 'platforms/'+scene+'/textures', '*.t3x')
+    marker_source = research/'free-roam-destinations/world-geometry-v2'
+    marker_bindings = json.loads((marker_source/'bindings.json').read_text())
+    for row in marker_bindings['bindings']:
+        if 'directory' not in row:
+            continue
+        name = row['directory']
+        if not re.fullmatch(r'ICON_[0-9]{2}', name):
+            raise ValueError('Invalid original marker directory')
+        folder = marker_source/name
+        for asset in ('platform.nfm', 'marker.origin'):
+            add(folder/asset, 'destination-markers/'+name+'/'+asset)
+        tree(folder/'textures', 'destination-markers/'+name+'/textures', '*.t3x')
     sources = [research/'starter-cars/native-v2',
                research/'opening-police-car/v1',
                research/'opening-opponent-assets/v1']
@@ -205,6 +227,16 @@ def stage(base, research, destination, attributes=None):
         sources.append(expanded)
         add(expanded/'coverage.json', 'cars/coverage.json')
     generated['cars/catalog.nvc'] = catalog
+    camera = planned['camera.ncp'].read_bytes()
+    if (camera[:4] != b'NCP2' or struct.unpack_from('<I', camera, 8)[0] != len(camera)
+            or struct.unpack_from('<I', camera, 12)[0] != zlib.crc32(camera[16:])):
+        raise ValueError('Invalid source camera packet')
+    camera_count, camera_at, camera_stride = struct.unpack_from('<3I', camera, 16)
+    camera_keys = {struct.unpack_from('<I', camera, camera_at+i*camera_stride)[0]
+                   for i in range(camera_count)}
+    for name, row in rows.items():
+        if struct.unpack_from('<I', row, 4)[0] not in camera_keys:
+            raise ValueError('Missing source camera for native car ' + name)
     if attributes is None:
         attributes = Path('/workspace/attachments/857a1856-1b3b-4be1-8a91-42f437324e6f/ATTRIBUTES.BIN')
     stance_models = {name: struct.unpack_from('<I', row, 4)[0] for name, row in rows.items()}
@@ -251,6 +283,30 @@ def stage(base, research, destination, attributes=None):
     if (effects/'manifest.json').is_file():
         tree(effects, 'audio', '*.nag')
         add(effects/'manifest.json', 'audio/manifest.json')
+    ginsu = research/'game-audio/ginsu-native-v1'
+    if (ginsu/'bindings.ngb').is_file():
+        add(ginsu/'bindings.ngb', 'audio/ginsu/bindings.ngb')
+        tree(ginsu, 'audio/ginsu', '*.ngi')
+        if (ginsu/'manifest.json').is_file():
+            add(ginsu/'manifest.json', 'audio/ginsu/manifest.json')
+    sky = research/'sky/native-v1'
+    if (sky/'scene.json').is_file():
+        tree(sky, 'sky', '*.nfm')
+        tree(sky, 'sky', '*.origin')
+        tree(sky/'textures', 'sky/textures', '*.t3x')
+        add(sky/'scene.json', 'sky/scene.json')
+    shadows = research/'shadow-bounds/native-v1'
+    for model in ('BMWM3GTRE46', 'COBALTSS', 'GTI', 'IS300', 'PUNTO'):
+        add(shadows/model/'body.nhb', 'shadow-bounds/'+model+'.nhb')
+    if (shadows/'carshadow.t3x').is_file():
+        add(shadows/'carshadow.t3x', 'shadow/carshadow.t3x')
+        add(shadows/'texture-manifest.json', 'shadow/texture-manifest.json')
+    projected = research/'projected-shadow/native-v1'
+    if (projected/'shadowramp.t3x').is_file():
+        add(projected/'shadowramp.t3x', 'shadow/shadowramp.t3x')
+        add(projected/'texture-manifest.json', 'shadow/projected-texture-manifest.json')
+    if (projected/'projected-shadow.nkp').is_file():
+        add(projected/'projected-shadow.nkp', 'shadow/projected-shadow.nkp')
     # Bind every stock profile to its source body, owner and collision data.
     # Some physical profiles deliberately share the same source collision model.
     roster = research/'roster-physics/native-v1'

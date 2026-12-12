@@ -26,10 +26,12 @@ MODULES=['mw_vehicle_dynamics','mw_physics_contact_scale','mw_physics_ground','m
 def sha(b):return hashlib.sha256(b).hexdigest()
 
 
-def export(attributes,dol,profile,levels):
+def export(attributes,dol,profile,levels,*,db=None):
     raw=attributes.read_bytes();executable=dol.read_bytes()
     if sha(raw)!=ATTR_SHA or sha(executable)!=DOL_SHA256:raise ValueError('Unknown original revision')
-    db=VehicleAttributes(raw);image=DolImage(executable);physical=db.find('pvehicle',profile);rows={};bindings={};provenance={}
+    db=VehicleAttributes(raw) if db is None else db
+    if db.raw!=raw or db.sha256!=ATTR_SHA:raise ValueError('Injected attribute view does not bind original source')
+    image=DolImage(executable);physical=db.find('pvehicle',profile);rows={};bindings={};provenance={}
     for name in ('tires','brakes','chassis','transmission'):
         rows[name],bindings[name]=component_reference(db,physical,name,levels.get(name))
     def field(role,name):

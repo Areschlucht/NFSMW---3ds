@@ -46,6 +46,23 @@ int main(int argc,char **argv)
     assert(!mw_career_race_result(&s,&p,keys[4],true));assert(!mw_career_engine_blown(&s));assert(mw_career_trigger_enter(&s,&p,0xf73bbbcb));assert(s.flags==MW_CAREER_SABOTAGE);assert(mw_career_tick(&s,&p,2000000)&&s.phase==MW_CAREER_RACING);
     assert(mw_career_engine_blown(&s)&&!mw_career_engine_blown(&s));assert(mw_career_tick(&s,&p,999999)&&s.phase==MW_CAREER_RACING);assert(mw_career_tick(&s,&p,1)&&s.phase==MW_CAREER_OUTRO_MOVIE&&!strcmp(mw_career_media(&s,&p),"storyfmv_bus12"));
     assert(mw_career_media_finished(&s,&p)&&s.step==5&&s.phase==MW_CAREER_CAR_CHOICE&&s.cash==30000&&!s.owned_car);
+    /* Verify every source beginning car, not just the first affordable choice.
+       Wallet amounts here are explicit producer fixtures, not a game bonus. */
+    for(unsigned i=0;i<MW_CAREER_CARS;i++){
+        MwCareerCar car;assert(mw_career_car(&p,i,&car));
+        MwCareer choice=s;
+        assert(mw_career_select_car(&choice,&p,car.key)&&choice.cash==30000&&!choice.owned_car);
+        assert(mw_career_save(&choice,&p,save,sizeof(save)));
+        MwCareer selected;assert(mw_career_load(&selected,&p,71,save,sizeof(save)));
+        assert(selected.selected_car==car.key&&!selected.owned_car&&selected.phase==MW_CAREER_CAR_CHOICE);
+        assert(mw_career_set_wallet(&selected,car.cost-1));MwCareer insufficient=selected;
+        assert(!mw_career_purchase(&selected,&p)&&!memcmp(&selected,&insufficient,sizeof(selected)));
+        assert(mw_career_set_wallet(&selected,car.cost)&&mw_career_purchase(&selected,&p));
+        assert(selected.cash==0&&selected.owned_car==car.key&&selected.selected_car==car.key&&selected.phase==MW_CAREER_FREE_ROAM);
+        MwCareer purchased=selected;assert(!mw_career_purchase(&selected,&p)&&!memcmp(&selected,&purchased,sizeof(selected)));
+        assert(mw_career_save(&selected,&p,save,sizeof(save))&&mw_career_load(&resumed,&p,71,save,sizeof(save)));
+        assert(resumed.owned_car==car.key&&resumed.cash==0&&resumed.phase==MW_CAREER_FREE_ROAM);
+    }
     assert(mw_career_select_car(&s,&p,0x79054b53)&&!mw_career_purchase(&s,&p)&&!s.owned_car&&s.cash==30000);
     assert(mw_career_select_car(&s,&p,0x5a784095)&&mw_career_purchase(&s,&p)&&s.owned_car==0x5a784095&&s.phase==MW_CAREER_FREE_ROAM&&s.cash==4000);assert(!mw_career_purchase(&s,&p));
     assert(mw_career_save(&s,&p,save,sizeof(save)));assert(mw_career_load(&resumed,&p,71,save,sizeof(save))&&resumed.owned_car==s.owned_car&&resumed.cash==s.cash);

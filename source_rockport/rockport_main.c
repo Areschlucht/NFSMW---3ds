@@ -19,12 +19,17 @@
 #include "world_index.h"
 #include "mw_ui.h"
 #include "mw_alias.h"
+#include "mw_alias_files.h"
 #include "mw_race_session.h"
 #include "mw_world_state.h"
 #include "mw_frontend_top.h"
 #include "mw_frontend_scene.h"
+#include "mw_frontend_camera.h"
+#include "mw_frontend_camera_pose.h"
+#include "mw_feng.h"
 #include "mw_free_roam.h"
 #include "mw_destination_icons.h"
+#include "mw_trigger_sphere.h"
 #include "mw_menu_layout.h"
 #include "mw_menu_icons.h"
 #include "mw_vehicle_catalog.h"
@@ -33,6 +38,8 @@
 #include "mw_career.h"
 #include "mw_career_progression.h"
 #include "mw_career_profile.h"
+#include "mw_shop_awards.h"
+#include "mw_upgrade_parts.h"
 #include "mw_playable_race.h"
 #include "mw_cinema.h"
 #include "mw_chase_source.h"
@@ -46,11 +53,40 @@
 #include "mw_ai_race_potentials.h"
 #include "mw_race_frame.h"
 #include "mw_story_audio.h"
+#include "mw_beginning_audio.h"
 #include "mw_game_audio.h"
 #include "mw_story_services.h"
 #include "mw_ui_texture.h"
 #include "mw_color_grade.h"
+#if defined(NFS_ORIGINAL_VISUAL_GPU) && !defined(NFS_VISUAL_GPU_CPU_COPY)
+#define NFS_VISUAL_FAST 1
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#include "mw_visual_reference.h"
+static MwVisualReference visual_reference;
+static C3D_RenderTarget *visual_scene_target;
+static float visual_scene_gpu_ms,visual_scene_cpu_ms;
+#endif
+#ifdef NFS_VISUAL_FAST
+static C3D_Tex visual_scene_texture;
+static bool visual_scene_texture_ready;
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#include "mw_visual_treatment.h"
+static MwVisualTreatment visual_treatment;
+#endif
 #include "mw_driving_app.h"
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+#include "mw_player_shadow.h"
+static MwPlayerShadow player_shadow;
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+#include "mw_player_projected_shadow.h"
+static MwPlayerProjectedShadow player_projected_shadow;
+#endif
+#ifdef NFS_QA_SHADOW
+unsigned mw_shadow_diagnostic_mode;
+#endif
+#endif
 #ifdef NFS_STREAMED_WORLD
 #include "streamed_world.h"
 #include "streamed_drive.h"
@@ -72,11 +108,15 @@
 typedef struct { NfsScene scene;NfsVertex *vertices;void *gpu_vertices;uint16_t *indices;WorldBounds *bounds;C3D_Tex textures[NFS_MAX_TEXTURES];unsigned loaded;uint32_t asset_crc,gpu_vertex_count;C3D_BufInfo buffer;float source_center[3],source_extent,frontend_height,frontend_positions[12];bool source_origin,frontend_stance; } Mesh;
 typedef enum { MENU,DRIVE,GARAGE,CONTROLS,QUIT,DISPLAY,MOVIE,NIS } Screen;
 static Mesh world,body;
+static Mesh sky_layers[2];
 static MwDrivingApp *source_player;
 static MwDrivingAppView source_player_view;
 static uint32_t source_player_key;
+static uint32_t source_player_recipe;
+static bool source_player_performance;
 static uint64_t source_player_engine_blown_seen;
 static bool source_player_spawn_pending=true,source_player_pose_ready;
+static bool player_camera_reset_pending=true;
 static Mesh pending_body,traffic_body,frontend_platform;
 static int frontend_platform_id=-1;
 static float frontend_platform_scale;
@@ -90,7 +130,7 @@ static MwTrafficCar street_cars[4];
 static WheelMotion street_wheels[4];
 static float traffic_half_extent,traffic_ground_offset,traffic_accumulator;
 static const char *active_car_id="BMWM3GTRE46";
-typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN } FrontendPage;
+typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES } FrontendPage;
 static FrontendPage frontend_page=FE_TITLE;
 static MwAliasStore aliases;
 static unsigned frontend_selected;
@@ -109,10 +149,17 @@ static bool profile_resume_requested;
 static MwCareerRivalsPack career_rivals;
 static unsigned char *career_rivals_bytes;
 static unsigned source_text_bin,source_text_page;
-static bool source_text_bio,source_text_last,source_text_presented;
+static bool source_text_bio,source_text_last,source_text_presented,source_text_flow;
 static char source_text_lines[6][40];
 static MwCareerRewardsPack career_rewards;
 static unsigned char *career_rewards_bytes;
+static MwShopPrices shop_prices;
+static MwShopBaseline shop_baseline;
+static MwShopAwards shop_awards;
+static MwUpgradeParts upgrade_parts;
+static MwPerformanceBank performance_bank;
+static unsigned char *shop_prices_bytes,*shop_baseline_bytes,*shop_awards_bytes,*upgrade_parts_bytes,*performance_bank_bytes;
+static MwPerformanceProfile prepared_performance;
 static MwCareerProfileSources career_sources;
 static MwCareerProfile career_profile,career_trial,career_verify;
 static unsigned challenge_bin_at(unsigned row)
@@ -155,6 +202,8 @@ static MwVehicleBodyInitialization nis_body_initialization[MW_OPENING_NIS_ACTORS
 static MwOpeningNisVehicleBinding nis_racer_bindings[8],nis_police_bindings[8];
 static unsigned nis_racer_count;
 static MwStoryAudio story_audio;
+static MwBeginningAudio beginning_audio;
+static uint32_t engine_audio_attempted_key;
 static MwGameAudio game_audio;
 static unsigned music_segment;
 static bool music_failed;
@@ -207,8 +256,16 @@ static MwDestinationIcons destination_icons;
 static unsigned char *destination_icon_bytes;
 static MwDestination near_destination;
 static bool has_near_destination;
+static bool race_active(void);
+static bool destination_available(void *,const MwDestination *);
+static Mesh destination_meshes[5];
+static const unsigned destination_icon_types[5]={8,10,9,1,2};
 static uint32_t frontend_event_key;
 static const char *shop_section;
+static unsigned shop_kind,shop_performance_type;
+static bool shop_world_admitted;
+static char shop_price_lines[6][64],shop_status[96];
+static const char *shop_performance_names[]={"TIRES","BRAKES","SUSPENSION","TRANSMISSION","ENGINE","INDUCTION","NITROUS","BACK"};
 static bool race_from_drive;
 static FrontendPage career_back=FE_MAIN;
 static MwMenuLayout menu_layout;
@@ -217,6 +274,14 @@ static unsigned char *menu_icon_bytes;
 static MwMenuCamera menu_camera;
 static MwFrontendScenePack frontend_scene;
 static unsigned char *frontend_scene_bytes;
+static MwFrontendCameraPack frontend_camera_pack;
+static unsigned char *frontend_camera_bytes;
+static MwFrontendCamera frontend_camera;
+static MwFrontendSceneCamera frontend_camera_pose;
+static bool frontend_camera_ready,frontend_camera_active;
+static int frontend_camera_platform=-1;
+static FrontendPage frontend_camera_page=FE_TITLE;
+static Screen frontend_camera_screen;
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
@@ -246,7 +311,9 @@ static ChaseCamera chase;
 static unsigned world_triangles_drawn,world_draw_calls,measured_fps;
 static float simulation_ms;
 static MwUiAssets *ui_assets;
-static const bool piss_filter=true; /* Original-style warm grade is always enabled. */
+/* The old multiplicative yellow grade is not the original GC treatment.
+   Keep its neutral state until the recovered scene compositor owns the look. */
+static const bool piss_filter=false;
 static unsigned char map_rgb[152*128*3];
 /* Rasterize off-screen. The displayed bottom buffer must never be cleared or
    repainted during LCD scanout, even when HUD updates are throttled. */
@@ -286,33 +353,17 @@ static uint8_t *read_file(const char *path,size_t *size)
 }
 static void load_aliases(void)
 {
-    const char *paths[]={ROOT "aliases.sav",ROOT "aliases.bak"};
-    for(unsigned i=0;i<2;i++) {
-        FILE *check=fopen(paths[i],"rb");if(!check){if(errno!=ENOENT)alias_storage_blocked=true;continue;}fclose(check);
-        size_t n=0;unsigned char *raw=read_file(paths[i],&n);
-        bool valid=raw&&mw_alias_decode(&aliases,raw,n);free(raw);
-        if(valid){frontend_notice=i?"RECOVERED SAVED ALIASES":NULL;return;}
-        alias_storage_blocked=true;
-    }
-    if(alias_storage_blocked)frontend_notice="ALIAS SAVE COULD NOT BE READ";
+    MwAliasFilesResult result=mw_alias_files_load(ROOT,&aliases);
+    alias_storage_blocked=result!=MW_ALIAS_FILES_OK&&result!=MW_ALIAS_FILES_EMPTY&&result!=MW_ALIAS_FILES_RECOVERED;
+    frontend_notice=alias_storage_blocked?"ALIAS SAVE COULD NOT BE READ":result==MW_ALIAS_FILES_RECOVERED?"RECOVERED SAVED ALIASES":NULL;
 }
 static bool save_aliases(const MwAliasStore *next)
 {
     if(alias_storage_blocked){frontend_notice="ALIAS SAVE COULD NOT BE READ";return false;}
-    unsigned char data[MW_ALIAS_SAVE_BYTES];
-    if(!mw_alias_encode(next,data,sizeof(data)))return false;
-    FILE *existing=fopen(ROOT "aliases.sav","rb");
-    if(!existing&&errno!=ENOENT){alias_storage_blocked=true;frontend_notice="ALIAS SAVE COULD NOT BE READ";return false;}
-    bool previous=existing!=NULL;if(existing)fclose(existing);
-    FILE *f=fopen(ROOT "aliases.pending","wb");if(!f){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    bool ok=fwrite(data,1,sizeof(data),f)==sizeof(data);
-    if(fflush(f))ok=false;
-    if(fclose(f))ok=false;
-    if(!ok){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    if(previous&&rename(ROOT "aliases.sav",ROOT "aliases.bak")){frontend_notice="COULD NOT SAVE ALIAS";return false;}
-    if(rename(ROOT "aliases.pending",ROOT "aliases.sav")) {
-        if(previous)(void)rename(ROOT "aliases.bak",ROOT "aliases.sav");
-        frontend_notice="COULD NOT SAVE ALIAS";return false;
+    errno=0;MwAliasFilesResult result=mw_alias_files_save(ROOT,next);
+    if(result!=MW_ALIAS_FILES_OK){
+        static char message[64];snprintf(message,sizeof(message),"ALIAS SAVE FAILED (%u/%d)",(unsigned)result,errno);
+        frontend_notice=message;return false;
     }
     aliases=*next;frontend_notice=NULL;return true;
 }
@@ -329,9 +380,42 @@ static void edit_alias(bool rename_existing)
     C3D_FrameSync();
     if(swkbdInputText(&keyboard,name,sizeof(name))!=SWKBD_BUTTON_RIGHT)return;
     MwAliasStore next=aliases;
+    if(!rename_existing&&!mw_alias_files_reserve_ids(ROOT,&next)){
+        frontend_notice="CANNOT INSPECT SAVED ALIASES";return;
+    }
     bool valid=rename_existing?mw_alias_rename(&next,aliases.aliases[frontend_selected-1].id,name):mw_alias_create(&next,name);
     if(!valid){frontend_notice="INVALID OR DUPLICATE ALIAS";return;}
     if(save_aliases(&next)){frontend_page=FE_MAIN;frontend_selected=0;}
+}
+static bool source_player_physical(uint32_t *out);
+static bool shop_vehicle_part(MwUpgradePart *part)
+{
+    uint32_t key;
+    return source_player_physical(&key)&&mw_upgrade_parts_get(&upgrade_parts,key,shop_performance_type,part);
+}
+static bool shop_quote_at(unsigned row,MwShopPrice *out)
+{
+    uint32_t entity=mw_shop_performance_entity((int32_t)shop_performance_type);
+    MwUpgradePart part;if(!shop_vehicle_part(&part))return false;
+    if(!career_profile_loaded||!career_profile.performance_present)return false;
+    for(int32_t level=1;level<=part.maximum_level;level++){
+        MwCareerPerformanceQuote quote;
+        if(!mw_career_profile_performance_quote(&career_profile,&career_sources,career_profile.garage.selected,shop_performance_type,(uint32_t)level,&quote))continue;
+        if(!row){*out=(MwShopPrice){.entity=entity,.level=(uint32_t)level,.source_word_4=quote.global_unlock_level,.source_cost=(float)quote.cost,.cost=quote.cost};return true;}
+        row--;
+    }
+    return false;
+}
+static unsigned shop_quote_count(void)
+{
+    unsigned count=0;MwShopPrice price;while(shop_quote_at(count,&price))count++;return count;
+}
+static bool shop_career_unlocked(const MwShopPrice *price,bool *unlocked)
+{
+    if(!career_profile_loaded||career_profile.ledger.alias_id!=aliases.selected)return false;
+    MwCareerPerformanceQuote quote;
+    if(!mw_career_profile_performance_quote(&career_profile,&career_sources,career_profile.garage.selected,shop_performance_type,price->level,&quote))return false;
+    *unlocked=quote.unlocked;return true;
 }
 static unsigned frontend_rows(void)
 {
@@ -340,9 +424,11 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_OWNED_CARS)return career_profile_loaded?career_profile.garage.count:0;
     if(frontend_page==FE_REWARDS)return 6;
     if(frontend_page==FE_REWARD_CONFIRM||frontend_page==FE_CHAIN)return 2;
-    if(frontend_page==FE_RIVAL)return 3;
+    if(frontend_page==FE_RIVAL)return 4;
     if(frontend_page==FE_CAREER_FLOW)return 1;
     if(frontend_page==FE_SOURCE_TEXT)return 6;
+    if(frontend_page==FE_SHOP_SECTION)return shop_kind==1?8:1;
+    if(frontend_page==FE_SHOP_PACKAGES)return shop_quote_count()+1;
     if(frontend_page==FE_INBOX){unsigned n=1;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n;}
     if(frontend_page==FE_ALIASES)return aliases.count+1;
     if(frontend_page==FE_MAIN)return 6;
@@ -376,12 +462,19 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_icons()){ui->icon_menu=&menu_layout;ui->menu_icons=&menu_icons;}
     ui->alias_name=mw_alias_selected_name(&aliases);
     if(frontend_page==FE_DELETE)for(unsigned i=0;i<aliases.count;i++)if(aliases.aliases[i].id==alias_delete_id)ui->alias_name=aliases.aliases[i].name;
-    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY"}[frontend_page];
+    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE"}[frontend_page];
     if(frontend_page==FE_SOURCE_TEXT){
         MwCareerRival rival;
         if(mw_career_rivals_get(&career_rivals,source_text_bin,&rival)){
             ui->frontend_title=source_text_bio?rival.text[MW_RIVAL_AKA]:rival.text[MW_RIVAL_SMS_SUBJECT];ui->frontend_title_body=true;
-            if(!source_text_page){
+            if(source_text_bio){
+                ui->rival_dossier=true;ui->rival_rank=source_text_bin;ui->rival_page=source_text_page;
+                ui->rival_can_back=!source_text_flow;
+                ui->rival_name=rival.text[MW_RIVAL_NAME];ui->rival_car=rival.text[MW_RIVAL_CAR];
+                ui->rival_strength=rival.text[MW_RIVAL_STRENGTH];
+                source_text_presented=mw_career_rivals_text_page(rival.text[MW_RIVAL_BIO],source_text_page,source_text_lines,&source_text_last);
+                ui->rival_last_page=source_text_last;
+            }else if(!source_text_page){
                 memset(source_text_lines,0,sizeof(source_text_lines));char field_lines[6][40];bool last;
                 const unsigned bio_fields[]={MW_RIVAL_NAME,MW_RIVAL_AKA,MW_RIVAL_CAR,MW_RIVAL_STRENGTH};
                 const unsigned sms_fields[]={MW_RIVAL_SMS_FROM,MW_RIVAL_SMS_SUBJECT};
@@ -402,7 +495,7 @@ static void frontend_model(MwUiModel *ui)
             frontend_page==FE_PAUSE?(const char*[]){"RESUME","JUMP TO SAFE HOUSE","MAIN MENU"}[row]:
             frontend_page==FE_SAFEHOUSE?(const char*[]){"CAREER","MY CARS","RESUME FREE ROAM","MAIN MENU"}[row]:
             frontend_page==FE_SHOP?shop_categories[row]:
-            frontend_page==FE_SHOP_SECTION?"UPGRADES NOT AVAILABLE YET":
+            frontend_page==FE_SHOP_SECTION?(shop_kind==1?shop_performance_names[row]:"UPGRADES NOT AVAILABLE YET"):
             frontend_page==FE_CAREER?(row?"RESUME CAREER":"NEW CAREER"):
             frontend_page==FE_PURCHASE?(row?"CANCEL":"BUY THIS CAR"):
             frontend_page==FE_RACE_RESULT?(const char*[]){"CONTINUE","RETRY","MAIN MENU"}[row]:
@@ -421,15 +514,26 @@ static void frontend_model(MwUiModel *ui)
         }
         if(frontend_page==FE_REWARD_CONFIRM)ui->frontend_rows[i]=row?"BACK":"CONFIRM SELECTION";
         if(frontend_page==FE_CHAIN)ui->frontend_rows[i]=row?"MAIN MENU":"RETRY ACTIVITY";
-        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"MESSAGES":"BACK";
+        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"RIVAL DETAILS":row==2?"MESSAGES":"BACK";
         if(frontend_page==FE_INBOX){unsigned bin=challenge_bin_at(row);MwCareerRival rival;ui->frontend_rows[i]=bin&&mw_career_rivals_get(&career_rivals,bin,&rival)?rival.text[MW_RIVAL_SMS_SUBJECT]:"BACK";}
         if(frontend_page==FE_SOURCE_TEXT)ui->frontend_rows[i]=source_text_lines[row];
+        if(frontend_page==FE_SHOP_PACKAGES){
+            MwShopPrice price;
+            if(!shop_quote_at(row,&price))ui->frontend_rows[i]="BACK";
+            else{
+                bool unlocked=false,known=shop_career_unlocked(&price,&unlocked);
+                MwCareerPerformanceQuote quote;bool installed=mw_career_profile_performance_quote(&career_profile,&career_sources,career_profile.garage.selected,shop_performance_type,price.level,&quote)&&quote.already_installed;
+                snprintf(shop_price_lines[i],sizeof(shop_price_lines[i]),"LEVEL %lu  $%lu%s",(unsigned long)price.level,(unsigned long)price.cost,installed?"  INSTALLED":known&&!unlocked?"  LOCKED":"");
+                ui->frontend_rows[i]=shop_price_lines[i];
+            }
+        }
         if(frontend_page==FE_CAREER_FLOW)ui->frontend_rows[i]="CONTINUE";
         if(frontend_page==FE_CAR_CHOICE){MwCareerCar car;MwVehicleSpec spec;if(mw_career_car(&career_pack,row,&car)&&mw_vehicle_catalog_find_frontend(&vehicle_catalog,car.key,&spec))ui->frontend_rows[i]=spec.display_name;}
         if(frontend_page==FE_QUICK&&quick_event_count){MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,quick_event_keys[row],&event))ui->frontend_rows[i]=event.display_title;}
     }
     if(frontend_page==FE_RACE_SETUP){ui->frontend_title_body=true;MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,frontend_event_key,&event))ui->frontend_title=event.display_title;}
     if(frontend_page==FE_SHOP_SECTION)ui->frontend_title=shop_section;
+    if(frontend_page==FE_SHOP_PACKAGES)ui->frontend_title=shop_performance_names[shop_performance_type];
     ui->frontend_hint=frontend_notice?frontend_notice:frontend_page==FE_ALIASES?"A: LOAD  X: RENAME  Y: DELETE":
         frontend_page==FE_MAIN?"A: SELECT  Y: EXPLORE ROCKPORT":"A: SELECT  B: BACK";
     if(frontend_page==FE_CAR_BROWSER&&!frontend_notice)ui->frontend_hint="A: VIEW CAR  Y: EXPLORE  B: BACK";
@@ -443,11 +547,18 @@ static void frontend_model(MwUiModel *ui)
         }
     }
     if(frontend_page==FE_SOURCE_TEXT&&!frontend_notice)ui->frontend_hint=source_text_last?"A: CLOSE  X: PREVIOUS PAGE":"A: NEXT PAGE  X: PREVIOUS PAGE";
+    if(ui->rival_dossier)ui->frontend_hint=frontend_notice;
+    if(frontend_page==FE_SHOP_PACKAGES&&!frontend_notice){
+        if(!career_profile_loaded||!career_profile.unlocks_present||!career_profile.performance_present)ui->frontend_hint="SHOP DATA UNAVAILABLE FOR THIS SAVE";
+        else if(career_profile.unlock_initial_pending)ui->frontend_hint="VIEW YOUR FIRST BLACKLIST RIVAL";
+        else {snprintf(shop_status,sizeof(shop_status),"CASH $%lu  A: BUY  B: BACK",(unsigned long)career_profile.ledger.cash);ui->frontend_hint=shop_status;}
+    }
     if(frontend_page==FE_RIVAL&&!frontend_notice){
         MwCareerLedgerSummary summary;
         if(mw_career_ledger_summary(&career_profile.ledger,&career_progression,career_current_bin(),&summary)){
             snprintf(career_status,sizeof(career_status),"RACES %lu/%lu  MILESTONES %lu/%lu  BOUNTY %lu/%lu",(unsigned long)summary.unique_world_wins,(unsigned long)summary.required_wins,(unsigned long)summary.completed_challenges,(unsigned long)summary.required_challenges,(unsigned long)summary.total_bounty,(unsigned long)summary.required_bounty);ui->frontend_hint=career_status;
         }
+        if(career_profile_loaded&&career_profile.unlock_initial_pending)ui->frontend_hint="OPEN RIVAL DETAILS TO BEGIN CAREER";
     }
     if(frontend_page==FE_REWARDS&&!frontend_notice)ui->frontend_hint=mw_career_rewards_ready_to_confirm(&career_profile.rewards)?"A: CONFIRM YOUR TWO MARKERS":"CHOOSE TWO MARKERS";
     if(frontend_page==FE_CAREER_FLOW){
@@ -565,7 +676,7 @@ static void free_mesh(Mesh *mesh)
 }
 static uint32_t origin_crc(const unsigned char *p,size_t n)
 {uint32_t c=~0u;while(n--){c^=*p++;for(unsigned i=0;i<8;i++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
-static bool load_vehicle_origin(Mesh *mesh,const char *path)
+static bool load_mesh_origin(Mesh *mesh,const char *path,float maximum_extent)
 {
     size_t bytes;unsigned char *raw=read_file(path,&bytes);if(!raw)return false;
     uint32_t version=0,key=0,crc=0;
@@ -573,11 +684,13 @@ static bool load_vehicle_origin(Mesh *mesh,const char *path)
     bool ok=bytes==32&&!memcmp(raw,"NVO1",4)&&version==1&&key==mesh->asset_crc&&crc==origin_crc(raw,28);
     if(ok){
         memcpy(&mesh->source_extent,raw+12,4);memcpy(mesh->source_center,raw+16,12);
-        ok=isfinite(mesh->source_extent)&&mesh->source_extent>0&&mesh->source_extent<16;
+        ok=isfinite(mesh->source_extent)&&mesh->source_extent>0&&mesh->source_extent<maximum_extent;
         for(unsigned a=0;a<3;a++)ok=ok&&isfinite(mesh->source_center[a]);
     }
     free(raw);mesh->source_origin=ok;return ok;
 }
+static bool load_vehicle_origin(Mesh *mesh,const char *path)
+{return load_mesh_origin(mesh,path,16);}
 static bool load_frontend_stance(Mesh *mesh,const char *directory,uint32_t ecar)
 {
     char path[192];snprintf(path,sizeof(path),"%sbody.stance",directory);
@@ -622,17 +735,65 @@ static bool select_player_vehicle(const char *id)
     if(!loaded){
         free_mesh(&pending_body);wheel_rig_free(&rig);return false;
     }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+    /* Unsupported visual scenes remain selectable. The shadow owner disables
+       itself instead of drawing another car's bounds. */
+    (void)mw_player_shadow_model(&player_shadow,id,pending_body.asset_crc);
+#endif
     free_mesh(&body);wheel_rig_free(&wheel_rig);body=pending_body;memset(&pending_body,0,sizeof(pending_body));wheel_rig=rig;
     road.car_half_extent=spec.half_extent;car_ground_offset=0;
     for(uint32_t i=0;i<body.gpu_vertex_count;i++)car_ground_offset=fmaxf(car_ground_offset,-body.vertices[i].position[1]*road.car_half_extent);
-    active_car_name=spec.display_name;active_car_id=spec.id;source_player_spawn_pending=true;source_player_pose_ready=false;return true;
+    active_car_name=spec.display_name;active_car_id=spec.id;source_player_spawn_pending=true;source_player_pose_ready=false;player_camera_reset_pending=true;return true;
+}
+/* Known original screen camera references from the frontend vault. The
+ * prototype's other pages still share their existing garage context until
+ * their original FEng package/controller is connected. */
+static const char *frontend_camera_name(Screen screen)
+{
+    if(screen==GARAGE||frontend_page==FE_CAR_BROWSER||frontend_page==FE_OWNED_CARS)return "angle19";
+    if(frontend_page==FE_CAREER)return "angle99";
+    if(frontend_page==FE_CAR_CHOICE)return "angle_carlot_car_select";
+    if(frontend_page==FE_PURCHASE)return "angle_carlot_showcase";
+    if(frontend_platform_id==1)return "angle_final_career_safehouse";
+    if(frontend_platform_id==2)return "angle_final_customization_shop";
+    if(frontend_platform_id==3)return "angle_carlot_car_select";
+    if(frontend_page==FE_CHALLENGE)return "angle_challengeseries";
+    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES)return "angle99";
+    return "angle3";
+}
+static void update_frontend_camera(Screen screen,float seconds)
+{
+    frontend_camera_ready=false;
+    if(screen==DRIVE||screen==NIS||screen==MOVIE||screen==QUIT||!frontend_platform.loaded||
+       frontend_platform_id<0||frontend_platform_id>3||!frontend_camera_pack.data){
+        frontend_camera_active=false;return;
+    }
+    MwFrontendCameraRecord goal;bool ok=true;
+    if(!frontend_camera_active||frontend_camera_platform!=frontend_platform_id){
+        /* GarageMainScreen::UpdateCurrentCameraView: authored entry -> final,
+         * using the final record's own duration, damping and period count. */
+        static const char *const entries[]={"angle_entry_main_fe","angle_entry_career_safehouse","angle_entry_customization_shop","angle_entry_car_lot"};
+        static const char *const finals[]={"angle_final_main_fe","angle_final_career_safehouse","angle_final_customization_shop","angle_final_car_lot"};
+        MwFrontendCameraRecord entry;
+        ok=mw_frontend_camera_record(&frontend_camera_pack,entries[frontend_platform_id],&entry)&&
+           mw_frontend_camera_record(&frontend_camera_pack,finals[frontend_platform_id],&goal)&&
+           mw_frontend_camera_start(&frontend_camera,&entry)&&mw_frontend_camera_desire(&frontend_camera,&goal);
+    }else if(frontend_camera_page!=frontend_page||frontend_camera_screen!=screen){
+        ok=mw_frontend_camera_record(&frontend_camera_pack,frontend_camera_name(screen),&goal)&&
+           mw_frontend_camera_desire(&frontend_camera,&goal);
+    }
+    if(ok)ok=mw_frontend_camera_step(&frontend_camera,seconds)&&
+        mw_frontend_camera_pose(frontend_camera.current,frontend_camera_pose.eye,frontend_camera_pose.target,frontend_camera_pose.up);
+    if(ok){frontend_camera_pose.fov_degrees=frontend_camera.current[4];frontend_camera_ready=true;}
+    frontend_camera_active=ok;frontend_camera_platform=frontend_platform_id;
+    frontend_camera_page=frontend_page;frontend_camera_screen=screen;
 }
 static bool refresh_frontend_platform(Screen screen)
 {
     if(screen==DRIVE||screen==QUIT||screen==MOVIE||screen==NIS){
         if(frontend_platform.loaded){C3D_FrameSync();free_mesh(&frontend_platform);}frontend_platform_id=-1;return true;
     }
-    int wanted=frontend_page==FE_SAFEHOUSE||frontend_page==FE_CAREER?1:frontend_page==FE_SHOP||frontend_page==FE_SHOP_SECTION?2:frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE?3:0;
+    int wanted=frontend_page==FE_SAFEHOUSE||frontend_page==FE_CAREER?1:frontend_page==FE_SHOP||frontend_page==FE_SHOP_SECTION||frontend_page==FE_SHOP_PACKAGES?2:frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE?3:0;
     if(frontend_platform_id==wanted)return true;
     C3D_FrameSync();free_mesh(&frontend_platform);frontend_platform_id=-1;
 #ifdef NFS_STREAMED_WORLD
@@ -745,16 +906,37 @@ static bool source_player_physical(uint32_t *out)
     return source_physical_key(model_key,out);
 }
 #ifdef NFS_STREAMED_WORLD
+static MwDrivingAppProfile performance_profile_view(const MwPerformanceProfile *p)
+{
+    return (MwDrivingAppProfile){.runtime={p->runtime,sizeof(p->runtime)},.wheels={p->wheels,sizeof(p->wheels)},
+        .mechanical={p->mechanical,sizeof(p->mechanical)},.body_spec={p->body,sizeof(p->body)},.owner={p->owner,sizeof(p->owner)}};
+}
+static uint32_t performance_recipe_signature(const MwCareerProfile *p)
+{
+    uint32_t bits=0;unsigned handle=p->garage.selected;
+    if(handle>=MW_CAREER_GARAGE_CARS)return UINT32_MAX;
+    for(unsigned i=0;i<MW_PERFORMANCE_TYPES;i++)bits|=(uint32_t)p->performance_levels[handle][i]<<(i*3);
+    return bits;
+}
 static bool source_player_sync(DriveState *car,float *height,RoadPose *pose)
 {
     uint32_t key;if(!source_player_physical(&key))return false;
-    if(!source_player||source_player_key!=key){
+    bool performance=career_playing&&career_profile_loaded&&career_profile.performance_present&&
+        career_profile.garage.selected<MW_CAREER_GARAGE_CARS&&!!(career_profile.performance_car_mask&(1u<<career_profile.garage.selected));
+    uint32_t recipe=performance?performance_recipe_signature(&career_profile):0;
+    if(!source_player||source_player_key!=key||source_player_performance!=performance||source_player_recipe!=recipe){
         MwDrivingAppConfig config={.asset_root=ROOT,.physical_key=key,.entity_id=1,
             .collision=&collision_world,.activation=&world_state,.limits={16384,1024,4096,16384,256}};
+        MwDrivingAppProfile memory_profile;
+        if(performance){
+            if(!mw_career_profile_performance(&career_profile,&career_sources,career_profile.garage.selected,&prepared_performance)||prepared_performance.physical_key!=key)return false;
+            memory_profile=performance_profile_view(&prepared_performance);config.vehicle_profile=&memory_profile;
+        }
         memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
         MwDrivingApp *loaded=NULL;
         if(mw_driving_app_open(&loaded,&config,error,sizeof(error)))return false;
         mw_driving_app_close(source_player);source_player=loaded;source_player_key=key;
+        source_player_recipe=recipe;source_player_performance=performance;
         source_player_spawn_pending=true;source_player_pose_ready=false;
     }
     if(source_player_spawn_pending){
@@ -764,6 +946,9 @@ static bool source_player_sync(DriveState *car,float *height,RoadPose *pose)
             snprintf(error,sizeof(error),"Source spawn: %.140s",mw_driving_app_error(source_player));return false;
         }
         source_player_spawn_pending=false;source_player_engine_blown_seen=0;
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        mw_player_shadow_reset(&player_shadow);
+#endif
     }
     if(!mw_driving_app_view(source_player,&source_player_view))return false;
     story_engine=source_player_view.story;story_simulation_clock=source_player_view.source_time;
@@ -803,14 +988,24 @@ static int opening_actor_drive(void *context,DriveState *car,float *height,Drive
     return streamed_drive_step(context,car,height,input,dt);
 }
 #endif
+static void stop_game_audio(void)
+{
+    /* Borrowed speech/engine queues must release channels and join their
+       workers before the music owner releases NDSP. */
+    mw_story_audio_stop(&story_audio);
+    mw_beginning_audio_close(&beginning_audio);
+    mw_game_audio_stop(&game_audio);
+    engine_audio_attempted_key=0;
+}
 static void update_music(Screen screen,u32 down)
 {
-    bool allowed=screen!=MOVIE&&screen!=QUIT&&!story_audio.active;
-    if(!allowed){if(game_audio.active)mw_game_audio_stop(&game_audio);return;}
-    if((screen==DRIVE&&(down&KEY_DOWN))||(screen!=DRIVE&&(down&KEY_L))){music_segment=(music_segment+1)%53;music_failed=false;mw_game_audio_stop(&game_audio);}
+    bool allowed=screen!=MOVIE&&screen!=QUIT;
+    if(!allowed){if(game_audio.active)stop_game_audio();return;}
+    /* A phone queue borrows the device. Defer track changes until it closes. */
+    if(!story_audio.active&&((screen==DRIVE&&(down&KEY_DOWN))||(screen!=DRIVE&&(down&KEY_L)))){music_segment=(music_segment+1)%53;music_failed=false;stop_game_audio();}
     if(game_audio.active){
-        if(!mw_game_audio_update(&game_audio)){mw_game_audio_stop(&game_audio);music_failed=true;}
-        else if(mw_game_audio_finished(&game_audio)){mw_game_audio_stop(&game_audio);music_segment=(music_segment+1)%53;}
+        if(!mw_game_audio_update(&game_audio)){stop_game_audio();music_failed=true;}
+        else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){stop_game_audio();music_segment=(music_segment+1)%53;}
     }
     if(!game_audio.active&&!music_failed){
         char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",music_segment);
@@ -825,6 +1020,15 @@ static void update_music(Screen screen,u32 down)
             (void)mw_game_audio_load_effect(&game_audio,4,ROOT "audio/ui_left.nag");
         }
     }
+#ifdef NFS_STREAMED_WORLD
+    bool engine_enabled=screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending&&!stream_blocked;
+    if(engine_enabled&&game_audio.active&&!mw_game_audio_muted(&game_audio)&&engine_audio_attempted_key!=source_player_key){
+        engine_audio_attempted_key=source_player_key;
+        (void)mw_beginning_audio_bind(&beginning_audio,&game_audio,ROOT "audio/ginsu",source_player_key);
+    }
+    if(beginning_audio.active)(void)mw_beginning_audio_input(&beginning_audio,source_player_view.rpm,
+        source_player_view.engine_throttle,engine_enabled);
+#endif
 }
 static bool scripted_opening(void)
 {
@@ -844,6 +1048,21 @@ static bool initialize(void)
 #endif
     gpu_ready=true;
     target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+#ifdef NFS_VISUAL_FAST
+    if(!C3D_TexInitVRAM(&visual_scene_texture,256,512,GPU_RGBA8))return false;
+    visual_scene_texture_ready=true;
+    C3D_TexSetFilter(&visual_scene_texture,GPU_NEAREST,GPU_NEAREST);
+    C3D_TexSetWrap(&visual_scene_texture,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
+    visual_scene_target=C3D_RenderTargetCreateFromTex(&visual_scene_texture,GPU_TEXFACE_2D,0,GPU_RB_DEPTH24_STENCIL8);
+    if(!mw_visual_reference_open_profile(&visual_reference,ROOT "visual-looks.nvl"))return false;
+#else
+    visual_scene_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+    if(!mw_visual_reference_open(&visual_reference,ROOT "visual-looks.nvl"))return false;
+#endif
+    if(!visual_scene_target)return false;
+    if(!mw_visual_treatment_open(&visual_treatment,&visual_reference.constants,visual_reference.black,visual_reference.colour))return false;
+#endif
     if (!target) return false;
     C3D_RenderTargetSetOutput(target,GFX_TOP,GFX_LEFT,TRANSFER_FLAGS);
     shader=DVLB_ParseFile((u32*)rockport_vshader_shbin,rockport_vshader_shbin_size);
@@ -875,8 +1094,24 @@ static bool initialize(void)
     size_t size;uint8_t *raw=read_file(ROOT "road.nrd",&size);
     if (!raw) return false;
     bool ok=road_decode(raw,size,&road);free(raw);if (!ok) return false;
+    static const char *sky_names[]={"sky/sky-blue.nfm","sky/sky-clouds.nfm"};
+    static const char *sky_origins[]={ROOT "sky/sky-blue.origin",ROOT "sky/sky-clouds.origin"};
+    for(unsigned layer=0;layer<2;layer++){
+        if(!load_mesh(sky_layers+layer,sky_names[layer],"sky/textures")||
+           !load_mesh_origin(sky_layers+layer,sky_origins[layer],100000))return false;
+    }
     original_bmw_extent=road.car_half_extent;
     if(!load_vehicle_origin(&body,ROOT "body.origin")||!load_frontend_stance(&body,ROOT,0x4e085fb3)){snprintf(error,sizeof(error),"Invalid original vehicle origin");return false;}
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+    if(!mw_player_shadow_open(&player_shadow,ROOT)||!mw_player_shadow_model(&player_shadow,"BMWM3GTRE46",body.asset_crc)){
+        snprintf(error,sizeof(error),"Cannot load original player shadow assets");return false;
+    }
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+    if(!mw_player_projected_shadow_open(&player_projected_shadow,ROOT)){
+        snprintf(error,sizeof(error),"Cannot load original projected shadow assets");return false;
+    }
+#endif
+#endif
     snprintf(error,sizeof(error),"Cannot read/validate wheels.nwa");
     raw=read_file(ROOT "wheels.nwa",&size);if (!raw) return false;
     ok=wheel_rig_decode(raw,size,body.scene.batch_count,body.asset_crc,&wheel_rig);free(raw);
@@ -904,6 +1139,13 @@ static bool initialize(void)
     if(!free_roam_bytes||!mw_free_roam_open(&free_roam,free_roam_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate free-roam.nfd");return false;}
     destination_icon_bytes=read_file(ROOT "destination-icons.nfi",&size);
     if(!destination_icon_bytes||!mw_destination_icons_open(&destination_icons,destination_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate destination-icons.nfi");return false;}
+    for(unsigned i=0;i<5;i++){
+        char mesh_path[96],texture_path[96],origin_path[160];
+        snprintf(mesh_path,sizeof(mesh_path),"destination-markers/ICON_%02u/platform.nfm",destination_icon_types[i]);
+        snprintf(texture_path,sizeof(texture_path),"destination-markers/ICON_%02u/textures",destination_icon_types[i]);
+        snprintf(origin_path,sizeof(origin_path),ROOT "destination-markers/ICON_%02u/marker.origin",destination_icon_types[i]);
+        if(!load_mesh(destination_meshes+i,mesh_path,texture_path)||!load_vehicle_origin(destination_meshes+i,origin_path))return false;
+    }
     menu_icon_bytes=read_file(ROOT "menu-icons.nmi",&size);
     if(!menu_icon_bytes||!mw_menu_icons_open(&menu_icons,menu_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate menu-icons.nmi");return false;}
     vehicle_catalog_bytes=read_file(ROOT "cars/catalog.nvc",&size);
@@ -922,9 +1164,26 @@ static bool initialize(void)
     if(!career_rivals_bytes||!mw_career_rivals_open(&career_rivals,career_rivals_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate career-rivals.ncb");return false;}
     career_series_bytes=read_file(ROOT "career-series.nch",&size);
     if(!career_series_bytes||!mw_career_series_open(&career_series,career_series_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate career-series.nch");return false;}
-    career_sources=(MwCareerProfileSources){.garage={&career_pack,&vehicle_catalog,&career_rewards},.progression=&career_progression,.series=&career_series,.rivals=&career_rivals};
+    shop_prices_bytes=read_file(ROOT "shop-prices.nsp",&size);
+    if(!shop_prices_bytes||!mw_shop_prices_open(&shop_prices,shop_prices_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-prices.nsp");return false;}
+    shop_baseline_bytes=read_file(ROOT "shop-baseline.nsb",&size);
+    if(!shop_baseline_bytes||!mw_shop_baseline_open(&shop_baseline,shop_baseline_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-baseline.nsb");return false;}
+    shop_awards_bytes=read_file(ROOT "shop-awards.nsa",&size);
+    if(!shop_awards_bytes||!mw_shop_awards_open(&shop_awards,shop_awards_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate shop-awards.nsa");return false;}
+    upgrade_parts_bytes=read_file(ROOT "upgrade-parts.nup",&size);
+    if(!upgrade_parts_bytes||!mw_upgrade_parts_open(&upgrade_parts,upgrade_parts_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate upgrade-parts.nup");return false;}
+    performance_bank_bytes=read_file(ROOT "performance-bank.npb",&size);
+    if(!performance_bank_bytes||!mw_performance_bank_open(&performance_bank,performance_bank_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate performance-bank.npb");return false;}
+    career_sources=(MwCareerProfileSources){.garage={&career_pack,&vehicle_catalog,&career_rewards},.progression=&career_progression,.series=&career_series,.rivals=&career_rivals,.baseline=&shop_baseline,.awards=&shop_awards,.prices=&shop_prices,.upgrade_parts=&upgrade_parts,.performance=&performance_bank};
     frontend_scene_bytes=read_file(ROOT "frontend-scene.nfp",&size);
     if(!frontend_scene_bytes||!mw_frontend_scene_open(&frontend_scene,frontend_scene_bytes,size)){snprintf(error,sizeof(error),"Invalid frontend-scene.nfp");return false;}
+    /* Optional for existing installations: the source static cameras remain
+     * available without this newly converted attribute pack. Invalid present
+     * data must be reported rather than used as a camera state. */
+    frontend_camera_bytes=read_file(ROOT "frontend-camera.nfa",&size);
+    if(frontend_camera_bytes&&!mw_frontend_camera_open(&frontend_camera_pack,frontend_camera_bytes,size)){
+        snprintf(error,sizeof(error),"Invalid frontend-camera.nfa");return false;
+    }
     camera_asset_bytes=read_file(ROOT "camera.ncp",&size);
     if(!camera_asset_bytes||!mw_chase_asset_open(&camera_asset,camera_asset_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate camera.ncp");return false;}
     if(!mw_opening_cinema_open(&opening_cinema,ROOT "opening-nis.nni",ROOT "opening-nis-actors.nna",ROOT "opening-nis-actions.nac")){
@@ -1093,6 +1352,46 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
 static void draw_car(const C3D_Mtx *parent,const WheelMotion *motion,float steering,bool frontend)
 {draw_vehicle(&body,&wheel_rig,parent,motion,steering,frontend?body.frontend_positions:NULL);}
 
+static void draw_destination_markers(const C3D_Mtx *view)
+{
+    if(race_active())return;
+    C3D_BindProgram(&program);C3D_SetAttrInfo(&car_attributes);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,1,0,0,0);
+    C3D_AlphaTest(true,GPU_GREATER,0);
+    for(uint32_t i=0;i<free_roam.count;i++){
+        MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
+        unsigned slot;
+        if(d.kind>=MW_DEST_SAFEHOUSE&&d.kind<=MW_DEST_CARLOT)slot=d.kind-1;
+        else {MwEventDefinition event;if(!mw_event_catalog_find(&event_catalog,d.event,&event)||event.original_type<0||event.original_type>1)continue;slot=3+(unsigned)event.original_type;}
+        Mesh *mesh=destination_meshes+slot;
+        if(!mesh->source_origin)continue;
+        float x=d.position[0]-road.origin[0],y=d.position[2]-road.origin[1],z=-d.position[1]-road.origin[2];
+        float dx=x-chase.eye[0],dy=y-chase.eye[1],dz=z-chase.eye[2];
+        float far=DRIVE_FAR_WORLD+mesh->source_extent;
+        if(dx*dx+dy*dy+dz*dz>far*far)continue;
+        /* GTrigger supplies GIcon angle0; SetPosition constructs identity,
+           yaw and source translation. Restore the exact centred art bounds.
+           Particle emitters and material-scroll animation remain separate. */
+        C3D_Mtx model,combined;Mtx_Identity(&model);
+        Mtx_Translate(&model,(x+mesh->source_center[0])*road.scale,
+            (y+mesh->source_center[1])*road.scale,(z+mesh->source_center[2])*road.scale,true);
+        float extent=mesh->source_extent*road.scale;Mtx_Scale(&model,extent,extent,extent);
+        Mtx_Multiply(&combined,view,&model);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,model_loc,&combined);
+        C3D_SetBufInfo(&mesh->buffer);
+        for(unsigned pass=0;pass<2;pass++){
+            C3D_DepthTest(true,GPU_GREATER,pass?GPU_WRITE_COLOR:GPU_WRITE_ALL);
+            for(uint32_t b=0;b<mesh->scene.batch_count;b++){
+                NfsBatch *batch=mesh->scene.batches+b;unsigned flags=mesh->scene.textures[batch->texture].flags;
+                if(!!(flags&1)!=!!pass)continue;
+                C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,(flags&4)?GPU_ONE:GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
+                C3D_TexBind(0,&mesh->textures[batch->texture]);
+                if(mesh->indices)C3D_DrawElements(GPU_TRIANGLES,(int)batch->count,C3D_UNSIGNED_SHORT,mesh->indices+batch->first);
+                else C3D_DrawArrays(GPU_TRIANGLES,batch->first,batch->count);
+            }
+        }
+    }
+}
+
 static void draw_actor(ActorVisual *visual,const DriveState *car,float height,const WheelMotion *wheels,const C3D_Mtx *view)
 {
     if(!visual->mesh.loaded)return;
@@ -1143,12 +1442,56 @@ static bool source_player_model(C3D_Mtx *model)
     }
     return true;
 }
+static void draw_sky(const C3D_Mtx *view,float fov)
+{
+    /* Original StuffSkyLayer follows the camera. Cancel only its translation;
+       retain pitch, roll and yaw, then restore the actual exported art bounds.
+       Sky never writes world depth and needs no per-frame assets or allocation. */
+    C3D_Mtx rotation=*view;for(unsigned axis=0;axis<3;axis++)rotation.r[axis].w=0;
+    C3D_BindProgram(&program);C3D_SetAttrInfo(&car_attributes);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,1,0,0,0);
+    C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+    C3D_AlphaTest(true,GPU_GREATER,0);
+    for(unsigned layer=0;layer<2;layer++){
+        Mesh *mesh=sky_layers+layer;if(!mesh->source_origin)continue;
+        float factor=layer?1.f:1.1f,scale=road.scale*factor;
+        float radius=fabsf(mesh->source_center[0])+fabsf(mesh->source_center[1])+fabsf(mesh->source_center[2])+1.732051f*mesh->source_extent;
+        C3D_Mtx projection,model,combined;
+        Mtx_PerspTilt(&projection,fov,C3D_AspectRatioTop,.15f*road.scale,(radius+1)*scale,false);
+        Mtx_Identity(&model);
+        Mtx_Translate(&model,mesh->source_center[0]*scale,mesh->source_center[1]*scale,mesh->source_center[2]*scale,true);
+        Mtx_Scale(&model,mesh->source_extent*scale,mesh->source_extent*scale,mesh->source_extent*scale);
+        Mtx_Multiply(&combined,&rotation,&model);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_loc,&projection);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,model_loc,&combined);
+        C3D_SetBufInfo(&mesh->buffer);
+        for(uint32_t i=0;i<mesh->scene.batch_count;){
+            NfsBatch *b=mesh->scene.batches+i;unsigned count=b->count;
+            /* Merge only adjacent descriptors with the identical material.
+               Keep the original primitive order: two draws per layer. */
+            while(++i<mesh->scene.batch_count){
+                NfsBatch *next=mesh->scene.batches+i;
+                if(next->texture!=b->texture||next->first!=b->first+count)break;
+                count+=next->count;
+            }
+            unsigned flags=mesh->scene.textures[b->texture].flags;
+            C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,(flags&4)?GPU_ONE:GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
+            C3D_TexBind(0,&mesh->textures[b->texture]);
+            if(mesh->indices)C3D_DrawElements(GPU_TRIANGLES,(int)count,C3D_UNSIGNED_SHORT,mesh->indices+b->first);
+            else C3D_DrawArrays(GPU_TRIANGLES,b->first,count);
+        }
+    }
+    C3D_DepthTest(true,GPU_GREATER,GPU_WRITE_ALL);
+}
 static void render(Screen screen,const DriveState *car,float height,float rotation,
                    const WheelMotion *motion,float garage_steering,const RoadPose *pose)
 {
     if(screen==MOVIE){mw_cinema_draw(&cinema,target);return;}
     C3D_RenderTargetClear(target,C3D_CLEAR_ALL,mw_color_grade_clear(screen==DRIVE||screen==NIS?0x718699ff:0x141414ff,piss_filter),0);
     C3D_FrameDrawOn(target);
+#ifdef NFS_VISUAL_FAST
+    if(target==visual_scene_target)C3D_SetViewport(0,0,240,400);
+#endif
     if(screen!=DRIVE&&screen!=NIS&&frontend_texture_ready&&!frontend_platform.loaded){
         C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
         C2D_Image backdrop={.tex=&frontend_texture,.subtex=&frontend_subtexture};C2D_DrawImageAt(backdrop,0,0,0,NULL,1,1);C2D_Flush();
@@ -1167,6 +1510,7 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         float fov=C3D_AngleFromDegrees(chase.fov);
         Mtx_PerspTilt(&projection,fov,C3D_AspectRatioTop,.15f*scale,DRIVE_FAR_WORLD*scale,false);
         world_projection=projection;
+        draw_sky(&view,fov);
         /* World RGB already carries baked lighting. Keep inspection lighting
            for the car, whose legacy scene has white vertex colours. */
         C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,1,0,0,0);
@@ -1183,6 +1527,38 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
 #endif
         C3D_BindProgram(&program);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_loc,&projection);
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        if(screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending){
+#ifdef NFS_QA_SHADOW
+            if(!(mw_shadow_diagnostic_mode&1u)){
+#endif
+            MwAmbientShadowRenderConfig config={.program=&program,.attributes=&car_attributes,
+                .projection_location=projection_loc,.model_location=model_loc,.lighting_location=lighting_loc,
+                .projection=&projection,.view=&view,.world_scale=road.scale};
+            memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
+            config.eye_source[0]=chase.eye[0]+road.origin[0];
+            config.eye_source[1]=-(chase.eye[2]+road.origin[2]);
+            config.eye_source[2]=chase.eye[1]+road.origin[1];
+            if(mw_player_shadow_draw(&player_shadow,source_player,&source_player_view,&config)){
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+                bool draw_projected=true;
+#ifdef NFS_QA_SHADOW
+                draw_projected=!(mw_shadow_diagnostic_mode&16u);
+#endif
+                if(draw_projected){
+                    /* The admitted five starter scenes use KIT00 LOD_B, matching
+                       the normal player RideInfo/CarRenderInfo default1. These
+                       source CarTypeInfo records all have usage0. */
+                    const MwPlayerProjectedShadowContext context={.lod=1,.part_lod=1,.usage=0};
+                    (void)mw_player_projected_shadow_draw(&player_projected_shadow,&player_shadow,source_player,&source_player_view,&context,&config);
+                }
+#endif
+            }
+#ifdef NFS_QA_SHADOW
+            }
+#endif
+        }
+#endif
         C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
         if(screen!=DRIVE||!source_player_model(&model)){
             Mtx_Identity(&model);
@@ -1194,6 +1570,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_Scale(&model,road.car_half_extent*scale,road.car_half_extent*scale,road.car_half_extent*scale);
         }
         C3D_Mtx combined;Mtx_Multiply(&combined,&view,&model);
+#ifdef NFS_QA_SHADOW
+        if(!(mw_shadow_diagnostic_mode&2u))
+#endif
         if(screen!=NIS||!draw_nis_actor(&body,&wheel_rig,motion,(uintptr_t)car,&view))draw_car(&combined,motion,car->steering,false);
         if(opening_actors.prepared){
             for(unsigned i=0;i<opening_actors.race.count;i++){
@@ -1222,15 +1601,20 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_Scale(&model,traffic_half_extent*scale,traffic_half_extent*scale,traffic_half_extent*scale);
             Mtx_Multiply(&combined,&view,&model);draw_vehicle(&traffic_body,&traffic_rig,&combined,street_wheels+i,0,NULL);
         }
+        if(screen==DRIVE)draw_destination_markers(&view);
     } else {
         C3D_Mtx environment;
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        C3D_Mtx frontend_view,frontend_car_world;
+#endif
         MwFrontendSceneCamera original_camera;MwFrontendScenePlacement placement;
-        const char *camera_name=screen==GARAGE||frontend_page==FE_CAR_BROWSER?"angle19":frontend_platform_id==1?"angle_final_career_safehouse":frontend_platform_id==2?"angle_final_customization_shop":frontend_platform_id==3?"angle_carlot_car_select":frontend_page==FE_CHALLENGE?"angle_challengeseries":frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES?"angle99":"angle3";
+        const char *camera_name=frontend_camera_name(screen);
         const unsigned garage_types[]={1,2,3,5};
         bool source_view=frontend_platform.loaded&&frontend_platform_id>=0&&frontend_platform_id<4&&
             mw_frontend_scene_camera(&frontend_scene,camera_name,&original_camera)&&
             mw_frontend_scene_placement(&frontend_scene,garage_types[frontend_platform_id],&placement);
         if(source_view){
+            if(frontend_camera_ready)original_camera=frontend_camera_pose;
             C3D_FVec eye=FVec3_New(original_camera.eye[0],original_camera.eye[2],-original_camera.eye[1]);
             C3D_FVec at=FVec3_New(original_camera.target[0],original_camera.target[2],-original_camera.target[1]);
             C3D_FVec up=FVec3_New(original_camera.up[0],original_camera.up[2],-original_camera.up[1]);
@@ -1247,6 +1631,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             Mtx_RotateY(&local,C3D_AngleFromDegrees(placement.car_rotation_degrees[2])+(screen==GARAGE?rotation:0),true);
             Mtx_RotateZ(&local,-C3D_AngleFromDegrees(placement.car_rotation_degrees[1]),true);
             Mtx_RotateX(&local,C3D_AngleFromDegrees(placement.car_rotation_degrees[0]),true);
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+            frontend_view=view;frontend_car_world=local;
+#endif
             Mtx_Translate(&local,body.source_center[0],body.source_center[1],body.source_center[2],true);
             Mtx_Scale(&local,road.car_half_extent,road.car_half_extent,road.car_half_extent);
             Mtx_Multiply(&model,&view,&local);
@@ -1275,6 +1662,31 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             }
             C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
         }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+        if(source_view){
+            bool draw_shadow=true;
+#ifdef NFS_QA_SHADOW
+            draw_shadow=!(mw_shadow_diagnostic_mode&1u);
+#endif
+            if(draw_shadow){
+                static const unsigned axis[3]={0,2,1};static const float sign[3]={1,1,-1};
+                float original[16]={0};original[15]=1;
+                for(unsigned row=0;row<3;row++){
+                    original[12+axis[row]]=sign[row]*frontend_car_world.r[row].w;
+                    for(unsigned col=0;col<3;col++)original[axis[col]*4+axis[row]]=sign[row]*sign[col]*frontend_car_world.r[row].c[3-col];
+                }
+                MwAmbientShadowRenderConfig config={.program=&program,.attributes=&car_attributes,
+                    .projection_location=projection_loc,.model_location=model_loc,.lighting_location=lighting_loc,
+                    .projection=&projection,.view=&frontend_view,.world_scale=1};
+                memcpy(config.eye_source,original_camera.eye,sizeof(config.eye_source));
+                (void)mw_player_shadow_draw_frontend(&player_shadow,original,&config);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
+            }
+        }
+#endif
+#ifdef NFS_QA_SHADOW
+        if(!(mw_shadow_diagnostic_mode&2u))
+#endif
         draw_car(&model,motion,garage_steering,true);
         if(frontend_platform.loaded&&frontend_logo_ready){
             static const Tex3DS_SubTexture sub={.width=256,.height=64,.left=0,.top=1,.right=1,.bottom=0};
@@ -1340,10 +1752,16 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
         .assets=ui_assets,.piss_filter=piss_filter,.fps=measured_fps,.triangles=world_triangles_drawn,.draw_calls=world_draw_calls,
         .gpu_ms=C3D_GetDrawingTime(),.draw_ms=C3D_GetProcessingTime(),.logic_ms=simulation_ms,
         .slip_degrees=atan2f(car->lateral_speed,fmaxf(fabsf(car->speed),.01f))*57.29578f};
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+    if(screen==DRIVE||screen==NIS){
+        ui.gpu_ms+=visual_scene_gpu_ms;
+        ui.draw_ms+=visual_scene_cpu_ms+visual_reference.milliseconds;
+    }
+#endif
 #ifdef NFS_STREAMED_WORLD
     (void)height;
     ui.streamed_map=true;ui.exploration=world_state.bin==1;
-    if (screen==DRIVE && stream_blocked) ui.road_status=MW_UI_MAP_PAUSED;
+    if (screen==DRIVE && stream_blocked) {ui.road_status=MW_UI_MAP_PAUSED;ui.map_failure_reason=error;}
     else if (screen==DRIVE && !stream_has_frame) ui.road_status=MW_UI_MAP_LOADING;
 #else
     if (screen==DRIVE && !edge && road_edge_ahead(&road,car,height))
@@ -1353,7 +1771,8 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
     if(screen==MENU)frontend_model(&ui);
     if(screen==DRIVE)ui.audio_status=story_audio.active?"PHONE CALL":music_failed||mw_game_audio_muted(&game_audio)?"AUDIO UNAVAILABLE":mw_game_audio_issued(&game_audio)?"DOWN: NEXT MUSIC TRACK":NULL;
     if(screen==MOVIE)ui.movie_muted=cinema.audio.muted_fallback;
-    if(screen==DRIVE&&has_near_destination)ui.interaction_prompt=near_destination.kind==MW_DEST_SAFEHOUSE?"UP: ENTER SAFE HOUSE":near_destination.kind==MW_DEST_SHOP?"UP: ENTER PARTS SHOP":near_destination.kind==MW_DEST_CARLOT?"UP: ENTER CAR LOT":"UP: ENTER RACE";
+    ui.destination_can_enter=screen==DRIVE&&has_near_destination&&!race_active();
+    if(ui.destination_can_enter)ui.interaction_prompt=near_destination.kind==MW_DEST_SAFEHOUSE?"UP / TAP: ENTER SAFE HOUSE":near_destination.kind==MW_DEST_SHOP?"UP / TAP: ENTER PARTS SHOP":near_destination.kind==MW_DEST_CARLOT?"UP / TAP: ENTER CAR LOT":"UP / TAP: ENTER RACE";
     if(screen==DRIVE&&playable_race.phase==MW_PLAYABLE_COUNTDOWN){
         int number=playable_race.countdown.value;
         snprintf(career_status,sizeof(career_status),"%d",number==4?3:number);ui.interaction_prompt=career_status;
@@ -1374,6 +1793,32 @@ static bool destination_available(void *context,const MwDestination *d)
     (void)d;
 #endif
     return true;
+}
+static bool near_player_destination(const float source_position[3],MwDestination *out)
+{
+    if(!source_player_pose_ready)return mw_free_roam_near_allowed(&free_roam,source_position,destination_available,NULL,out);
+    MwTriggerSphereObservation body={.body_radius=source_player_view.body_radius};
+    memcpy(body.body_position,source_player_view.motion.body_matrix_native+12,12);
+    memcpy(body.body_velocity,source_player_view.native_velocity,12);
+    if(!mw_trigger_body_speed(body.body_velocity,&body.source_speed))return false;
+    bool found=false;double best=0;MwDestination nearest;
+    for(uint32_t i=0;i<free_roam.count;i++){
+        MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
+        double distance=0;for(unsigned k=0;k<3;k++){double delta=(double)source_position[k]-d.position[k];distance+=delta*delta;}
+        bool inside=false;
+        if(d.kind==MW_DEST_RACE)inside=distance<=(double)d.radius*d.radius;
+        else {
+            body.trigger_center[0]=-d.position[1];body.trigger_center[1]=d.position[2];body.trigger_center[2]=d.position[0];
+            body.trigger_radius=d.radius;
+            /* Instantaneous interaction preview uses the original type3
+               body-volume predicate. Full trigger-manager tick/latch and
+               pursuit gating are separate; no guessed radius expansion. */
+            if(!mw_trigger_cylinder_body(&body,d.radius*4,&inside))return false;
+        }
+        if(inside&&(!found||distance<best)){nearest=d;best=distance;found=true;}
+    }
+    if(found)*out=nearest;
+    return found;
 }
 static void draw_ui(const MwUiModel *ui,const DriveState *car)
 {
@@ -1427,6 +1872,9 @@ static void present_ui(void)
        C2D screen targets include a depth buffer. Never let uninitialized or
        previously written depth mask portions of the complete HUD image. */
     C3D_RenderTargetClear(ui_target,C3D_CLEAR_ALL,0x000000ff,0);
+    /* Full-screen treatment uses all combiners and fragment lighting. The HUD
+       owns an independent neutral pipeline on the other LCD. */
+    C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
     C2D_Prepare();C2D_SceneBegin(ui_target);
     /* This is one opaque full-screen image, with no depth layering or alpha
        rejection. Do not inherit either test from the car/world passes. */
@@ -1441,6 +1889,7 @@ static void reset_player_camera(const DriveState *car,float height)
     (void)chase_reset(&chase,car,height);uint32_t ecar=0x4e085fb3;
     MwVehicleSpec spec;if(mw_vehicle_catalog_find_id(&vehicle_catalog,active_car_id,&spec))ecar=spec.ecar_key;
     (void)chase_bind_source(&chase,&camera_asset,ecar,3,0);
+    memcpy(camera_up,chase.up,sizeof(camera_up));player_camera_reset_pending=false;
 }
 static bool save_career_state(const MwCareer *state)
 {
@@ -1453,9 +1902,7 @@ static bool save_career_state(const MwCareer *state)
     snprintf(backup,sizeof(backup),ROOT "career-%08lx.bak",(unsigned long)state->alias_id);
     FILE *f=fopen(pending,"wb");if(!f)return false;
     bool ok=fwrite(data,1,sizeof(data),f)==sizeof(data);if(fflush(f))ok=false;if(fclose(f))ok=false;if(!ok)return false;
-    struct stat st;bool previous=!stat(path,&st);
-    if(previous&&rename(path,backup))return false;
-    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    if(mw_alias_files_publish(path,pending,backup)!=MW_ALIAS_FILES_OK)return false;
     return true;
 }
 static bool save_career(void){return save_career_state(&career);}
@@ -1492,11 +1939,38 @@ static bool career_commit_profile(const MwCareerProfile *next)
     size_t bytes;void *raw=read_file(pending,&bytes);
     ok=raw&&mw_career_profile_load(&career_verify,&career_sources,aliases.selected,raw,bytes);free(raw);
     if(!ok)return false;
-    struct stat st;bool previous=!stat(path,&st);
-    if(previous&&rename(path,backup))return false;
-    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    if(mw_alias_files_publish(path,pending,backup)!=MW_ALIAS_FILES_OK)return false;
     career_profile=*next;career_profile_loaded=true;return true;
 }
+#ifdef NFS_STREAMED_WORLD
+static bool install_shop_package(const MwShopPrice *price)
+{
+    /* A real admitted shop and live world are mandatory. Preparing a logical
+       trial never debits the published wallet or replaces the current actor. */
+    if(!shop_world_admitted||!career_playing||!source_player||source_player_spawn_pending||!source_player_pose_ready||
+       !collision_world.ready||!mw_career_profile_buy_performance(&career_profile,&career_sources,career_profile.garage.selected,
+            shop_performance_type,price->level,&career_trial,&prepared_performance))return false;
+    uint32_t key;if(!source_player_physical(&key)||key!=prepared_performance.physical_key)return false;
+    MwDrivingAppProfile memory_profile=performance_profile_view(&prepared_performance);
+    MwDrivingAppConfig config={.asset_root=ROOT,.physical_key=key,.entity_id=1,.collision=&collision_world,
+        .activation=&world_state,.limits={16384,1024,4096,16384,256},.vehicle_profile=&memory_profile};
+    memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
+    MwDrivingApp *candidate=NULL;
+    if(mw_driving_app_open(&candidate,&config,error,sizeof(error)))return false;
+    const float *matrix=source_player_view.motion.body_matrix_native;
+    bool admitted=mw_driving_app_spawn_native(candidate,matrix+12,matrix+8,source_player_view.source_time);
+    MwDrivingAppView candidate_view;
+    if(!admitted||!mw_driving_app_view(candidate,&candidate_view)||!career_commit_profile(&career_trial)){
+        mw_driving_app_close(candidate);return false;
+    }
+    MwDrivingApp *previous=source_player;source_player=candidate;source_player_view=candidate_view;
+    source_player_key=key;source_player_recipe=performance_recipe_signature(&career_profile);source_player_performance=true;
+    source_player_spawn_pending=false;source_player_pose_ready=true;
+    source_player_engine_blown_seen=candidate_view.engine_blown_events;
+    story_engine=candidate_view.story;story_simulation_clock=candidate_view.source_time;
+    mw_driving_app_close(previous);return true;
+}
+#endif
 static bool career_load_profile(void)
 {
     career_profile_loaded=false;career_profile_blocked=false;profile_run=0;profile_racing=false;profile_movie=false;profile_resume_requested=false;
@@ -1866,7 +2340,11 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
     if(career.phase==MW_CAREER_FREE_ROAM&&career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected&&career_profile.ledger.phase!=MW_LEDGER_ROAM){
         MwCareerLedgerPhase phase=career_profile.ledger.phase;
         if(phase==MW_LEDGER_MARKERS){*screen=MENU;if(frontend_page!=FE_REWARD_CONFIRM)frontend_page=FE_REWARDS;return true;}
-        if(phase==MW_LEDGER_RIVAL_DONE){*screen=MENU;frontend_page=FE_RIVAL;return true;}
+        if(phase==MW_LEDGER_RIVAL_DONE){
+            *screen=MENU;
+            if(!(frontend_page==FE_SOURCE_TEXT&&source_text_bio&&!source_text_flow&&source_text_bin==career_current_bin()))frontend_page=FE_RIVAL;
+            return true;
+        }
         if(phase==MW_LEDGER_BLACKLIST_MOVIE||phase==MW_LEDGER_RAPSHEET_MOVIE){
             if(profile_movie)return true;
             char name[64],path[192];const char *asset=mw_career_ledger_flow_asset(&career_profile.ledger,name,sizeof(name));
@@ -1876,6 +2354,7 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
             profile_movie=true;*screen=MOVIE;return true;
         }
         if(phase==MW_LEDGER_RIVAL_BIO){
+            source_text_flow=true;
             if(frontend_page!=FE_SOURCE_TEXT||!source_text_bio||source_text_bin!=career_current_bin()){source_text_page=0;source_text_bin=career_current_bin();source_text_bio=true;source_text_presented=false;}
             *screen=MENU;frontend_page=FE_SOURCE_TEXT;return true;
         }
@@ -1905,7 +2384,7 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
         const char *name=mw_career_media(&career,&career_pack);if(!name||!*name)return false;
         for(const char *s=name;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='0'&&*s<='9')||*s=='_'))return false;
         char path[192];snprintf(path,sizeof(path),ROOT "movies/%s.nvm",name);
-        mw_game_audio_stop(&game_audio);mw_story_audio_stop(&story_audio);mw_cinema_stop(&cinema);
+        stop_game_audio();mw_cinema_stop(&cinema);
         if(!mw_cinema_start(&cinema,path))return false;
         *screen=MOVIE;return true;
     }
@@ -1957,6 +2436,34 @@ static bool race_active(void)
 {
     return scripted_opening()||(playable_race.phase!=MW_PLAYABLE_EMPTY&&playable_race.phase!=MW_PLAYABLE_CANCELLED&&playable_race.phase!=MW_PLAYABLE_FINISHED);
 }
+static void open_pause_menu(Screen *screen)
+{
+    if(*screen==DRIVE){
+        if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)
+            (void)mw_playable_race_pause(&playable_race);
+        frontend_page=FE_PAUSE;frontend_selected=0;
+    }
+    *screen=MENU;
+}
+static void enter_near_destination(Screen *screen,DriveState *car)
+{
+    if(!screen||!car||*screen!=DRIVE||!has_near_destination||race_active())return;
+    *screen=MENU;frontend_selected=0;frontend_notice=NULL;
+    if(near_destination.kind==MW_DEST_SAFEHOUSE)frontend_page=FE_SAFEHOUSE;
+    else if(near_destination.kind==MW_DEST_SHOP){frontend_page=FE_SHOP;shop_world_admitted=true;}
+    else if(near_destination.kind==MW_DEST_CARLOT){frontend_page=FE_PAUSE;*screen=GARAGE;}
+    else {
+        if(career_playing&&career_profile_loaded&&career_profile.unlock_initial_pending){
+            frontend_page=FE_RIVAL;frontend_selected=1;return;
+        }
+        frontend_event_key=near_destination.event;race_from_drive=true;
+#ifdef NFS_STREAMED_WORLD
+        race_base_bin=world_state.bin;
+#endif
+        if(prepare_race_setup(frontend_event_key,(uintptr_t)car))frontend_page=FE_RACE_SETUP;
+        else {frontend_page=FE_PAUSE;frontend_notice="RACE RULES NOT AVAILABLE YET";}
+    }
+}
 #ifdef NFS_STREAMED_WORLD
 #include "mw_pursuit_runtime.inc"
 #endif
@@ -1993,6 +2500,9 @@ static bool cancel_race(void)
 }
 int main(void)
 {
+    /* Request libctru's supported New 3DS performance mode. The immediate
+     * playable-frame-rate target assumes New 3DS speedup is enabled. */
+    osSetSpeedupEnable(true);
     gfxInitDefault();gfxSet3D(false);consoleInit(GFX_BOTTOM,NULL);gfxSetDoubleBuffering(GFX_BOTTOM,false);
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);
@@ -2016,13 +2526,19 @@ int main(void)
         if (!ok) { if (down&KEY_START) break;gfxFlushBuffers();gfxSwapBuffers();gspWaitForVBlank();continue; }
         float source_player_position[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
         bool old_near=has_near_destination;uint32_t old_key=near_destination.key;
-        has_near_destination=screen==DRIVE&&mw_free_roam_near_allowed(&free_roam,source_player_position,destination_available,NULL,&near_destination);
+        has_near_destination=screen==DRIVE&&near_player_destination(source_player_position,&near_destination);
         ui_changed=old_near!=has_near_destination||(has_near_destination&&old_key!=near_destination.key);
         if (screen==MENU) {
             bool accept=!!(down&KEY_A);
             if((down&KEY_TOUCH)&&!(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
                 touchPosition touch;hidTouchRead(&touch);
                 if(frontend_page==FE_TITLE)accept=true;
+                else if(frontend_page==FE_SOURCE_TEXT&&source_text_bio){
+                    if(touch.py>=208&&touch.py<227){
+                        if(touch.px>=12&&touch.px<154&&source_text_page){source_text_page--;source_text_presented=false;frontend_selected=0;}
+                        else if(touch.px>=166&&touch.px<308)accept=true;
+                    }
+                }
                 else if(frontend_icons()){
                     MwMenuAction action;MwMenuTouch intent=mw_menu_layout_touch(&menu_layout,touch.px,touch.py,&action);
                     if(intent!=MW_MENU_TOUCH_NONE)frontend_selected=menu_layout.selected;
@@ -2037,8 +2553,9 @@ int main(void)
             if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
             else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
             unsigned rows=frontend_rows();
-            if(rows&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
-            if(rows&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
+            bool reading_bio=frontend_page==FE_SOURCE_TEXT&&source_text_bio;
+            if(rows&&!reading_bio&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
+            if(rows&&!reading_bio&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
             if(frontend_icons()&&rows){
                 if(down&(KEY_LEFT|KEY_CPAD_LEFT))frontend_selected=(frontend_selected+rows-1)%rows;
                 if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))frontend_selected=(frontend_selected+1)%rows;
@@ -2068,12 +2585,13 @@ int main(void)
                 }
                 else if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE)frontend_page=FE_CAR_CHOICE;
                 else if(frontend_page==FE_CHAIN){career_playing=false;frontend_page=FE_MAIN;}
-                else if(frontend_page==FE_SOURCE_TEXT){if(!source_text_bio)frontend_page=FE_INBOX;}
+                else if(frontend_page==FE_SOURCE_TEXT){if(!source_text_flow)frontend_page=source_text_bio?FE_RIVAL:FE_INBOX;}
                 else if(frontend_page==FE_INBOX)frontend_page=FE_RIVAL;
                 else if(frontend_page==FE_REWARD_CONFIRM)frontend_page=FE_REWARDS;
                 else if(frontend_page==FE_REWARDS||frontend_page==FE_CAREER_FLOW)frontend_notice="FINISH THE CAREER REWARD FLOW";
                 else if(frontend_page==FE_OWNED_CARS||frontend_page==FE_RIVAL)frontend_page=FE_SAFEHOUSE;
                 else if(frontend_page==FE_SHOP_SECTION)frontend_page=FE_SHOP;
+                else if(frontend_page==FE_SHOP_PACKAGES)frontend_page=FE_SHOP_SECTION;
                 else if(frontend_page==FE_SHOP||frontend_page==FE_SAFEHOUSE)frontend_page=FE_PAUSE;
                 else frontend_page=aliases.count?FE_MAIN:FE_TITLE;
                 frontend_selected=0;frontend_notice=NULL;
@@ -2109,7 +2627,8 @@ int main(void)
                 }else if(frontend_page==FE_SOURCE_TEXT){
                     if(!source_text_presented)ui_changed=true;
                     else if(!source_text_last){source_text_page++;source_text_presented=false;frontend_selected=0;}
-                    else if(source_text_bio){
+                    else if(source_text_bio&&!source_text_flow){frontend_page=FE_RIVAL;frontend_selected=0;frontend_notice=NULL;
+                    }else if(source_text_bio){
                         if(mw_career_profile_flow_finished(&career_profile,&career_sources,true,&career_trial)&&career_commit_profile(&career_trial)){career_phase_pending=true;frontend_page=FE_CAREER_FLOW;frontend_selected=0;frontend_notice=NULL;}
                         else frontend_notice="CAREER COULD NOT BE SAVED";
                     }else if(mw_career_profile_read_challenge(&career_profile,&career_sources,source_text_bin,&career_trial)&&career_commit_profile(&career_trial)){frontend_page=FE_INBOX;frontend_selected=0;frontend_notice=NULL;}
@@ -2117,10 +2636,17 @@ int main(void)
                 }else if(frontend_page==FE_INBOX){
                     unsigned bin=challenge_bin_at(frontend_selected);
                     if(!bin){frontend_page=FE_RIVAL;frontend_selected=0;}
-                    else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
+                    else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_flow=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
                 }else if(frontend_page==FE_RIVAL){
-                    if(frontend_selected==1){frontend_page=FE_INBOX;frontend_selected=0;}
-                    else if(frontend_selected==2){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
+                    if(frontend_selected==1){
+                        if(career_profile_loaded&&career_profile.unlock_initial_pending&&
+                           (!mw_career_profile_enter_initial_bin(&career_profile,&career_sources,&career_trial)||!career_commit_profile(&career_trial)))frontend_notice="BLACKLIST PROGRESS COULD NOT BE SAVED";
+                        else {
+                            source_text_bin=career_current_bin();source_text_page=0;source_text_bio=true;source_text_flow=false;source_text_presented=false;
+                            frontend_page=FE_SOURCE_TEXT;frontend_selected=0;frontend_notice=NULL;
+                        }
+                    }else if(frontend_selected==2){frontend_page=FE_INBOX;frontend_selected=0;}
+                    else if(frontend_selected==3){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
                     else if(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE){
                         if(mw_career_profile_accept_rival_done(&career_profile,&career_sources,&career_trial)&&switch_career_world(career_trial.ledger.current_bin)&&career_commit_profile(&career_trial)){race_base_bin=career_current_bin();frontend_notice=NULL;frontend_selected=0;}
                         else {(void)switch_career_world(career_current_bin());frontend_notice="NEXT CAREER BIN NOT ADMITTED";}
@@ -2168,10 +2694,10 @@ int main(void)
                     else if(frontend_selected==1){if(career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected)frontend_page=FE_OWNED_CARS;else frontend_notice="RESUME CAREER TO LOAD OWNED CARS";}
                     else if(frontend_selected==2){screen=DRIVE;resume_drive=true;}
                     else frontend_page=FE_MAIN;
-                    frontend_selected=0;
+                    frontend_selected=frontend_page==FE_RIVAL&&career_profile.unlock_initial_pending?1:0;
                 }else if(frontend_page==FE_SHOP){
                     if(frontend_selected==3)frontend_page=FE_PAUSE;
-                    else {shop_section=shop_categories[frontend_selected];frontend_page=FE_SHOP_SECTION;}
+                    else {shop_kind=frontend_selected;shop_section=shop_categories[frontend_selected];frontend_page=FE_SHOP_SECTION;}
                     frontend_selected=0;
                 }else if(frontend_page==FE_CAREER){
                     if(start_or_resume_career(frontend_selected==1)){frontend_notice=NULL;ui_changed=true;}
@@ -2224,7 +2750,28 @@ int main(void)
                             (void)mw_career_retry(&career,&career_pack);loaded_career_step=UINT32_MAX;career_phase_pending=true;
                         }else if(start_native_race(frontend_event_key,false,(uintptr_t)&car)){race_results_showing=false;screen=DRIVE;resume_drive=true;}
                     }else {if(cancel_race()){frontend_page=FE_MAIN;frontend_selected=0;}}
-                }else if(frontend_page==FE_SHOP_SECTION){frontend_page=FE_SHOP;frontend_selected=0;
+                }else if(frontend_page==FE_SHOP_SECTION){
+                    if(shop_kind==1&&frontend_selected<7){shop_performance_type=frontend_selected;frontend_page=FE_SHOP_PACKAGES;}
+                    else frontend_page=FE_SHOP;
+                    frontend_selected=0;frontend_notice=NULL;
+                }else if(frontend_page==FE_SHOP_PACKAGES){
+                    MwShopPrice price;bool unlocked;
+                    if(!shop_quote_at(frontend_selected,&price)){frontend_page=FE_SHOP_SECTION;frontend_selected=shop_performance_type;frontend_notice=NULL;}
+                    else if(!shop_career_unlocked(&price,&unlocked))frontend_notice="SHOP DATA IS NOT READY FOR THIS SAVE";
+                    else if(!unlocked)frontend_notice="THIS PACKAGE IS LOCKED";
+                    else {
+                        MwCareerPerformanceQuote quote;
+                        if(!mw_career_profile_performance_quote(&career_profile,&career_sources,career_profile.garage.selected,shop_performance_type,price.level,&quote))frontend_notice="PACKAGE COULD NOT BE QUOTED";
+                        else if(quote.already_installed)frontend_notice="THIS PACKAGE IS ALREADY INSTALLED";
+                        else if(career_profile.ledger.cash<quote.cost)frontend_notice="NOT ENOUGH CASH";
+#ifdef NFS_STREAMED_WORLD
+                        else if(install_shop_package(&price)){
+                            snprintf(shop_status,sizeof(shop_status),"INSTALLED  CASH $%lu",(unsigned long)career_profile.ledger.cash);frontend_notice=shop_status;
+                        }else frontend_notice="PACKAGE COULD NOT BE INSTALLED OR SAVED";
+#else
+                        else frontend_notice="PACKAGE INSTALLATION NEEDS THE STREAMED WORLD";
+#endif
+                    }
                 }else if(frontend_page==FE_DELETE){
                     if(!frontend_selected){MwAliasStore next=aliases;if(mw_alias_remove(&next,alias_delete_id))save_aliases(&next);}
                     frontend_page=FE_ALIASES;frontend_selected=0;
@@ -2235,25 +2782,10 @@ int main(void)
                 }else {frontend_page=FE_MAIN;frontend_selected=0;}
             }
         } else if (screen==DRIVE) {
-            if(down&(KEY_START|KEY_SELECT)){
-                if(playable_race.phase==MW_PLAYABLE_RUNNING||playable_race.phase==MW_PLAYABLE_COUNTDOWN)(void)mw_playable_race_pause(&playable_race);
-                screen=MENU;frontend_page=FE_PAUSE;frontend_selected=0;
+            if(down&KEY_START){
+                open_pause_menu(&screen);
             }
-            else if((down&KEY_UP)&&has_near_destination&&!race_active()){
-                screen=MENU;frontend_selected=0;
-                if(near_destination.kind==MW_DEST_SAFEHOUSE)frontend_page=FE_SAFEHOUSE;
-                else if(near_destination.kind==MW_DEST_SHOP)frontend_page=FE_SHOP;
-                else if(near_destination.kind==MW_DEST_CARLOT){frontend_page=FE_PAUSE;screen=GARAGE;}
-                else {
-                    frontend_event_key=near_destination.event;race_from_drive=true;
-#ifdef NFS_STREAMED_WORLD
-                    race_base_bin=world_state.bin;
-#endif
-                    if(prepare_race_setup(frontend_event_key,(uintptr_t)&car)){
-                        frontend_page=FE_RACE_SETUP;frontend_notice=NULL;
-                    }else {frontend_page=FE_PAUSE;frontend_notice="RACE RULES NOT AVAILABLE YET";}
-                }
-            }
+            else if(down&KEY_UP)enter_near_destination(&screen,&car);
         } else if(screen==MOVIE){
             int status=mw_cinema_update(&cinema);
             if(status==1||((down&KEY_START)&&cinema.frame!=UINT32_MAX)){
@@ -2275,7 +2807,8 @@ int main(void)
             MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,held);
             MwUiAction action=mw_ui_touch(&ui,touch.px,touch.py);
             switch (action) {
-            case MW_UI_OPEN_MENU:screen=MENU;if(before==DRIVE){frontend_page=FE_PAUSE;frontend_selected=0;}break;
+            case MW_UI_ENTER_DESTINATION:enter_near_destination(&screen,&car);break;
+            case MW_UI_OPEN_MENU:open_pause_menu(&screen);break;
             case MW_UI_SELECT_DRIVE:selected=0;screen=DRIVE;break;
             case MW_UI_SELECT_GARAGE:selected=1;screen=GARAGE;break;
             case MW_UI_SELECT_CONTROLS:selected=2;screen=CONTROLS;break;
@@ -2288,6 +2821,7 @@ int main(void)
             }
             ui_changed=ui_changed || action!=MW_UI_NONE;
         }
+        if(frontend_page!=FE_SHOP&&frontend_page!=FE_SHOP_SECTION&&frontend_page!=FE_SHOP_PACKAGES)shop_world_admitted=false;
         if (screen==QUIT) break;
         if(!present_career_phase(&screen,&car,&height,&pose,&motion)){
             career_playing=false;screen=MENU;frontend_page=FE_CAREER;frontend_selected=1;
@@ -2300,12 +2834,14 @@ int main(void)
             drive_reset(&car,road.spawn[0],road.spawn[2],road.heading);height=road.spawn[1];edge=false;
             source_player_spawn_pending=true;source_player_pose_ready=false;
 #ifdef NFS_DESTINATION_PROBE_KEY
-            /* Emulator admission probe only: start at an actual original
-               destination center. Never enabled in the packaged application. */
+            /* Emulator admission probe only: use the actual frontend-return
+               spawn. A trigger center is not necessarily a legal body spawn.
+               Never enabled in the packaged application. */
             for(uint32_t i=0;i<free_roam.count;i++){
                 MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||d.key!=NFS_DESTINATION_PROBE_KEY)continue;
-                drive_reset(&car,d.position[0]-road.origin[0],-d.position[1]-road.origin[2],road.heading);
-                height=d.position[2]-road.origin[1];break;
+                drive_reset(&car,d.respawn_position[0]-road.origin[0],-d.respawn_position[1]-road.origin[2],
+                    (90+d.respawn_rotation)*.01745329251994329577f);
+                height=d.respawn_position[2]-road.origin[1];break;
             }
 #endif
             wheel_motion_reset(&motion);
@@ -2321,6 +2857,15 @@ int main(void)
             race_spawn_pending=false;ui_changed=true;
         }else if(screen==DRIVE&&(down&KEY_X)&&race_active()){
             (void)place_race_player(&car,&height,&pose,&motion,true);
+        }
+        /* A cold career resume deliberately preserves its pose. It still
+           needs a valid first view before streaming can admit the world;
+           physics/camera stepping cannot initialize it while loading. */
+        if(screen==DRIVE&&(!chase.initialized||player_camera_reset_pending)){
+            reset_player_camera(&car,height);
+#ifdef NFS_STREAMED_WORLD
+            stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
+#endif
         }
         if(!refresh_frontend_platform(screen))frontend_notice="GARAGE SCENE COULD NOT BE LOADED";
         u64 now=osGetTime();float dt=(now-previous)*.001f;previous=now;if (dt>.1f) dt=.1f;
@@ -2383,6 +2928,9 @@ int main(void)
             circlePosition pad;hidCircleRead(&pad);
             float steering=abs(pad.dx)>15?pad.dx/156.0f:0;
             steering+=!!(held&KEY_RIGHT)-!!(held&KEY_LEFT);
+            /* Both devices feed one normalized gamepad axis, not two axes
+               whose sum can double the source steering/assist input. */
+            steering=fmaxf(-1.0f,fminf(1.0f,steering));
             DriveInput input={.throttle=!!(held&KEY_A)-!!(held&KEY_Y),.brake=!!(held&KEY_B),.steering=-steering,.handbrake=held&KEY_R};
 #ifndef NFS_STREAMED_WORLD
             if(story_engine.blown)input.throttle=0;
@@ -2398,8 +2946,7 @@ int main(void)
                 MwDrivingAdvance result=mw_driving_app_advance(source_player,&raw,dt,MW_DRIVING_MAX_TICKS);
                 if(result.status==MW_DRIVING_OK&&source_player_sync(&car,&height,&pose)){
                     advanced=1;
-                    for(unsigned i=0;i<4;i++)motion.angle[i]=fmodf(motion.angle[i]+
-                        source_player_view.wheel_angular_speed[i]*result.completed_ticks*mw_driving_backend_step_seconds(),6.283185307179586f);
+                    memcpy(motion.angle,source_player_view.wheel_rotation_radians,sizeof(motion.angle));
                 }else snprintf(error,sizeof(error),"Source drive: %.140s",mw_driving_app_error(source_player));
             }
             edge=advanced!=1;
@@ -2428,7 +2975,8 @@ int main(void)
                    baseline values; these owner flags and the clock are real. */
                 ChaseSourceProviders providers={.top_speed=source_player_view.maximum_speedometer,
                     .touching_ground=source_player_view.camera_grounded,.nos_engaged=source_player_view.nos_engaged,
-                    .gear_changing=source_player_view.gear_changing};
+                    .gear_changing=source_player_view.gear_changing,
+                    .look_back=!!(held&(KEY_SELECT|KEY_ZL))};
                 if(mw_drive_camera_world_timer(source_player_view.source_time,&providers.world_timer)&&
                    chase_step_source_body_live(&chase,source_player_view.motion.body_matrix_native,
                        source_player_view.native_velocity,road.origin,dt,&providers))
@@ -2496,6 +3044,7 @@ int main(void)
         if(screen==MENU&&frontend_icons())camera_action=menu_layout.actions[menu_layout.selected];
         (void)mw_menu_camera_focus(&menu_camera,camera_action,false);
         (void)mw_menu_camera_step(&menu_camera,dt);
+        update_frontend_camera(screen,dt);
 #ifdef NFS_STREAMED_WORLD_PROBE
         if (screen==DRIVE) {
             const float eye[3]={360,180,-2410};
@@ -2608,8 +3157,7 @@ int main(void)
                         mw_playable_race_width_sweep(&node,trigger.width,source_player_position,p,1,&entry):mw_playable_race_sweep(&node,source_player_position,p,1,&entry);
                     if(entered&&mw_career_trigger_enter(&career,&career_pack,trigger.key)){
                         if(career.flags&MW_CAREER_CALL_REQUEST){
-                            mw_game_audio_stop(&game_audio);
-                            if(!mw_story_audio_start(&story_audio,ROOT "speech/cellcall10.nvs",10))frontend_notice="PHONE AUDIO COULD NOT BE OPENED";
+                            if(!mw_story_audio_start_shared(&story_audio,ROOT "speech/cellcall10.nvs",10,&game_audio.stream))frontend_notice="PHONE AUDIO COULD NOT BE OPENED";
                         }
                         if(career.flags&MW_CAREER_SABOTAGE){
 #ifdef NFS_STREAMED_WORLD
@@ -2639,14 +3187,66 @@ int main(void)
         u64 qa_now=osGetTime();
         if(qa_now-qa_last_trace>=500){
             qa_last_trace=qa_now;StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
+#ifdef NFS_QA_SHADOW
+            FILE *control=fopen(ROOT "qa-shadow-mode.txt","r");
+            if(control){unsigned mode;if(fscanf(control,"%u",&mode)==1&&mode<32)mw_shadow_diagnostic_mode=mode;fclose(control);}
+#endif
+            float visual_ms=0;
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+            visual_ms=visual_reference.milliseconds;
+#endif
             FILE *trace=fopen(ROOT "qa-cinematic.log","a");
             if(trace){
-                fprintf(trace,"%llu screen=%d phase=%d frame=%d blocked=%d nis=%d result=%d objects=%lu runs=%lu tris=%lu car=%.3f,%.3f,%.3f eye=%.3f,%.3f,%.3f at=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f fov=%.3f detail=%s error=%s\n",
+                fprintf(trace,"%llu screen=%d phase=%d frame=%d blocked=%d nis=%d result=%d objects=%lu runs=%lu tris=%lu car=%.3f,%.3f,%.3f eye=%.3f,%.3f,%.3f at=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f fov=%.3f visual_ms=%.3f detail=%s error=%s\n",
                     qa_now,(int)screen,(int)career.phase,stream_has_frame,stream_blocked,nis_camera_ready,(int)stats.result,
                     (unsigned long)stats.visible_instances,(unsigned long)stats.draw_runs,(unsigned long)stats.triangles,
                     car.x,height,car.z,chase.eye[0],chase.eye[1],chase.eye[2],chase.target[0],chase.target[1],chase.target[2],
-                    camera_up[0],camera_up[1],camera_up[2],chase.fov,stats.detail,error);
+                    camera_up[0],camera_up[1],camera_up[2],chase.fov,visual_ms,stats.detail,error);
                 fclose(trace);
+            }
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+            trace=fopen(ROOT "qa-shadow.log","a");
+            if(trace){
+                fprintf(trace,"%llu ready=%d model=%s admitted=%d strips=%u queries=%u rgba=%08lx height=%.6f altitude=%.6f\n",
+                    qa_now,player_shadow.model_ready,player_shadow.model_id,player_shadow.ground_admitted,
+                    (unsigned)player_shadow.geometry.strip_mask,(unsigned)player_shadow.geometry.queries,
+                    (unsigned long)player_shadow.geometry.rgba,player_shadow.state.cached_height,player_shadow.state.altitude);
+                fclose(trace);
+            }
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+            trace=fopen(ROOT "qa-projected-shadow.log","a");
+            if(trace){
+                const MwOriginalProjectedShadowGeometry *g=player_projected_shadow.geometry+player_projected_shadow.current;
+                fprintf(trace,"%llu ready=%d visible=%d tick=%llu app_tick=%llu strips=%u vertices=%u hull=%u queries=%u rgba=%08lx\n",
+                    qa_now,player_projected_shadow.ready,player_projected_shadow.visible,
+                    (unsigned long long)player_projected_shadow.last_ticks,(unsigned long long)source_player_view.ticks,
+                    (unsigned)g->strip_count,(unsigned)g->vertex_count,(unsigned)g->hull_count,(unsigned)g->queries,(unsigned long)g->rgba);
+                fclose(trace);
+            }
+#endif
+#endif
+        }
+#endif
+#ifdef NFS_STREAMED_WORLD
+        /* Record once per failed admission, outside the GPU frame. Failure to
+           write diagnostics must not hide the visible reason or alter saves. */
+        static bool map_failure_logged;
+        if(!stream_blocked)map_failure_logged=false;
+        else if(!map_failure_logged){
+            map_failure_logged=true;
+            FILE *log=fopen(ROOT "map-load-error.txt","w");
+            if(log){
+                StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
+                fprintf(log,"v0.18 map diagnostics 20261210\nreason=%s\nscreen=%d bin=%u event=%08lx\n"
+                    "world_result=%d detail=%s\nnormal=%lu/%lu linear=%lu/%lu linear_free=%lu\n"
+                    "sections=%lu models=%lu textures=%lu collision=%d\n",
+                    error,(int)screen,(unsigned)world_state.bin,(unsigned long)world_state.event,
+                    (int)stats.result,stats.detail,(unsigned long)stats.normal_used,(unsigned long)stats.normal_budget,
+                    (unsigned long)stats.linear_used,(unsigned long)stats.linear_budget,(unsigned long)linearSpaceFree(),
+                    (unsigned long)stats.source_sections,(unsigned long)stats.resident_models,
+                    (unsigned long)stats.resident_textures,stream_collision_error);
+                if(source_player)fprintf(log,"physics=%s\n",mw_driving_app_error(source_player));
+                fclose(log);
             }
         }
 #endif
@@ -2665,7 +3265,54 @@ int main(void)
         if ((screen==DRIVE||screen==NIS) && !stream_has_frame) render_screen=MENU;
 #endif
         upload_ui();
-        if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+#ifdef NFS_VISUAL_FAST
+        if(render_screen==DRIVE||render_screen==NIS){
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                C3D_RenderTarget *display=target;target=visual_scene_target;
+                render(render_screen,&car,height,rotation,display_motion,0,&pose);target=display;
+                bool shown=mw_visual_treatment_apply(&visual_treatment,&visual_scene_texture,display);
+                if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+            }
+        }else
+#elif defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+        if(render_screen==DRIVE||render_screen==NIS){
+            /* A synchronous transfer queues asynchronously inside a C3D frame.
+               Finish an UNLINKED scene first; no untreated top-screen image is
+               presented while CPU copy preparation reads the completed pixels. */
+            C3D_RenderTarget *display=target;
+            bool prepared=false;
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                target=visual_scene_target;
+                render(render_screen,&car,height,rotation,display_motion,0,&pose);
+                target=display;C3D_FrameEnd(0);C3D_FrameSync();
+                visual_scene_gpu_ms=C3D_GetDrawingTime();visual_scene_cpu_ms=C3D_GetProcessingTime();
+#ifdef NFS_ORIGINAL_VISUAL_GPU
+                prepared=mw_visual_reference_capture(&visual_reference,visual_scene_target);
+#else
+#ifdef NFS_VISUAL_REFERENCE_ROUNDTRIP
+                bool round_trip=true;
+#else
+                bool round_trip=false;
+#endif
+                prepared=mw_visual_reference_apply(&visual_reference,visual_scene_target,round_trip);
+#endif
+            }
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                bool shown=false;
+                if(prepared){
+#ifdef NFS_ORIGINAL_VISUAL_GPU
+                    shown=mw_visual_treatment_draw(&visual_treatment,display,visual_reference.transfer,visual_reference.intensity);
+#else
+                    shown=mw_visual_treatment_draw_copy(&visual_treatment,display,visual_reference.transfer);
+#endif
+                }
+                if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                present_ui();C3D_FrameEnd(0);if(shown)++fps_frames;
+            }
+        }else
+#endif
+        if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
             render(render_screen,&car,height,rotation,display_motion,screen==GARAGE?garage_steering:0,&pose);
             present_ui();C3D_FrameEnd(0);++fps_frames;
         }
@@ -2680,8 +3327,24 @@ int main(void)
     mw_scene_pack_close(&scene_pack);
 #endif
     if(gpu_ready)C3D_FrameSync();
-    mw_game_audio_stop(&game_audio);mw_story_audio_stop(&story_audio);mw_cinema_stop(&cinema);
+#ifdef NFS_ORIGINAL_AMBIENT_SHADOW
+#ifdef NFS_ORIGINAL_PROJECTED_SHADOW
+    mw_player_projected_shadow_close(&player_projected_shadow);
+#endif
+    mw_player_shadow_close(&player_shadow);
+#endif
+#if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
+    mw_visual_treatment_close(&visual_treatment);
+    if(visual_scene_target)C3D_RenderTargetDelete(visual_scene_target);
+#ifdef NFS_VISUAL_FAST
+    if(visual_scene_texture_ready)C3D_TexDelete(&visual_scene_texture);
+#endif
+    mw_visual_reference_close(&visual_reference);
+#endif
+    stop_game_audio();mw_cinema_stop(&cinema);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
+    for(unsigned layer=0;layer<2;layer++)free_mesh(sky_layers+layer);
+    for(unsigned i=0;i<5;i++)free_mesh(destination_meshes+i);
     free_mesh(&pending_body);free_mesh(&world);free_mesh(&body);
     wheel_rig_free(&traffic_rig);wheel_rig_free(&wheel_rig);
     if(gpu_ready){
@@ -2692,7 +3355,8 @@ int main(void)
         C3D_Fini();
     }
     free(opponent_pack_bytes);free(opponent_pool_bytes);free(ai_potential_bytes);free(race_knockout_bytes);free(pursuit_pack_bytes);free(career_pack_bytes);free(career_progression_bytes);free(career_rewards_bytes);free(career_rivals_bytes);free(career_series_bytes);
-    free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
+    free(shop_prices_bytes);free(shop_baseline_bytes);free(shop_awards_bytes);free(upgrade_parts_bytes);free(performance_bank_bytes);
+    free(frontend_camera_bytes);free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
     free(traffic_world_bytes);free(vehicle_catalog_bytes);free(menu_icon_bytes);
     free(destination_icon_bytes);free(free_roam_bytes);free(frontend_art_bytes);free(event_catalog_bytes);
     road_free(&road);road_map_free(&navigation);

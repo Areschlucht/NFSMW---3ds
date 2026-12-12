@@ -4,8 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Optional "Piss filter" artistic approximation, not a recovered original LUT.
- * The caller defaults enabled=false. Neutral mode is an exact pass-through.
+/* Legacy artistic RGB approximation, not the original GameCube visual look.
+ * The application no longer enables it. Neutral mode restores scene TEV state.
  */
 enum {
     MW_COLOR_GRADE_RED = 246,

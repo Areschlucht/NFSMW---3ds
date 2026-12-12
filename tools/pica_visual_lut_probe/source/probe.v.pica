@@ -1,0 +1,19 @@
+.constf constants(0.0, 1.0, 0.0, 0.0)
+.out outpos position
+.out outtc0 texcoord0
+.out outtc1 texcoord1
+.out outview view
+.out outquat normalquat
+.out outclr color
+.alias position v0
+.alias uv v1
+.proc main
+    mov outpos.xyz, position
+    mov outpos.w, constants.y
+    mov outtc0, uv
+    mov outtc1, uv
+    mov outview, constants.xxyx
+    mov outquat, constants.xxxy
+    mov outclr, constants.yyyy
+    end
+.end

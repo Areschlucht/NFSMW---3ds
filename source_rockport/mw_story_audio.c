@@ -7,6 +7,12 @@ bool mw_story_audio_start(MwStoryAudio*a,const char*path,int sms_id){
  if(!mw_movie_audio_start(&a->queue,&a->speech)){mw_movie_close(&a->speech);return false;}
  a->active=true;return true;
 }
+bool mw_story_audio_start_shared(MwStoryAudio*a,const char*path,int sms_id,const MwMovieAudio*owner){
+ if(!a||a->active||!owner)return false;
+ memset(a,0,sizeof(*a));if(!mw_story_speech_open(&a->speech,path,sms_id))return false;
+ if(!mw_movie_audio_start_shared(&a->queue,&a->speech,owner,10)){mw_movie_close(&a->speech);return false;}
+ a->active=true;return true;
+}
 bool mw_story_audio_update(MwStoryAudio*a){return a&&a->active&&mw_movie_audio_update(&a->queue);}
 bool mw_story_audio_issued_playback(const MwStoryAudio*a){return a&&a->active&&a->queue.started&&!a->queue.muted_fallback&&!a->queue.failed;}
 bool mw_story_audio_muted(const MwStoryAudio*a){return a&&a->active&&a->queue.muted_fallback;}

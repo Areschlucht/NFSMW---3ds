@@ -1,5 +1,63 @@
 # Active whole-game completion work (2026-11-27)
 
+## December 2 update (supersedes stale details below)
+
+Current requested milestone: complete playable opening, working free-roam
+safehouse/shop/race destinations, source starter cars and handling fidelity;
+user requests a private3DSbuild AFTER that integration is finished. Do not label
+the internal opening-integration-dev build as meeting that milestone.
+Destination prompts now accept touch through the same main dispatch as UP;
+input is gated by actual near-destination, no active race and loaded-map status.
+This does not implement original3D marker emitters or parts-shop purchases.
+Original static GIcon sign meshes are now drawn at source destinations, verified
+in isolated emulator. Particles/scroll remain unfinished. See
+destination-runtime-integration.md: Radius triggers are type3, NOT the new
+type2sphere helper; preserve this distinction before changing proximity.
+Original shop prices/unlock-bank numerical consumer is recovered separately;
+source career command delivery/save/physical install still need integration.
+Further shop work: AwardUnlockUpgrade source string/category/level dispatch
+passes140full original bank comparisons. Numeric upgrade plan/blending helpers
+pass1024plans+3072field comparisons; actual Attrib graph mutation and installed
+profile export remain missing. New original-AI physics bridge stages accepted
+gear changes and binds normalized source output once, with actual-profile
+fixture; live strategy/task/current-road/occlusion owners still missing.
+See parts-shop-prices.md, upgrade-profile-blending.md and
+original-ai-physics-bridge.md. No live purchase or opening-chase completion claim.
+Source starter runtime suite confirms all5beginning physical profiles move;
+opening purchase/save tests cover all4starters. See opening-flow-integration-audit
+and starter-car-runtime-audit. Live police/AI remains a critical opening blocker.
+
+- Current source is intact on branch work. Public backups continue on
+  codex/v018-checkpoint-20261103. Keep private assets and original-racer out
+  of Git. The user requested and received a private November30 install ZIP;
+  subsequent work is internal development, not a new release request.
+- Source chase ordinary-stage composition passes192frames/4992output bits;
+  SELECT or ZL held now drives original look-back. START pauses. Camera world
+  obstruction, transition and noise providers still incomplete.
+- Source camera packet expanded from5starter cars to all92original ecars;
+  private source-camera-v3/camera.ncp retains NCP2 format,43,586bytes. Stager
+  requires camera coverage for all80native catalog models. All1288original
+  profile/cache comparisons and644car/mode host bindings pass. Source normal
+  SuspensionRacer grounding provider is confirmed by128original cases, not
+  changed. Camera transition helpers/gate are recovered and independently
+  verified; prior CameraAI selection/velocity flow must still be connected.
+  See camera-grounded-provider.md and camera-transition-source.md.
+- CheckHitWorld native static identity path now passes1024actual WGrid/NWC
+  queries/402hits with zero mismatches. An additional256masked cases/111hits
+  pass. See raycast-geometry.md, verify_world_raycast_grid.py (--mask-suite
+  selects masked cases). Dynamic/rotated collision domains remain unsupported.
+- Original callers use distinct scalar and paired-single cross routines;
+  do not merge their rounding order. WWorldPos segment helper uses mask0
+  for triangles even when the outer admission/barrier manager has a mask.
+- mw_pursuit_world_ray bridges actual sight callbacks to coherent caller-owned
+  grid/lookup/scratch; no clear-ray fallback on error. Tests stage and roll back
+  sight on failed world queries. Real police roster/update/spawn ownership and
+  actual gameplay call sites are still incomplete.
+- Career chain audit and drag-mode-source-boundaries.md identify original
+  mode blockers. Do not admit drag/speedtrap as sprints or skip final pursuit.
+  Next source work can recover actual EngineDragster shift/heat, drag input and
+  road lane behavior from the documented DOL/ELF addresses.
+
 User priorities: finish faithful working WHOLE gameplay first (physics/camera,
 races/AI/police/career/story/cars/rewards/garage). Only necessary performance work
 for roughly >15FPS now. Preferred later targets60FPSNew3DS/30FPSOld3DS, hardware

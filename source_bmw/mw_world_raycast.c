@@ -47,6 +47,17 @@ int mw_world_raycast_segment_matrix(const float from[3],const float to[3],float 
 static bool identity(const MwWorldCacheEntry *e){const unsigned char *p=e->instance;return p&&!(e->runtime_flags&3)&&bf(p)==1&&bf(p+4)==0&&bf(p+8)==0&&bf(p+32)==0&&bf(p+36)==0&&bf(p+40)==1;}
 static float side(const float a[3],const float b[3]){return fmaf(f32(a[0]-b[0]),-b[2],-f32((-b[0])*f32(a[2]-b[2])));}
 static float height_zero(const float n[3],const float a[3]){if(n[1]==0)return a[1];return f32(a[1]-f32(fmaf(n[0],-a[0],f32(n[2]*(-a[2])))/n[1]));}
+/* CheckHitWorld uses paired-single bCross80193010, while FindFaceInTriStrip
+   uses scalar bVector3::Cross801917D0. Their fused-product ordering differs. */
+static int ray_normal(const float v[3][3],float n[3]){
+ float u[3],w[3];for(unsigned k=0;k<3;k++){u[k]=f32(v[1][k]-v[0][k]);w[k]=f32(v[0][k]-v[2][k]);}
+ cross(u,w,n);
+ if(n[0]==0&&n[1]==0&&n[2]==0){n[0]=n[2]=0;n[1]=1;}
+ else {float length=mw_gekko_sqrt_newton2(scalar_square(n));if(length>0){float inverse=1/length;for(unsigned k=0;k<3;k++)n[k]=f32(n[k]*inverse);}}
+ if(n[1]<0)for(unsigned k=0;k<3;k++)n[k]=-n[k];
+ if(n[1]>=.9999f)n[1]=.9999f;
+ return finite_values(n,3)?0:-1;
+}
 int mw_world_raycast_instance_face(const MwWorldCacheEntry *e,const float frame[16],const float end[3],uint32_t mask,MwWheelWorldTriangle *out,float *gap_out){
  if(!e||!frame||!end||!out||!gap_out||!finite_values(frame,16)||!finite_values(end,3))return -1;
  if(!identity(e))return -4;
@@ -85,4 +96,79 @@ int mw_world_raycast_instance_face(const MwWorldCacheEntry *e,const float frame[
  }
  if(!found)return 0;
  *out=selected;*gap_out=best;return 1;
+}
+
+/* Keep the result private until every admitted instance has been checked.
+   An unavailable/unsupported bank must never become a clear visibility ray. */
+int mw_world_raycast_list(const MwWorldCacheList *list,const MwWorldRayQuery *q,
+ uint32_t mask,unsigned mode,MwWorldRayHit *out){
+ if(!list||!q||!out||!list->original_order||(!list->entries&&list->count)||
+    mode<1||mode>3||!finite_values(q->from,4)||!finite_values(q->to,4)||
+    !isfinite(q->source_length)||q->source_length<=0)return -1;
+ MwWorldRayHit selected={0};bool found=false;float best=1e38f,end[3];memcpy(end,q->to,12);
+ /* Identity-only geometry is explicit; validate the entire admitted domain
+    before considering any early hit, even for barrier-only queries. */
+ for(size_t i=0;i<list->count;i++){
+  const MwWorldCacheEntry *e=list->entries+i;
+  if(e->runtime_flags&mask)continue;
+  if(!identity(e))return -4;
+  if(!e->asset||e->asset_bytes<16)return -1;
+ }
+ if(mode&2)for(size_t i=0;i<list->count;i++){
+  const MwWorldCacheEntry *e=list->entries+i;if(e->runtime_flags&mask)continue;
+  float a[3],b[3];for(unsigned k=0;k<3;k++){a[k]=f32(q->from[k]+bf(e->instance+48+4*k));b[k]=f32(q->to[k]+bf(e->instance+48+4*k));}
+  WorldCollisionWallHit wall;int rc=world_collision_wall_bank_segment(e->asset,e->asset_bytes,a,b,mask,&wall);if(rc<0)return rc;if(!rc)continue;
+  float delta[3];for(unsigned k=0;k<3;k++)delta[k]=f32(wall.point[k]-a[k]);float distance=dot(delta,delta);
+  if(distance>=best)continue;
+  unsigned mesh=be16(e->asset+2),walls=be16(e->asset+6),materials=e->asset[9];
+  if(wall.material_index>=materials)return -1;
+  const unsigned char *w=e->asset+16+mesh+32u*wall.wall_index;
+  /* Source assembles world wall endpoints before subtracting them for its
+     normal. Subtracting local endpoints instead loses those rounding stages. */
+  float ax=f32(bf(w)-bf(e->instance+48)),az=f32(bf(w+8)-bf(e->instance+56));
+  float bx=f32(bf(w+16)-bf(e->instance+48)),bz=f32(bf(w+24)-bf(e->instance+56));
+  float reverse_dx=f32(ax-bx),dz=f32(bz-az),inverse_length=bf(w+28);
+  MwWorldRayHit hit={.kind=2,.section_id=e->section_id,.wall_index=wall.wall_index,
+   .source_ci_offset=e->source_ci_offset,.source_asset_offset=e->source_asset_offset,
+   .surface_key=be32(e->asset+16+mesh+walls+4u*wall.material_index)};
+  for(unsigned k=0;k<3;k++)hit.point[k]=f32(wall.point[k]-bf(e->instance+48+4*k));
+  hit.point[3]=1;hit.normal[0]=f32(dz*inverse_length);hit.normal[2]=f32(reverse_dx*inverse_length);
+  float direction[3];for(unsigned k=0;k<3;k++)direction[k]=f32(q->to[k]-q->from[k]);
+  if(dot(hit.normal,direction)>0){hit.normal[0]=-hit.normal[0];hit.normal[2]=-hit.normal[2];}
+  selected=hit;best=distance;found=true;
+ }
+ if(found)memcpy(end,selected.point,12);
+ if(mode&1){
+  float frame[16];int rc=mw_world_raycast_segment_matrix(q->from,end,frame);if(rc<0)return rc;
+  if(rc){
+   MwWheelWorldTriangle face={0};const MwWorldCacheEntry *owner=NULL;float gap_best=1e38f;
+   for(size_t i=0;i<list->count;i++){
+    const MwWorldCacheEntry *e=list->entries+i;if(e->runtime_flags&mask)continue;
+    /* WWorldPos::Update(segment) constructs a temporary collision manager
+       with mask0/mode3 (80308AB8..80308AC8); the outer mask has already
+       selected CIs and still applies to barriers, not triangle attributes. */
+    MwWheelWorldTriangle candidate;float gap;rc=mw_world_raycast_instance_face(e,frame,end,0,&candidate,&gap);if(rc<0)return rc;
+    if(rc&&gap<gap_best){gap_best=gap;face=candidate;owner=e;}
+   }
+   if(owner){
+    float vertices[3][3],normal[3],delta[3],offset[3];memcpy(vertices[0],face.point0,12);memcpy(vertices[1],face.point1,12);memcpy(vertices[2],face.point2,12);
+    if(ray_normal(vertices,normal)<0)return -1;
+    for(unsigned k=0;k<3;k++){delta[k]=f32(end[k]-q->from[k]);offset[k]=f32(vertices[0][k]-q->from[k]);}
+    float denominator=dot(normal,delta);
+    if(denominator!=0){float t=f32(dot(normal,offset)/denominator);
+     if(t>=0&&t<=1){
+      MwWorldRayHit hit={.kind=1,.section_id=owner->section_id,.surface_key=face.surface_key,
+       .source_ci_offset=owner->source_ci_offset,.source_asset_offset=owner->source_asset_offset};
+      for(unsigned k=0;k<3;k++){hit.point[k]=f32(f32(t*delta[k])+q->from[k]);offset[k]=f32(q->from[k]-hit.point[k]);}
+      bool flip=dot(normal,offset)<0;
+      for(unsigned k=0;k<3;k++)hit.normal[k]=flip?-normal[k]:normal[k];
+      hit.point[3]=1;float distance=dot(offset,offset);
+      if(!found||distance<best){selected=hit;found=true;}
+     }
+    }
+   }
+  }
+ }
+ if(!found)return 0;
+ *out=selected;return 1;
 }

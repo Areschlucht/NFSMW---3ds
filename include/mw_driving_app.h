@@ -16,6 +16,12 @@ typedef struct {float source_time,deadline;bool applied;} MwDrivingStoryReceipt;
 typedef enum { MW_DRIVING_APP_OK=0,MW_DRIVING_APP_INVALID=-1,
     MW_DRIVING_APP_IO=-2,MW_DRIVING_APP_ASSET=-3,MW_DRIVING_APP_WORLD=-4,
     MW_DRIVING_APP_BUDGET=-5,MW_DRIVING_APP_UNSUPPORTED=-6 } MwDrivingAppStatus;
+/* A complete assembled source vehicle profile. Borrowed only during open;
+   source identity, embedded wheel/mechanical bytes and original BND matching
+   are checked by the same loaders used for staged factory profiles. */
+typedef struct {
+    MwDrivingBytes runtime,wheels,mechanical,body_spec,owner;
+} MwDrivingAppProfile;
 typedef struct {
     const char *asset_root; /* exact staged ROOT, containing physics/ */
     const char *profile,*bounds; /* both NULL: resolve validated physics/vehicle-bindings.ndb by physical_key */
@@ -36,6 +42,7 @@ typedef struct {
        Other game event listeners consume them at this queue-drain boundary. */
     void (*effects)(void *,const MwDrivingAppEffects *);
     void *effects_context;
+    const MwDrivingAppProfile *vehicle_profile; /* NULL: staged profile files */
 } MwDrivingAppConfig;
 typedef struct {
     MwDrivingView motion;
@@ -43,9 +50,11 @@ typedef struct {
     float native_velocity[3],native_angular_velocity[3];
     MwStoryEngine story;
     float maximum_speedometer; /* actual GetMaxSpeedometer, not an art speed */
+    float body_radius; /* actual committed physical body construction radius */
     bool camera_grounded,nos_engaged,gear_changing;
     uint64_t engine_blown_events;
     float wheel_angular_speed[4],wheel_compression[4];
+    float wheel_rotation_radians[4]; /* Visual phase accumulated per committed tick; resets on successful spawn. */
     float signed_speed,absolute_speed,rpm,engine_throttle,source_time,steering_turns,maximum_steering_degrees; /* source_time: last committed Sim::Time */
     unsigned gear_slot,contacts;
     uint64_t ticks,collision_events;
@@ -94,6 +103,14 @@ bool mw_driving_app_clone_actor(const MwDrivingApp *,MwOriginalRigidBody *,
 bool mw_driving_app_placement_hooks(MwDrivingApp *,float physical_halfheight,MwVehicleGroundPlacementHooks *);
 bool mw_driving_app_model_offset(const MwDrivingApp *,float offset[3]);
 bool mw_driving_app_ground_native(MwDrivingApp *,const float point[3],bool rigorous,bool *hit,float *height);
+/* Current admitted actor's actual collider triangles. Borrow only until the
+   next advance/respawn/refresh/close; independent presentation query state. */
+bool mw_driving_app_terrain(const MwDrivingApp *,MwDrivingTerrainView *);
+/* MwPursuitWorldRay-compatible callback using the already admitted world.
+   No lazy world construction or I/O; rejects during app advance/trial and
+   stale collision activation, preserving actual_hit on any failure. */
+bool mw_driving_app_pursuit_ray(void *,const float from_native[4],
+    const float to_native[4],unsigned mode,bool *actual_hit);
 /* Loading phase transfer of scheduler ownership. Bind only newly constructed
    source actors with tick/debt0. Normal app advance/respawn then refuses;
    close the shared batch and unbind before resuming individual scheduling.

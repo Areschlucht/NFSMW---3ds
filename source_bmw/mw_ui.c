@@ -205,6 +205,7 @@ static void help(UiCanvas *c,int x,int y)
     binding(c,x,y+96,"UP","ENTER LOCATION");
     binding(c,x,y+112,"L","NITROUS");
     binding(c,x,y+128,"DOWN","NEXT MUSIC TRACK");
+    binding(c,x,y+144,"SEL","LOOK BACK (HOLD)");
 }
 static void stat(UiCanvas *c,int y,const char *label,float number)
 {
@@ -213,6 +214,46 @@ static void stat(UiCanvas *c,int y,const char *label,float number)
     else snprintf(s,sizeof(s),"%s %.1F MS",label,(double)number);
     /* Keep the whole reading within the panel with the proportional font. */
     text(c,118,y,s,text_width(c,s,2)>188?1:2,TEXT);
+}
+static void fitted_text(UiCanvas *c,int x,int y,const char *value,int width,unsigned color)
+{
+    char line[128];snprintf(line,sizeof(line),"%s",value?value:"");
+    size_t n=strlen(line);
+    if(text_width(c,line,1)>width){
+        while(n&&text_width(c,line,1)>width-text_width(c,"...",1))line[--n]=0;
+        memcpy(line+n,"...",4);
+    }
+    text(c,x,y,line,1,color);
+}
+static void rival_dossier(UiCanvas *c,const MwUiModel *m)
+{
+    unsigned char *fb=c->fb;char number[24];
+    /* A continuous dossier, rather than selectable strips of biography text.
+       Keep the extracted graffiti backdrop at the edges; dark paper supports
+       the original body font at the bottom screen's native resolution. */
+    rect(fb,8,27,304,176,BG);rect(fb,8,27,3,176,ACCENT);
+    rect(fb,0,0,320,24,BG);
+    title_text(c,12,2,"BLACKLIST",2,TEXT);
+    snprintf(number,sizeof(number),"#%02u",m->rival_rank<=15?m->rival_rank:0);
+    angled(fb,258,1,54,22,ACCENT);text(c,274,7,number,1,BG);
+    const char *aka=m->frontend_title?m->frontend_title:"";
+    text(c,20,33,aka,text_width(c,aka,2)<=280?2:1,TEXT);
+    fitted_text(c,20,54,m->rival_name,280,MUTED);
+    rect(fb,20,69,280,1,LINE);
+    text(c,20,76,"CAR",1,MUTED);fitted_text(c,92,76,m->rival_car,208,TEXT);
+    text(c,20,93,"STRENGTH",1,MUTED);fitted_text(c,92,93,m->rival_strength,208,TEXT);
+    text(c,20,115,"BIO",1,ACCENT);
+    snprintf(number,sizeof(number),"PAGE %u",m->rival_page+1);
+    text(c,300-text_width(c,number,1),115,number,1,MUTED);
+    rect(fb,20,128,280,1,LINE);
+    for(unsigned i=0;i<m->frontend_count;i++)
+        text(c,20,133+(int)i*11,m->frontend_rows[i]?m->frontend_rows[i]:"",1,TEXT);
+    angled(fb,12,208,142,19,m->rival_page?PANEL:BG);
+    text(c,23,213,"X  PREVIOUS",1,m->rival_page?TEXT:MUTED);
+    angled(fb,166,208,142,19,ACCENT);
+    text(c,178,213,m->rival_last_page?"A  CLOSE":"A  NEXT",1,BG);
+    if(m->frontend_hint)fitted_text(c,12,231,m->frontend_hint,296,ALERT);
+    else if(m->rival_can_back)text(c,12,231,"B  BACK",1,MUTED);
 }
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
@@ -240,6 +281,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         text(c,18,179,m->movie_muted?"VIDEO AUDIO UNAVAILABLE":"",1,MUTED);
         text(c,18,218,"START: SKIP MOVIE",1,TEXT);
     } else if (m->mode==MW_UI_FRONTEND) {
+        if(m->rival_dossier){rival_dossier(c,m);return true;}
         const char *heading=m->frontend_title?m->frontend_title:"MAIN MENU";
         if(m->frontend_title_body)text(c,12,36,heading,1,TEXT);
         else title_text(c,12,33,heading,2,TEXT);
@@ -263,7 +305,16 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         text(c,14,106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
         text(c,14,125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
         snprintf(s,sizeof(s),"FPS %u",m->fps>999?999:m->fps);text(c,14,151,s,1,MUTED);
-        if (m->panel==MW_UI_HELP) help(c,118,39);
+        if(m->road_status==MW_UI_MAP_PAUSED&&m->map_failure_reason){
+            text(c,118,39,"LOAD ERROR",1,ALERT);
+            const char *reason=m->map_failure_reason;
+            for(unsigned row=0;row<6&&*reason;row++){
+                char line[29];unsigned count=0;
+                while(count<28&&*reason)line[count++]=*reason++;
+                line[count]=0;text(c,118,57+(int)row*16,line,1,TEXT);
+            }
+        }
+        else if (m->panel==MW_UI_HELP) help(c,118,39);
         else if (m->panel==MW_UI_DIAGNOSTICS) {
             text(c,118,39,"PERFORMANCE",1,ACCENT);
             stat(c,59,"GPU",m->gpu_ms);stat(c,75,"DRAW",m->draw_ms);stat(c,91,"LOGIC",m->logic_ms);
@@ -281,7 +332,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         static const char *messages[]={"COLONIAL - LOADED ROAD","ROAD EDGE AHEAD","ROAD EDGE BEHIND","EDGE REACHED - REVERSE OR RESET","MAP LOAD FAILED - X RESET","LOADING ORIGINAL ROCKPORT"};
         const char *status=m->road_status==MW_UI_ROAD_LOADED&&m->streamed_map?(m->exploration?"ROCKPORT - UNLOCKED EXPLORATION":"ROCKPORT - ORIGINAL COLLISION"):messages[m->road_status];
         if(m->road_status==MW_UI_ROAD_LOADED&&m->interaction_prompt)status=m->interaction_prompt;
-        text(c,8,179,status,1,m->road_status?ALERT:TEXT);
+        if(m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED)
+            rect(fb,6,171,308,20,PANEL);
+        text(c,8,179,status,1,m->destination_can_enter?ACCENT:m->road_status?ALERT:TEXT);
         text(c,8,194,m->audio_status?m->audio_status:"PARTIAL MINIMAP / PROTOTYPE PHYSICS",1,MUTED);
         button(c,6,96,"MENU",false);button(c,108,100,"HELP",m->panel==MW_UI_HELP);
         button(c,214,100,"STATS",m->panel==MW_UI_DIAGNOSTICS);
@@ -321,6 +374,8 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
 MwUiAction mw_ui_touch(const MwUiModel *m,unsigned x,unsigned y)
 {
     if (!valid(m) || x>=320 || y>=240) return MW_UI_NONE;
+    if(m->mode==MW_UI_DRIVE&&m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED&&
+       x>=6&&x<314&&y>=171&&y<191)return MW_UI_ENTER_DESTINATION;
     if (m->mode==MW_UI_MENU && x>=12 && x<308 && y>=54 && y<171) {
         static const MwUiAction actions[]={MW_UI_SELECT_DRIVE,MW_UI_SELECT_GARAGE,
             MW_UI_SELECT_CONTROLS,MW_UI_SELECT_DISPLAY,MW_UI_QUIT};

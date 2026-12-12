@@ -8,8 +8,8 @@
 #include <time.h>
 struct MovieTestThread {pthread_t id;void(*function)(void*);void*argument;};
 typedef struct {ndspWaveBuf *head,*tail;u16 sequence,next;u32 position;bool paused;float rate;} Channel;
-static Channel channels[10];static bool failed;static uint64_t milliseconds;static unsigned owners;
-static Channel *get(int channel){assert(channel>=0&&channel<10);return channels+channel;}
+static Channel channels[24];static bool failed;static uint64_t milliseconds;static unsigned owners;
+static Channel *get(int channel){assert(channel>=0&&channel<24);return channels+channel;}
 void mock_movie_audio_yield(void){struct timespec duration={0,1000000};nanosleep(&duration,NULL);}
 void LightLock_Init(LightLock*p){atomic_flag_clear(&p->held);}void LightLock_Lock(LightLock*p){while(atomic_flag_test_and_set_explicit(&p->held,memory_order_acquire))sched_yield();}void LightLock_Unlock(LightLock*p){atomic_flag_clear_explicit(&p->held,memory_order_release);}
 void LightEvent_Init(LightEvent*p,int mode){(void)mode;atomic_init(&p->signaled,false);}void LightEvent_Signal(LightEvent*p){atomic_store_explicit(&p->signaled,true,memory_order_release);}void LightEvent_Wait(LightEvent*p){while(!atomic_exchange_explicit(&p->signaled,false,memory_order_acquire))mock_movie_audio_yield();}

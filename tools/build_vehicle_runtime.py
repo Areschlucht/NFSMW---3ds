@@ -19,14 +19,16 @@ from vehicle_verify_original import ATTR_SHA
 
 BANK_SHA='da02353de70dea3a8a51d6231e4efde15ab8c5c72eed6119a49bc9dad20b770b'
 
-def export(attributes,dol,body_report,bundle,profile,levels):
+def export(attributes,dol,body_report,bundle,profile,levels,*,db=None):
     attr=attributes.read_bytes();exe=dol.read_bytes();bank=bundle.read_bytes()
     if hashlib.sha256(attr).hexdigest()!=ATTR_SHA or hashlib.sha256(exe).hexdigest()!=DOL_SHA256 or hashlib.sha256(bank).hexdigest()!=BANK_SHA:raise ValueError('Unknown original revision')
     bodies=json.loads(body_report.read_text());body=bodies['profiles'][profile]
     if bodies['bundle_sha256']!=BANK_SHA:raise ValueError('Unknown physical collision source')
     half=struct.unpack_from('<3h',bank,body['root_offset']+16)
     if list(half)!=body['physical_halfextent_mm']:raise ValueError('Physical root extent provenance mismatch')
-    db=VehicleAttributes(attr);image=DolImage(exe);physical=db.find('pvehicle',profile);rows={};bindings={};fields={}
+    db=VehicleAttributes(attr) if db is None else db
+    if db.raw!=attr or db.sha256!=ATTR_SHA:raise ValueError('Injected attribute view does not bind original source')
+    image=DolImage(exe);physical=db.find('pvehicle',profile);rows={};bindings={};fields={}
     for role in ('engine','transmission','induction','nos','tires','chassis'):rows[role],bindings[role]=component_reference(db,physical,role,levels.get(role))
     def field(role,name):
         row=physical if role=='pvehicle' else rows[role];v=db.field_value(row,name);fields[role+'/'+name]=v
@@ -36,7 +38,7 @@ def export(attributes,dol,body_report,bundle,profile,levels):
     for name in ('local_cg','gravity'):
         v=body[name];off=v['file_offset'];original=bytes.fromhex(v['original_bytes'])
         if attr[off:off+len(original)]!=original or v['source_sha256']!=ATTR_SHA:raise ValueError('Body provenance mismatch')
-    wheels,wheel_report=wheel_export(attributes,dol,profile,levels)
+    wheels,wheel_report=wheel_export(attributes,dol,profile,levels,db=db)
     mechanical=bytearray(128)+struct.pack('<7f',*[field('chassis',n) for n in ('DRAG_COEFFICIENT','AERO_COEFFICIENT','AERO_CG')],*[image.f32(a) for a in (0x8041f280,0x8041f284,0x8041f278,0x8041f27c)])
     struct.pack_into('<4s7I',mechanical,0,b'MMP1',1,156,0,physical['key'],rows['chassis']['key'],128,7)
     mechanical[64:96]=bytes.fromhex(ATTR_SHA);mechanical[96:128]=bytes.fromhex(DOL_SHA256);struct.pack_into('<I',mechanical,12,zlib.crc32(mechanical[16:]))
