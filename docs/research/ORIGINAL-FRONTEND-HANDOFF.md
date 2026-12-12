@@ -291,3 +291,54 @@ Synthetic QA aliases before mutation were preserved under
 fixture and restore it after the subsequent picker QA. No user save or original
 asset was deleted. Full boot, original file picker/dialog flow and original
 profile-driven vehicle refresh remain incomplete.
+
+## Update: original MC_List picker connected
+
+Load/Delete now display supplied MC_List.fng on the top display when native
+aliases exist. The adapter binds the eight actual authored name/backing rows,
+uses original HIGHLIGHT/UNHIGHLIGHT and marker events, and pages discrete,
+nonwrapping selection through the native maximum16aliases. No second column
+is synthesized: the source's optional data-column objects are absent in this
+FNG. Same-visible-slot paging keeps its authored highlight loop running.
+
+The original load/delete header keys,300-unit entry/Back scripts and monitor-
+completion event EB29392A are connected. Native SD enumeration is already
+complete when the page opens; completion selects the existing native alias
+operation. Back returns to Alias Manager. The existing native delete
+confirmation, empty/error messages, first-boot alias list and keyboard remain
+platform/temporary flows. They are not a complete port of original memory-card
+parent dialogs. Cancelling Delete currently reopens at row0.
+
+The authored scrollbar uses its original backing, handle and arrow objects.
+It hides when count<=8; otherwise its cached backing extent drives thumb size
+and view-head position, preserving the original nested FMADD order. Original
+SHOW/DIM scripts mark list endpoints. Scriptless handle position/size changes
+are applied to live native state; source scripts contain only color tracks.
+See frontend-memcard-list.md for exact source addresses and arithmetic.
+
+Internal SDK artifact: nfsmw-original-alias-list-work-20261212.3dsx, SHA256
+822b1f65b099dbea2c62654f53e7e80211c67010d8558b24056e0eca868a3722.
+No release ZIP, download service or environment configuration was published.
+
+Additional emulator evidence: a12-alias disposable fixture paged past row8
+and loaded the tenth alias, persisted the correct selected ID266, then clamped
+at the last alias and persisted ID268 after extra Down inputs. Load/Delete
+headers, Back and delete cancellation passed. Final scrollbar top/end views
+show proportionate thumb position and endpoint arrows. The restored single-
+alias fixture hides the scrollbar, then Back->Main->Explore loaded Rockport.
+Menu/picker bottom-screen regions are black; gameplay retains its existing HUD.
+No new frontend error file was produced. Host224tests and the pinned SDK build
+pass; this is emulator/source evidence, not console-performance confirmation.
+
+Final useful screenshots in the existing QA directory:
+original_alias_manager_first.png, original_alias_create_saved.png,
+original_alias_empty_save_grey.png, original_alias_list_paged.png,
+original_alias_list_loaded_tenth.png, original_alias_delete_picker.png,
+original_alias_list_scrollbar_top.png, original_alias_list_scrollbar_end.png,
+original_alias_list_single_no_scrollbar.png, original_alias_final_world.png.
+The original UNLOCK QA primary fixture was restored byte-for-byte (SHA256
+876a4497784b34c0b18b37cdbe52c89a1614d3c3820210157b1274a942c242c1).
+Before/after synthetic fixtures remain in port-research/native-qa; no user save
+or original asset was removed. Actual console alias/map failure reports still
+need hardware confirmation. Original boot, full profile/ride refresh, complete
+parent dialogs and other original menus/gameplay remain unfinished.

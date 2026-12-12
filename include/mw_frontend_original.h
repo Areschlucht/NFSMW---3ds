@@ -11,6 +11,8 @@ MwFrontendOriginal *mw_frontend_original_open(const char *directory);
  * owners still execute the selected action after its original exit event. */
 MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias);
 MwFrontendOriginal *mw_frontend_original_open_profiles(const char *directory,unsigned selected,const char *alias);
+/* Names are copied; count1..16 is the native SD alias capacity. */
+MwFrontendOriginal *mw_frontend_original_open_alias_list(const char *directory,const char *const *names,unsigned count,bool deletion);
 /* Profile Back follows its authored delay. take_action returns UINT32_MAX
  * for that completed Back notification; normal actions return option indices. */
 bool mw_frontend_original_back(MwFrontendOriginal *);

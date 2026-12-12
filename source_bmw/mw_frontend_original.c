@@ -27,8 +27,10 @@ struct MwFrontendOriginal {
     Node *nodes;Resource resources[MAX_RESOURCES];unsigned resource_count,texture_count;
     unsigned char staging[4096];MwFengKey keys[256];MwFengStateScratch scratch;
     Message messages[MAX_MESSAGES];unsigned queued;bool can_continue,input_enabled,failed;
-    bool main_menu,profile_manager,pending_accept,pending_back,action_ready;
-    unsigned selection,choice_count;
+    bool main_menu,profile_manager,alias_list,pending_accept,pending_back,action_ready;
+    unsigned selection,choice_count,list_first;
+    char alias_names[16][32];
+    float scrollbar_top,scrollbar_height;
     MwFengScroller scroller;bool scroller_ready;
     uint32_t sound_events[32];unsigned sound_count;
     WorldVertex *vertices;unsigned vertex_count;Batch batches[MAX_VERTICES/6];unsigned batch_count;
@@ -99,6 +101,50 @@ static bool script_hash(MwFrontendOriginal*s,uint32_t hash,uint32_t script){
     int r=mw_feng_player_select(&n->player,&n->object,script,true,n->state,n->object.static_data.bytes);
     return r==1||r==MW_FENG_STATE_MISSING_SCRIPT;
 }
+static bool alias_row_script(MwFrontendOriginal*s,unsigned slot,uint32_t script){
+    return script_hash(s,0xb2980ba8u+slot,script)&&script_hash(s,0xd9df8590u+slot,script);
+}
+static float ui_float(float value){volatile float result=value;return result;}
+static bool alias_scrollbar(MwFrontendOriginal*s){
+    static const uint32_t widgets[]={0x688a1551,0x3fbb7a4e,0x444969fd,0x444969fe};
+    bool show=s->choice_count>8;
+    for(unsigned i=0;i<4;i++){
+        visibility(s,widgets[i],show);
+        if(!script_hash(s,widgets[i],show?0x001ca7c0:0x0016a259))return false;
+    }
+    if(!show)return true;
+    int handle=find_hash(s,0x3fbb7a4e);MwFengObjectData data;
+    if(handle<0||!mw_feng_state_object_data(s->nodes[handle].state,s->nodes[handle].object.static_data.bytes,&data))return false;
+    float size=ui_float(ui_float(8.f/(float)s->choice_count)*s->scrollbar_height);
+    float segment=ui_float(ui_float(s->scrollbar_height-size)/fmaxf(1,ui_float((float)s->choice_count-8)));
+    data.size[1]=size;
+    /* Original SetPosResized computes top with FMADD, then image
+     * SetTopLeft computes center with a second FMADD, in this order. */
+    data.position[1]=fmaf(size,.5f,fmaf((float)s->list_first,segment,s->scrollbar_top));
+    memcpy(s->nodes[handle].state,&data,sizeof data);
+    if(!s->selection&&!script_hash(s,0x444969fd,0x00009e99))return false;
+    if(s->selection+1==s->choice_count&&!script_hash(s,0x444969fe,0x00009e99))return false;
+    return true;
+}
+static bool bind_alias_rows(MwFrontendOriginal*s){
+    for(unsigned row=0;row<8;row++){
+        unsigned item=s->list_first+row;bool used=item<s->choice_count;
+        visibility(s,0xb2980ba8u+row,used);visibility(s,0xd9df8590u+row,used);
+        if(used&&!literal_text(s,0xb2980ba8u+row,s->alias_names[item]))return false;
+    }return alias_scrollbar(s);
+}
+static bool select_alias_row(MwFrontendOriginal*s,unsigned selected){
+    if(selected>=s->choice_count)return false;
+    if(selected==s->selection)return true;
+    unsigned old_slot=s->selection-s->list_first,first=s->list_first;
+    if(selected<first)first=selected;else if(selected>=first+8)first=selected-7;
+    s->selection=selected;s->list_first=first;
+    if(!bind_alias_rows(s))return false;
+    unsigned slot=selected-first;
+    /* Original paging keeps the same highlighted row's loop running. */
+    if(s->can_continue&&slot!=old_slot)return alias_row_script(s,old_slot,0x7ab5521a)&&alias_row_script(s,slot,0x249db7b7);
+    return true;
+}
 static bool enqueue(MwFrontendOriginal*s,uint32_t message,uint32_t target,int origin){if(s->queued>=MAX_MESSAGES)return fail(s,"Original frontend message queue full",message);s->messages[s->queued++]=(Message){message,target,origin};return true;}
 static bool sound_event(MwFrontendOriginal*s,uint32_t hash){if(s->sound_count==32)return fail(s,"Original frontend sound queue full",hash);s->sound_events[s->sound_count++]=hash;return true;}
 typedef struct {MwFrontendOriginal*s;int object;} Dispatch;
@@ -146,7 +192,25 @@ static bool focus(MwFrontendOriginal*s,unsigned old,unsigned selected){
     return index>=0&&enqueue(s,0xabc08912,s->nodes[index].object.guid,index);
 }
 static bool game_message(MwFrontendOriginal*s,uint32_t message,int origin){
-    if(message==0x35f8620bu){s->can_continue=true;if(s->scroller_ready)s->scroller.delay=false;return true;}
+    if(message==0x35f8620bu){s->can_continue=true;if(s->alias_list&&!alias_row_script(s,s->selection-s->list_first,0x249db7b7))return false;if(s->scroller_ready)s->scroller.delay=false;return true;}
+    if(s->alias_list){
+        if(message==0x72619778u||message==0x911c0a4bu){
+            if(!s->input_enabled||s->pending_accept)return true;
+            unsigned next=s->selection;
+            if(message==0x72619778u){if(next)next--;}else if(next+1<s->choice_count)next++;
+            return select_alias_row(s,next);
+        }
+        if(message==0x406415e3u){
+            if(!s->input_enabled||s->pending_accept)return true;
+            s->pending_accept=true;
+            /* SD enumeration is already complete and immutable for this
+             * page. Deliver the original monitor-complete notification. */
+            return enqueue(s,0xeb29392a,0xffffffffu,-1);
+        }
+        if(message==0xeb29392au){if(s->pending_accept&&!s->pending_back)s->action_ready=true;return true;}
+        if(message==0x911ab364u){s->pending_accept=true;s->pending_back=true;s->action_ready=true;return true;}
+        if(message==0x84378befu||message==0xe1fde1d1u)return true;
+    }
     if(s->main_menu){
         /* Original UIMain/IconScrollerMenu controller notifications. Camera
          * entry is already owned by the surrounding frontend scene. */
@@ -277,16 +341,33 @@ bad:snprintf(open_error,sizeof open_error,"Icon controller: %.140s",mw_frontend_
 }
 MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias){return open_scroller(directory,selected,alias,false);}
 MwFrontendOriginal *mw_frontend_original_open_profiles(const char *directory,unsigned selected,const char *alias){return open_scroller(directory,selected,alias,true);}
+MwFrontendOriginal *mw_frontend_original_open_alias_list(const char *directory,const char *const *names,unsigned count,bool deletion){
+    if(!names||!count||count>16)return NULL;
+    MwFrontendOriginal*s=open_package(directory,"MC_List.fng",false);if(!s)return NULL;
+    s->alias_list=true;s->choice_count=count;
+    int backing=find_hash(s,0x688a1551);MwFengObjectData backing_data;
+    if(backing<0||!mw_feng_state_object_data(s->nodes[backing].state,s->nodes[backing].object.static_data.bytes,&backing_data)||backing_data.size[1]<=0)goto bad;
+    s->scrollbar_height=backing_data.size[1];s->scrollbar_top=ui_float(backing_data.position[1]-ui_float(backing_data.size[1]*.5f));
+    for(unsigned i=0;i<count;i++){
+        if(!names[i]||strlen(names[i])>=sizeof s->alias_names[i])goto bad;
+        memcpy(s->alias_names[i],names[i],strlen(names[i])+1);
+    }
+    if(!language_hash(s,0x426c7b4d,deletion?0xe85326e2:0x841c21af)||!bind_alias_rows(s))goto bad;
+    return s;
+bad:snprintf(open_error,sizeof open_error,"Alias list: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+}
 bool mw_frontend_original_back(MwFrontendOriginal*s){
-    if(!s||s->failed||!s->profile_manager||!s->input_enabled||s->pending_accept)return false;
+    if(!s||s->failed||(!s->profile_manager&&!s->alias_list)||!s->input_enabled||s->pending_accept)return false;
     return enqueue(s,0x911ab364,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_move(MwFrontendOriginal*s,int direction){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||(direction!=-1&&direction!=1))return false;
-    return enqueue(s,direction<0?0x9120409e:0xb5971bf1,0,-1)&&dispatch(s);
+    uint32_t message=s->alias_list?(direction<0?0x72619778:0x911c0a4b):(direction<0?0x9120409e:0xb5971bf1);
+    return enqueue(s,message,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_select(MwFrontendOriginal*s,unsigned selected){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||selected>=s->choice_count)return false;
+    if(s->alias_list)return select_alias_row(s,selected);
     unsigned old=s->selection;if(old==selected)return true;
     if(!mw_feng_scroller_select(&s->scroller,selected))return false;
     s->selection=selected;return focus(s,old,selected)&&refresh_header(s)&&dispatch(s);
@@ -294,6 +375,7 @@ bool mw_frontend_original_select(MwFrontendOriginal*s,unsigned selected){
 unsigned mw_frontend_original_selected(const MwFrontendOriginal*s){return s?s->selection:0;}
 bool mw_frontend_original_accept(MwFrontendOriginal*s){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept)return false;
+    if(s->alias_list)return enqueue(s,0x406415e3,0,-1)&&dispatch(s);
     int index=find_hash(s,0x4b4e388au+s->selection);
     return index>=0&&enqueue(s,0x0c407210,s->nodes[index].object.guid,index)&&dispatch(s);
 }

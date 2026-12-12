@@ -71,11 +71,20 @@ def extract(package_path, dol_path):
     assert call['events'] == [
         {'event_id': 0x8cb81f09, 'target': 0, 'time_units': 300},
         {'event_id': 0x35f8620b, 'target': 0xffffffff, 'time_units': 300}]
+    scrollbar = {}
+    for suffix in ('Backing', 'Handle', 'Arrow_1', 'Arrow_2', 'Backing_End_1', 'Backing_End_2'):
+        key = texture_hash(('Scrollbar_'+suffix).upper())
+        scrollbar[suffix] = {'hash': key, 'object': objects.get(key)}
+    assert scrollbar['Backing']['object']['static']['size'][:2] == [8.0, 140.0]
+    assert scrollbar['Backing']['object']['static']['position'][1] == -15.0
+    assert scrollbar['Backing_End_1']['object'] is None
+    assert scrollbar['Backing_End_2']['object'] is None
     return {'schema': 1, 'source_sha256': PACKAGE_SHA, 'executable_sha256': DOL_SHA,
             'time_units_per_second': 1200, 'package': package,
             'package_responses': responses(package, 'PkgR'), 'rows': rows,
             'event_handler': handler, 'event_handler_responses': responses(handler, 'MsgR'),
             'row_marker': marker, 'row_marker_responses': marker_responses,
+            'scrollbar': scrollbar,
             'binary_instruction_proof': {f'{a:08x}': f'{w:08x}' for a, w in binary.items()},
             'bounds': {'slots': 8, 'object_types': [1, 2, 5], 'cloning_needed': False},
             'limits': ['Controller behavior is researched, not a native picker implementation.',

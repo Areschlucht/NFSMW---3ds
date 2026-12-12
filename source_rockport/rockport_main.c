@@ -289,10 +289,11 @@ static Screen frontend_camera_screen;
 static MwFrontendOriginal *original_title;
 static bool original_title_enabled,original_title_available;
 static MwFrontendOriginal *original_menu;
-static bool original_menu_enabled,original_main_available,original_alias_available;
+static bool original_menu_enabled,original_main_available,original_alias_available,original_list_available;
+static const char *frontend_notice;
 static FrontendPage original_menu_page=FE_MAIN;
 static bool original_menu_active(Screen screen){return screen==MENU&&original_menu_enabled&&frontend_page==original_menu_page;}
-static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS_MANAGER?&original_alias_available:&original_main_available;}
+static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS_MANAGER?&original_alias_available:page==FE_ALIASES?&original_list_available:&original_main_available;}
 static void play_original_menu_sounds(void){
     uint32_t sound;
     while(mw_frontend_original_take_sound(original_menu,&sound)){
@@ -304,10 +305,15 @@ static void play_original_menu_sounds(void){
 }
 static void close_original_menu(void){if(original_menu){play_original_menu_sounds();C3D_FrameSync();mw_frontend_original_close(original_menu);original_menu=NULL;original_menu_enabled=false;}}
 static void refresh_original_menu(Screen screen){
-    if(original_menu&&(frontend_page!=original_menu_page||screen!=MENU))close_original_menu();
-    if(screen==MENU&&(frontend_page==FE_MAIN||frontend_page==FE_ALIAS_MANAGER)&&!original_menu&&*original_menu_availability(frontend_page)){
+    bool wanted=screen==MENU&&(frontend_page==FE_MAIN||frontend_page==FE_ALIAS_MANAGER||
+        (frontend_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL&&aliases.count&&!frontend_notice));
+    if(original_menu&&(frontend_page!=original_menu_page||!wanted))close_original_menu();
+    if(wanted&&!original_menu&&*original_menu_availability(frontend_page)){
         C3D_FrameSync();original_menu_page=frontend_page;
-        original_menu=frontend_page==FE_MAIN?mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):""):
+        if(frontend_page==FE_ALIASES){
+            const char *names[MW_ALIAS_CAPACITY];for(unsigned i=0;i<aliases.count;i++)names[i]=aliases.aliases[i].name;
+            original_menu=mw_frontend_original_open_alias_list(ROOT "frontend-original",names,aliases.count,alias_picker==ALIAS_PICK_DELETE);
+        }else original_menu=frontend_page==FE_MAIN?mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):""):
             mw_frontend_original_open_profiles(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):"");
         original_menu_enabled=original_menu!=NULL;*original_menu_availability(frontend_page)=original_menu_enabled;
         if(!original_menu){FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
@@ -316,7 +322,6 @@ static void refresh_original_menu(Screen screen){
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
-static const char *frontend_notice;
 static const char *frontend_main_items[]={"CAREER","CHALLENGE SERIES","QUICK RACE","MY CARS","ALIAS MANAGER","OPTIONS"};
 #ifdef NFS_STREAMED_WORLD
 static StreamedWorld *stream_world;
@@ -1302,7 +1307,7 @@ static bool initialize(void)
     original_title=mw_frontend_original_open(ROOT "frontend-original");
     original_title_enabled=original_title!=NULL;
     original_title_available=original_title_enabled;
-    original_main_available=original_title_available;original_alias_available=original_title_available;
+    original_main_available=original_title_available;original_alias_available=original_title_available;original_list_available=original_title_available;
     error[0]=0;return true;
 }
 #ifndef NFS_STREAMED_WORLD
@@ -2630,15 +2635,21 @@ int main(void)
             }
             if(original_menu_input){
                 (void)mw_frontend_original_select(original_menu,frontend_selected);
-                if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_frontend_original_move(original_menu,-1);
-                if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))(void)mw_frontend_original_move(original_menu,1);
+                u32 previous_key=frontend_page==FE_ALIASES?(KEY_UP|KEY_CPAD_UP):(KEY_LEFT|KEY_CPAD_LEFT);
+                u32 next_key=frontend_page==FE_ALIASES?(KEY_DOWN|KEY_CPAD_DOWN):(KEY_RIGHT|KEY_CPAD_RIGHT);
+                if(down&previous_key)(void)mw_frontend_original_move(original_menu,-1);
+                if(down&next_key)(void)mw_frontend_original_move(original_menu,1);
                 frontend_selected=mw_frontend_original_selected(original_menu);
-                if((down&KEY_B)&&frontend_page==FE_ALIAS_MANAGER)(void)mw_frontend_original_back(original_menu);
+                if((down&KEY_B)&&(frontend_page==FE_ALIAS_MANAGER||frontend_page==FE_ALIASES))(void)mw_frontend_original_back(original_menu);
                 else if(accept)(void)mw_frontend_original_accept(original_menu);
                 accept=mw_frontend_original_take_action(original_menu,&frontend_selected);
                 if(accept){
                     ui_changed=true;
-                    if(frontend_selected==UINT32_MAX){frontend_page=FE_MAIN;frontend_selected=4;accept=false;}
+                    if(frontend_selected==UINT32_MAX){
+                        if(frontend_page==FE_ALIASES){frontend_page=FE_ALIAS_MANAGER;frontend_selected=alias_manager_selected;}
+                        else {frontend_page=FE_MAIN;frontend_selected=4;}
+                        accept=false;frontend_notice=NULL;
+                    }
                 }
             }
             if(frontend_page==FE_TITLE&&(accept||(down&KEY_START))&&

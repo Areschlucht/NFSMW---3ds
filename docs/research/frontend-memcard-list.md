@@ -124,3 +124,68 @@ python tools/frontend_memcard_list_reference.py --package <MC_List.fng> --dol <S
 The report contains all eight actual row objects, the authored marker and
 event-handler scripts, complete package responses and binary proof words.
 The tool rejects report paths inside the source repository.
+
+## Original scrollbar follow-on
+
+`Scrollerina::DrawScrollBar` calls
+`FEScrollBar::Update(8, list_count, view_head_1based, selected_1based)` after
+rebinding rows. The supplied package has these original widget bindings:
+
+| Suffix after `Scrollbar_` | Hash | Type |
+| --- | --- | --- |
+| `Backing` | `688a1551` | Image |
+| `Handle` | `3fbb7a4e` | Image |
+| `Arrow_1` | `444969fd` | Group |
+| `Arrow_2` | `444969fe` | Group |
+| `Backing_End_1` | `ecd9afd7` | Absent |
+| `Backing_End_2` | `ecd9afd8` | Absent |
+
+These are siblings under the original scrollbar group. Keep that authored
+parent transform. The constructor caches the backing's *local* top-left
+and size, using `FEngGetTopLeft` and `FEngGetSize`: width 8, height 140,
+top -85. The latter is image center -15 minus half-height 70. This cache
+comes from the original backing, never the resized handle.
+`FEngGetTopLeft` uses a rounded multiply followed by a rounded subtraction
+(`80131100`, `80131104`), rather than a fused subtraction.
+
+Original `Update` (`80177500..801775ac`) hides the four widget objects and
+both optional backing ends when `list_count <= 8` or zero. Otherwise it
+shows the backing/handle/arrows and updates the resized thumb. Show means
+set visible and request SHOW `001ca7c0`; hide means set invisible and
+request HIDE `0016a259`. A missing script remains a no-op; the supplied
+handle has no SHOW/HIDE scripts, so its flag alone controls this visibility.
+Group visibility recursively changes descendant visibility flags (Show
+skips objects with PC flag 8); both operations mark dirty flags `02400000`.
+The subsequent SHOW/HIDE script request applies only to the named target,
+not recursively to its descendants. Original implementations are
+`FEngSetVisible` at `80130c2c`, `FEngSetInvisible` at `80130bb8` and
+`FEngSetScript` at `80130d10`.
+
+For this vertical, resizable, ungrabbed widget,
+`SetPosResized` (`801775b0..801777c8`) performs single-precision operations:
+
+```text
+thumb_height = (float(8) / float(list_count)) * cached_backing_height
+segment = (cached_backing_height - thumb_height) / max(1, float(list_count) - float(8))
+thumb_top = fma(float(view_head_1based) - 1, segment, cached_backing_top)
+```
+
+It sets handle height, then its local top-left Y (image center Y becomes
+`fma(thumb_height, 0.5f, thumb_top)`). Original `fmadds` at `801776a0`
+fuses the top-position multiply/add; `FEngSetTopLeft` at `801312ac` fuses
+the second operation. Preserve this order: for zero-based view head `first`,
+the result is `fmaf(thumb_height, .5f, fmaf(float(first), segment, top))`,
+not the expression with the two nested operations exchanged. Division,
+height multiplication and the subtractions leading to segment each round
+separately to single precision. Preserve the handle's authored width, X and other axes.
+There is no timer, eased travel or minimum-thumb clamp in this path. The
+constructor's minimum-size field does not alter this original update.
+
+Showing each arrow runs SHOW, restoring its authored opaque white state.
+Then selected index 1 runs DIM `00009e99` on Arrow_1; selected index equal
+to count runs DIM on Arrow_2 (`80177570..80177598`). Thus middle selections
+restore both arrows automatically; this is not a permanent dim latch.
+The original DIM track gives alpha 100. NORMAL `6ebbfb68` exists but this
+Update path does not call it. If selected is -1, Update substitutes the
+view head. Existing mouse-click arrow message responses remain authored;
+this research does not port PC pointer/grab behavior.
