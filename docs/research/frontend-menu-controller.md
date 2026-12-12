@@ -221,6 +221,72 @@ or native save transaction implementation. Bridge these actions to existing
 safe native alias/save operations while preserving original UI semantics;
 do not replace or corrupt saves to emulate physical GameCube card layout.
 
+### Alias integration differences that cannot use Main defaults
+
+The original `MC_ProfileManager.fng` entry event handler is GUID `dd353`.
+Its zero-duration INIT emits broadcast `13fd3296`, whose package response
+disables input, then chains to CALL `0013c37b` (600 units). At CALL time zero
+it broadcasts `c05233ed`; at 600 it sends game INITCOMPLETE `35f8620b`,
+broadcast input-enable `8cb81f09`, then broadcast `c05233ec`. Unlike Main,
+it emits **no INIT_STARTED `1265ece9` camera callback**. Its original global
+sound INIT sends `c45af53b` to sound destination FB, rather than Main's
+`54ebd897`. Keep these original events rather than copying Main's sequence.
+
+The four Alias options all have ReactImmediately=true. Their BUTTON_PRESSED
+MsgR order is game `0c407210`, input processing off (257/0), then sound
+`7b6b89d7`. Once that current non-greyed option's game callback runs, the
+original controller calls MemcardEnter immediately. There is **no Main-style
+LEAVE_SCREEN/EXITCOMPLETE wait for accepting these four operations**. The SD
+bridge should publish the chosen operation after processing the rest of the
+same frame's authored commands, then activate the existing picker or save
+transaction. Returning from a temporary picker must refresh Alias UI state;
+do not leave the original input-disable command stranded or change the
+original operation into a delayed Main action.
+
+Alias Back has its own original animation route. A physical PAD_BACK
+`911ab364` reaches PkgR, which queues sound `480c9a58`, broadcasts LEAVE_ALL
+`97bdb465`, broadcasts BACK_DELAY `cb1aa27f`, then disables input. BACK_DELAY
+selects the event-handler LEAVE script `001335f0` (600 units):
+
+| Time | Destination | Message | Alias-specific handling |
+| --- | --- | --- | --- |
+| 0 | Game | `84378bef` | Base icon fade-out |
+| 600 | Game | `911ab364` | Base records pending Back/last-button0; **UIProfileManager queues MainMenu switch** |
+| 600 | Game | `e1fde1d1` | Base finalizes prior notification; no additional Alias-derived action |
+| 600 | Broadcast | `8cb81f09` | Authored input-enable response |
+
+The concrete return handler is `UIProfileManager::NotificationMessage` at
+`801372a8..80137358`: it calls the base first and queues MainMenu on **the game
+PAD_BACK notification**, not by treating Back as pending acceptance at
+EXITCOMPLETE. The native bridge should finish consuming same-frame events and
+transition after the frame, as original package commands are deferred. Do not
+fail on the subsequent EXITCOMPLETE/enable events while a Back action is ready.
+
+The Alias-derived handler also refreshes on INITCOMPLETE; `7e998e5e` invokes
+RefreshCurrentRide then Refresh. EXITCOMPLETE, PAD_ACCEPT `406415e3`,
+`998e9b00` and INIT_STARTED `1265ece9` have no Alias-derived action. This does
+not remove their original base-controller handling where applicable.
+
+`Refresh` uses the active **profile-loaded flag**, not the number of alias files.
+Only Save is greyed without an active loaded profile. Load and Delete remain
+available; their original operations handle absent files/card errors. NAME_GROUP
+is shown and its alias string updated only with a loaded profile, hidden
+otherwise. Save's OriginalColor is restored, then the original scroller's
+grey-state fade produces alpha150. A saved selection pointing to greyed Save
+fails original SetSelection and leaves the initially selected Create New;
+do not select disabled Save or invent a nearest-neighbor policy.
+
+Alias uses two head bookends, four real options and two tail bookends in
+`option_1..option_8`: Create/Load/Save/Delete are widget suffixes 3/4/5/6. Its
+constructor's original hidden OPTION_MASTER has source center `(124,158)`.
+Additional suffixes 9–11 are unused original off-screen placeholders.
+
+Seven unchanged Alias notification executions confirm the branch/effect calls
+above, and two unchanged Refresh executions confirm profile-dependent Save
+grey state, name visibility/text call, restored color and header refresh.
+Effects/lookup providers are explicit mocks; these checks do not execute the
+GameCube memory-card task engine or prove the SD bridge complete.
+
 ## Required supplied textures not in the first conversion bank
 
 These are already in original FRONTB; they need conversion, not new artwork:

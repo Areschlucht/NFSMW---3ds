@@ -27,8 +27,8 @@ struct MwFrontendOriginal {
     Node *nodes;Resource resources[MAX_RESOURCES];unsigned resource_count,texture_count;
     unsigned char staging[4096];MwFengKey keys[256];MwFengStateScratch scratch;
     Message messages[MAX_MESSAGES];unsigned queued;bool can_continue,input_enabled,failed;
-    bool main_menu,pending_accept,action_ready;
-    unsigned selection;
+    bool main_menu,profile_manager,pending_accept,pending_back,action_ready;
+    unsigned selection,choice_count;
     MwFengScroller scroller;bool scroller_ready;
     uint32_t sound_events[32];unsigned sound_count;
     WorldVertex *vertices;unsigned vertex_count;Batch batches[MAX_VERTICES/6];unsigned batch_count;
@@ -127,14 +127,16 @@ static bool response(MwFrontendOriginal*s,int index,uint32_t message){
 }
 static bool refresh_header(MwFrontendOriginal*s){
     static const uint32_t labels[]={0x5815a2b5,0xcc8cb746,0x54020a7a,0x1afd5be6,0xbcb18f38,0x19a8c0af};
-    if(s->selection>=6)return false;
-    if(!language_hash(s,0x5e7b09c9,labels[s->selection])||!language_hash(s,0x0dfb7a2e,labels[s->selection])||!script_hash(s,0x9c7d33ff,0x0016a259))return false;
+    static const uint32_t profile_labels[]={0x55423473,0x0018ecff,0x001c8ace,0x56b00632};
+    if(s->selection>=s->choice_count)return false;
+    const uint32_t *names=s->profile_manager?profile_labels:labels;
+    if(!language_hash(s,0x5e7b09c9,names[s->selection])||!language_hash(s,0x0dfb7a2e,names[s->selection])||!script_hash(s,0x9c7d33ff,0x0016a259))return false;
     if(!s->selection&&!enqueue(s,0xd7118934,0,-1))return false;
-    if(s->selection==5&&!enqueue(s,0xb9b17747,0,-1))return false;
+    if(s->selection+1==s->choice_count&&!enqueue(s,0xb9b17747,0,-1))return false;
     return true;
 }
 static bool focus(MwFrontendOriginal*s,unsigned old,unsigned selected){
-    for(unsigned i=0;i<10;i++){
+    for(unsigned i=0;i<s->choice_count+4;i++){
         int at=find_hash(s,slot_hash(i));if(at<0)return false;Node*n=s->nodes+at;
         if(i==selected+2)n->player.flags&=~0x04000000u;else n->player.flags|=0x04000000u;
         n->object.flags=n->player.flags;
@@ -162,9 +164,11 @@ static bool game_message(MwFrontendOriginal*s,uint32_t message,int origin){
         }
         if(message==0x0c407210u){
             int selected=find_hash(s,0x4b4e388au+s->selection);
-            if(origin!=selected||s->pending_accept||!s->input_enabled)return true;
+            if(origin!=selected||s->pending_accept||!s->input_enabled||s->scroller.slots[s->selection+2].grey)return true;
+            if(s->profile_manager){s->pending_accept=true;s->action_ready=true;return true;}
             s->pending_accept=true;return enqueue(s,0x587c018bu,0,-1);
         }
+        if(message==0x911ab364u&&s->profile_manager){s->pending_back=true;s->pending_accept=true;s->action_ready=true;return true;}
         if(message==0xe1fde1d1u){if(s->pending_accept)s->action_ready=true;return true;}
     }
     return fail(s,"Unbound original game notification",message);
@@ -237,39 +241,52 @@ bad:snprintf(open_error,sizeof open_error,"%.48s: %.108s",package_name,mw_fronte
 MwFrontendOriginal *mw_frontend_original_open(const char *directory){
     return open_package(directory,"MW_LS_Splash.fng",true);
 }
-MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias){
-    if(selected>=6||!alias)return NULL;
-    MwFrontendOriginal*s=open_package(directory,"MainMenu.fng",false);if(!s)return NULL;
-    static const uint32_t icons[]={0x03704f3d,0x9a962438,0x4e6fbb02,0xb0c46023,0x6b303856,0x3058fe37};
+static MwFrontendOriginal *open_scroller(const char *directory,unsigned selected,const char *alias,bool profile){
+    unsigned choices=profile?4:6;
+    if(selected>=choices||!alias)return NULL;
+    if(profile&&!*alias&&selected==2)selected=0;
+    MwFrontendOriginal*s=open_package(directory,profile?"MC_ProfileManager.fng":"MainMenu.fng",false);if(!s)return NULL;
+    s->profile_manager=profile;s->choice_count=choices;
+    static const uint32_t main_icons[]={0x03704f3d,0x9a962438,0x4e6fbb02,0xb0c46023,0x6b303856,0x3058fe37};
+    static const uint32_t profile_icons[]={0x43798644,0x2287e063,0x228b7e32,0x0d9035ce};
+    const uint32_t *icons=profile?profile_icons:main_icons;
     /* Original ctor hashes its saved master argument (r5), despite the
      * recovered source naming scroll_region here. Read and hide that object. */
     float widths[10],heights[10];int master=find_hash(s,0xb04669e3);MwFengObjectData master_data;
     if(master<0||!mw_feng_state_object_data(s->nodes[master].state,s->nodes[master].object.static_data.bytes,&master_data))goto bad;
-    for(unsigned i=0;i<10;i++){
+    for(unsigned i=0;i<s->choice_count+4;i++){
         int index=find_hash(s,slot_hash(i));MwFengObjectData data;
         if(index<0){fail(s,"Original option slot missing",slot_hash(i));goto bad;}
         if(!mw_feng_state_object_data(s->nodes[index].state,s->nodes[index].object.static_data.bytes,&data)||
-           !image_texture(s,(unsigned)index,i<2||i>=8?0x43b6310f:icons[i-2]))goto bad;
+           !image_texture(s,(unsigned)index,i<2||i>=choices+2?0x43b6310f:icons[i-2]))goto bad;
         widths[i]=data.size[0];heights[i]=data.size[1];
     }
-    if(!mw_feng_scroller_init(&s->scroller,master_data.position[0],master_data.position[1],widths,heights,6,selected))goto bad;
+    if(!mw_feng_scroller_init(&s->scroller,master_data.position[0],master_data.position[1],widths,heights,choices,selected))goto bad;
     s->selection=selected;s->scroller_ready=true;
+    if(profile&&!mw_feng_scroller_set_grey(&s->scroller,2,!*alias))goto bad;
     visibility_at(s,(unsigned)master,false);
-    if(!language_hash(s,0xb71b576d,0xb24aae58)||!focus(s,selected,selected)||!refresh_header(s))goto bad;
+    if(!profile&&!language_hash(s,0xb71b576d,0xb24aae58))goto bad;
+    if(!focus(s,selected,selected)||!refresh_header(s))goto bad;
     /* Native saves do not yet supply original overall/rap-sheet completion
      * statistics. Keep that unbound group hidden instead of displaying authored
      * placeholder percentages as if they were the player's progress. */
     visibility(s,0x8913e195,false);visibility(s,0xfb80cdac,*alias!=0);
     if(!literal_text(s,0xb514e2d8,alias)||!dispatch(s))goto bad;
     return s;
-bad:snprintf(open_error,sizeof open_error,"Main controller: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+bad:snprintf(open_error,sizeof open_error,"Icon controller: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+}
+MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias){return open_scroller(directory,selected,alias,false);}
+MwFrontendOriginal *mw_frontend_original_open_profiles(const char *directory,unsigned selected,const char *alias){return open_scroller(directory,selected,alias,true);}
+bool mw_frontend_original_back(MwFrontendOriginal*s){
+    if(!s||s->failed||!s->profile_manager||!s->input_enabled||s->pending_accept)return false;
+    return enqueue(s,0x911ab364,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_move(MwFrontendOriginal*s,int direction){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||(direction!=-1&&direction!=1))return false;
     return enqueue(s,direction<0?0x9120409e:0xb5971bf1,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_select(MwFrontendOriginal*s,unsigned selected){
-    if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||selected>=6)return false;
+    if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||selected>=s->choice_count)return false;
     unsigned old=s->selection;if(old==selected)return true;
     if(!mw_feng_scroller_select(&s->scroller,selected))return false;
     s->selection=selected;return focus(s,old,selected)&&refresh_header(s)&&dispatch(s);
@@ -282,7 +299,7 @@ bool mw_frontend_original_accept(MwFrontendOriginal*s){
 }
 bool mw_frontend_original_take_action(MwFrontendOriginal*s,unsigned*selected){
     if(!s||s->failed||!selected||!s->action_ready)return false;
-    *selected=s->selection;s->action_ready=false;return true;
+    *selected=s->pending_back?UINT32_MAX:s->selection;s->action_ready=false;return true;
 }
 bool mw_frontend_original_take_sound(MwFrontendOriginal*s,uint32_t*hash){
     if(!s||!hash||!s->sound_count)return false;
@@ -309,7 +326,7 @@ bool mw_frontend_original_step(MwFrontendOriginal*s,float seconds){
     if(!dispatch(s))return false;
     if(s->scroller_ready&&!s->scroller.delay){
         MwFengScrollerPose poses[10];if(!mw_feng_scroller_frame(&s->scroller,seconds,poses,10))return fail(s,"Original icon scroller rejected",0);
-        for(unsigned i=0;i<10;i++){
+        for(unsigned i=0;i<s->choice_count+4;i++){
             int index=find_hash(s,slot_hash(i));if(index<0)return false;Node*n=s->nodes+index;MwFengObjectData data;
             if(!mw_feng_state_object_data(n->state,n->object.static_data.bytes,&data))return false;
             data.position[0]=poses[i].center_x;data.position[1]=poses[i].center_y;data.size[0]=poses[i].width;data.size[1]=poses[i].height;

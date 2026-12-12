@@ -259,3 +259,35 @@ Career and the driving HUD regain their current controls. No new
 All are under the same isolated QA directory given above. Earlier scratch
 captures may depict failed intermediate attempts or may have premature names;
 use the final list as evidence. Actual 3DS performance remains unmeasured here.
+
+## Update: Alias Manager connected
+
+Original MC_ProfileManager now uses its four original icons and labels on the
+same top-screen renderer. Its actions react immediately; Back follows the
+original600-unit script then returns to Main with Alias Manager selected.
+Save is grey/unselectable without an active native alias, and the original name
+group is hidden in that case. Existing SD aliases and bound loaded NPS profiles
+use their existing checked save functions. Do not equate this platform backend
+with GameCube memory-card/save-format parity.
+
+Main/Alias page changes open their new renderer before presenting the next
+frame, preventing a one-frame duplicate bottom menu. A new menu cannot inherit
+the previous page's pending selection or GPU texture pointers. Keyboard cancel
+reopens the manager, and queued accept/back sounds drain before immediate close.
+Load/Delete still use the temporary native picker and confirmation at this
+checkpoint; original MC_List research is now ready separately.
+
+Pinned SDK/internal artifact: nfsmw-original-alias-work-20261212.3dsx, SHA256
+7c4bc34b90928b878be0529f2eb9d6175b8e579a64e9d6591a10f310b301deee.
+The224hosttests pass. Isolated emulator checks passed Main->Alias, Save with
+unchanged valid alias payload, Load->Alias, delayed Back->Main, confirmed removal
+of the disposable UNLOCK QA alias, no-profile Save grey/skip, keyboard Escape
+cancel, and creation/persistence of disposable ALIAS QA as monotonically issued
+ID72. Screenshots original_alias_*.png in the same QA directory record these
+operations. Actual console save/keyboard failure reports remain unresolved.
+
+Synthetic QA aliases before mutation were preserved under
+/workspace/port-research/native-qa/alias-manager-before-20261212; preserve that
+fixture and restore it after the subsequent picker QA. No user save or original
+asset was deleted. Full boot, original file picker/dialog flow and original
+profile-driven vehicle refresh remain incomplete.

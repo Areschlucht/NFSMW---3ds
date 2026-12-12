@@ -49,6 +49,7 @@ class SetupReference:
             self.symbols = {n: debug.symbols(n)[0] for n in names}
         self.r = r
         self.probe_base = False
+        self.probe_refresh = False
         self.u = Uc(UC_ARCH_PPC, UC_MODE_PPC32 | UC_MODE_BIG_ENDIAN)
         self.u.mem_map(0x80000000, 0x1800000)
         for section in image.sections:
@@ -89,7 +90,7 @@ class SetupReference:
                 self.trace.append({'action': 'refresh_header'})
             elif pc == self.address('UpdateProfileData__6UIMain'):
                 self.trace.append({'action': 'update_profile_data'})
-            elif pc == self.address('Refresh__16UIProfileManager'):
+            elif pc == self.address('Refresh__16UIProfileManager') and not self.probe_refresh:
                 self.trace.append({'action': 'refresh_alias_manager'})
             elif pc == self.address('NotificationMessage__16IconScrollerMenu') and not self.probe_base:
                 self.trace.append({'action': 'base_notification', 'message': get(4)})
@@ -109,10 +110,28 @@ class SetupReference:
             elif pc == 0x801343d0:
                 self.trace.append({'action': 'package_message', 'message': get(4),
                                    'package': self.string(get(5)), 'object': get(6)})
+            elif pc == 0x80161ea4:
+                self.trace.append({'action': 'refresh_current_ride'})
+            elif pc == 0x80130b24:
+                self.trace.append({'action': 'find_object', 'hash': get(4)})
+                if get(4) != 0xfb80cdac:
+                    raise AssertionError('Unexpected profile object lookup')
+                u.reg_write(r.UC_PPC_REG_3, 0x6000a000)
+            elif pc in (0x80130bb8, 0x80130c2c):
+                assert get(3) == 0x6000a000
+                self.trace.append({'action': 'name_visibility', 'visible': pc == 0x80130c2c})
+            elif pc == 0x80160b3c:
+                u.reg_write(r.UC_PPC_REG_3, 0x60005000)
+            elif pc == 0x80132694:
+                self.trace.append({'action': 'profile_printf', 'object_hash': get(4),
+                                   'format_argument': self.string(get(5))})
+            elif pc == 0x80131f40:
+                self.trace.append({'action': 'restore_save_color', 'object': get(3), 'color': get(4)})
             elif any(s['address'] <= pc < s['address']+s['size'] for n, s in self.symbols.items()
                      if n in ('Setup__6UIMain', 'Setup__16UIProfileManager', 'GetMikeMannBuild__Fv',
-                              'NotificationMessage__6UIMain') or
-                     (self.probe_base and n == 'NotificationMessage__16IconScrollerMenu')):
+                              'NotificationMessage__6UIMain', 'NotificationMessage__16UIProfileManager') or
+                     (self.probe_base and n == 'NotificationMessage__16IconScrollerMenu') or
+                     (self.probe_refresh and n == 'Refresh__16UIProfileManager')):
                 return
             else:
                 raise AssertionError(f'Original Setup escaped allowed path: {pc:08x}')
@@ -229,6 +248,63 @@ class SetupReference:
         return {'message': message, 'origin': origin, 'unchanged_state': True,
                 'external_calls': 0, 'original_base_default_noop': True}
 
+    def profile_notify(self, message):
+        self.trace = []
+        u, r = self.u, self.r
+        u.mem_write(0x60001000, bytes(0x200))
+        u.mem_write(0x6000100c, struct.pack('>I', 0x60004000))
+        u.mem_write(0x60004000, b'MC_ProfileManager.fng\0')
+        u.mem_write(0x8041c484, struct.pack('>I', 0x60003000))
+        u.mem_write(0x8041b96c, struct.pack('>I', 0x60008000))
+        u.reg_write(r.UC_PPC_REG_1, 0x70010000)
+        u.reg_write(r.UC_PPC_REG_LR, 0x600ffffc)
+        for n, value in enumerate((0x60001000, message, 0, 7, 9), 3):
+            u.reg_write(getattr(r, 'UC_PPC_REG_'+str(n)), value)
+        address = self.address('NotificationMessage__16UIProfileManager')
+        u.emu_start(address, 0x600ffffc, count=100000)
+        assert u.reg_read(r.UC_PPC_REG_PC) == 0x600ffffc
+        expected = [{'action': 'base_notification', 'message': message}]
+        if message == 0x911ab364:
+            expected += [{'action': 'package_switch', 'package': 'MainMenu.fng', 'arg': 0,
+                          'mask': 0, 'suppress_pause': 0}]
+        elif message == 0x35f8620b:
+            expected += [{'action': 'refresh_alias_manager'}]
+        elif message == 0x7e998e5e:
+            expected += [{'action': 'refresh_current_ride'}, {'action': 'refresh_alias_manager'}]
+        assert self.trace == expected
+        return {'message': message, 'calls': self.trace}
+
+    def profile_refresh(self, loaded):
+        self.trace, self.probe_refresh = [], True
+        u, r = self.u, self.r
+        u.mem_write(0x60001000, bytes(0x200))
+        u.mem_write(0x6000100c, struct.pack('>I', 0x60004000))
+        u.mem_write(0x60004000, b'MC_ProfileManager.fng\0')
+        u.mem_write(0x60001028, struct.pack('>I', 0x60002000))
+        u.mem_write(0x60002020, struct.pack('>HHI', 0, 0, self.address('RefreshHeader__16IconScrollerMenu')))
+        u.mem_write(0x6000116c, struct.pack('>I', 0x6000b000))
+        u.mem_write(0x6000b00c, struct.pack('>I', 0x60009000))
+        u.mem_write(0x6000b018, struct.pack('>II', 0xff112233, 0xcccccccc))
+        u.mem_write(0x8041c484, struct.pack('>I', 0x60003000))
+        u.mem_write(0x6000300c, struct.pack('>I', loaded))
+        u.mem_write(0x60003020, struct.pack('>I', 0x6000c000))
+        u.mem_write(0x60005000, b'DRIVER\0')
+        u.reg_write(r.UC_PPC_REG_1, 0x70010000)
+        u.reg_write(r.UC_PPC_REG_LR, 0x600ffffc)
+        u.reg_write(r.UC_PPC_REG_3, 0x60001000)
+        u.emu_start(self.address('Refresh__16UIProfileManager'), 0x600ffffc, count=100000)
+        self.probe_refresh = False
+        assert u.reg_read(r.UC_PPC_REG_PC) == 0x600ffffc
+        expected = [{'action': 'hash_string', 'text': 'NAME_GROUP'},
+                    {'action': 'find_object', 'hash': 0xfb80cdac},
+                    {'action': 'name_visibility', 'visible': bool(loaded)}]
+        if loaded:
+            expected += [{'action': 'profile_printf', 'object_hash': 0xeb406fec, 'format_argument': 'DRIVER'}]
+        expected += [{'action': 'restore_save_color', 'object': 0x60009000, 'color': 0xff112233},
+                     {'action': 'refresh_header'}]
+        assert self.trace == expected and self.word(0x6000b01c) == int(not loaded)
+        return {'profile_loaded': loaded, 'save_greyed': not loaded, 'calls': self.trace}
+
 
 def describe_packages(directory, inventory, language):
     expected = {p['name']: p['decoded_sha256'] for p in inventory['packages']}
@@ -259,7 +335,7 @@ def describe_packages(directory, inventory, language):
         result[name] = {'sha256': package['source_sha256'], 'objects': len(package['objects']),
                         'dynamic_objects': rows, 'authored_events': events}
     labels = {}
-    for key in {pair[1] for pair in MAIN+ALIAS}|{0xb24aae58, 0x9ba134fc, 0x9b580a55}:
+    for key in {pair[1] for pair in MAIN+ALIAS}|{0xb24aae58, 0x1b76f2ce, 0x9ba134fc, 0x9b580a55}:
         row = language.get(key)
         if row:
             labels[f'{key:08x}'] = row['raw'].decode('ascii')
@@ -290,6 +366,9 @@ def main():
     notifications += [reference.notify(message) for message in (0x406415e3, 0x998e9b00)]
     noops = [reference.base_noop(message, origin)
              for message in (0x406415e3, 0x998e9b00) for origin in (0, 0x60009000)]
+    profile_notifications = [reference.profile_notify(message) for message in
+                             (0x911ab364, 0x35f8620b, 0x7e998e5e, 0xe1fde1d1, 0x406415e3, 0x998e9b00, 0x1265ece9)]
+    profile_refresh = [reference.profile_refresh(loaded) for loaded in (0, 1)]
     from capstone import Cs, CS_ARCH_PPC, CS_MODE_32, CS_MODE_BIG_ENDIAN
     disassembler = Cs(CS_ARCH_PPC, CS_MODE_32 | CS_MODE_BIG_ENDIAN)
     selector = []
@@ -307,17 +386,23 @@ def main():
               'original_notification_cases': len(notifications), 'notification_mismatches': 0,
               'notification_traces': notifications,
               'original_base_noop_probes': noops,
+              'original_profile_notification_cases': len(profile_notifications),
+              'profile_notification_traces': profile_notifications,
+              'original_profile_refresh_cases': len(profile_refresh),
+              'profile_refresh_traces': profile_refresh,
               'original_constructor_selector': {'instructions': selector, 'caller_argument_strings_r5_r6_r7': original_names,
                   'conclusion': 'Original IconScroller hashes saved r5/master and reads center/hides OPTION_MASTER, not scroll_region.'},
               'packages': packages, 'original_labels': labels,
-              'limits': ['Only option Setup body is executed, not a whole IconScrollerMenu constructor or UI loop.',
+              'limits': ['Setup/notification/selected Refresh bodies only, not a whole IconScrollerMenu constructor or UI loop.',
                          'Allocation, IconOption construction, database, base notifications, layout and renderer side effects are mocked.',
                          'Dynamic-object SA values require INIT/controller processing before drawing.',
                          'No native runtime or private staging assets are changed.']}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps({key: report[key] for key in ('original_setup_cases', 'option_order_mismatches',
-                      'original_notification_cases', 'notification_mismatches', 'source_default_flags', 'limits')}))
+                      'original_notification_cases', 'notification_mismatches',
+                      'original_profile_notification_cases', 'original_profile_refresh_cases',
+                      'source_default_flags', 'limits')}))
 
 
 if __name__ == '__main__':

@@ -131,11 +131,14 @@ static MwTrafficCar street_cars[4];
 static WheelMotion street_wheels[4];
 static float traffic_half_extent,traffic_ground_offset,traffic_accumulator;
 static const char *active_car_id="BMWM3GTRE46";
-typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES } FrontendPage;
+typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES,FE_ALIAS_MANAGER } FrontendPage;
 static FrontendPage frontend_page=FE_TITLE;
 static MwAliasStore aliases;
 static unsigned frontend_selected;
 static uint32_t alias_delete_id;
+typedef enum { ALIAS_PICK_NORMAL,ALIAS_PICK_LOAD,ALIAS_PICK_DELETE } AliasPicker;
+static AliasPicker alias_picker;
+static unsigned alias_manager_selected;
 static unsigned char *event_catalog_bytes;
 static MwEventCatalog event_catalog;
 static MwRaceSession race_session;
@@ -285,8 +288,31 @@ static FrontendPage frontend_camera_page=FE_TITLE;
 static Screen frontend_camera_screen;
 static MwFrontendOriginal *original_title;
 static bool original_title_enabled,original_title_available;
-static MwFrontendOriginal *original_main;
-static bool original_main_enabled,original_main_available;
+static MwFrontendOriginal *original_menu;
+static bool original_menu_enabled,original_main_available,original_alias_available;
+static FrontendPage original_menu_page=FE_MAIN;
+static bool original_menu_active(Screen screen){return screen==MENU&&original_menu_enabled&&frontend_page==original_menu_page;}
+static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS_MANAGER?&original_alias_available:&original_main_available;}
+static void play_original_menu_sounds(void){
+    uint32_t sound;
+    while(mw_frontend_original_take_sound(original_menu,&sound)){
+        if(sound==0x7b6b89d7)(void)mw_game_audio_effect(&game_audio,0,.8f);
+        else if(sound==0x48122792)(void)mw_game_audio_effect(&game_audio,4,.7f);
+        else if(sound==0x480c9a58)(void)mw_game_audio_effect(&game_audio,1,.8f);
+        /* Unbound original selectors remain silent; never substitute clips. */
+    }
+}
+static void close_original_menu(void){if(original_menu){play_original_menu_sounds();C3D_FrameSync();mw_frontend_original_close(original_menu);original_menu=NULL;original_menu_enabled=false;}}
+static void refresh_original_menu(Screen screen){
+    if(original_menu&&(frontend_page!=original_menu_page||screen!=MENU))close_original_menu();
+    if(screen==MENU&&(frontend_page==FE_MAIN||frontend_page==FE_ALIAS_MANAGER)&&!original_menu&&*original_menu_availability(frontend_page)){
+        C3D_FrameSync();original_menu_page=frontend_page;
+        original_menu=frontend_page==FE_MAIN?mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):""):
+            mw_frontend_original_open_profiles(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):"");
+        original_menu_enabled=original_menu!=NULL;*original_menu_availability(frontend_page)=original_menu_enabled;
+        if(!original_menu){FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
+    }
+}
 static const char *active_car_name="BMW M3 GTR";
 static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
 static bool alias_storage_blocked;
@@ -435,7 +461,8 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_SHOP_SECTION)return shop_kind==1?8:1;
     if(frontend_page==FE_SHOP_PACKAGES)return shop_quote_count()+1;
     if(frontend_page==FE_INBOX){unsigned n=1;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n;}
-    if(frontend_page==FE_ALIASES)return aliases.count+1;
+    if(frontend_page==FE_ALIASES)return aliases.count+(alias_picker==ALIAS_PICK_NORMAL);
+    if(frontend_page==FE_ALIAS_MANAGER)return 4;
     if(frontend_page==FE_MAIN)return 6;
     if(frontend_page==FE_DELETE)return 2;
     if(frontend_page==FE_PAUSE)return 3;
@@ -467,7 +494,7 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_icons()){ui->icon_menu=&menu_layout;ui->menu_icons=&menu_icons;}
     ui->alias_name=mw_alias_selected_name(&aliases);
     if(frontend_page==FE_DELETE)for(unsigned i=0;i<aliases.count;i++)if(aliases.aliases[i].id==alias_delete_id)ui->alias_name=aliases.aliases[i].name;
-    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE"}[frontend_page];
+    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE","ALIAS MANAGER"}[frontend_page];
     if(frontend_page==FE_SOURCE_TEXT){
         MwCareerRival rival;
         if(mw_career_rivals_get(&career_rivals,source_text_bin,&rival)){
@@ -493,7 +520,8 @@ static void frontend_model(MwUiModel *ui)
     ui->selected=frontend_selected-base;ui->frontend_count=rows-base>6?6:rows-base;
     for(unsigned i=0;i<ui->frontend_count;i++){
         unsigned row=base+i;
-        ui->frontend_rows[i]=frontend_page==FE_ALIASES?(row?aliases.aliases[row-1].name:"CREATE ALIAS"):
+        ui->frontend_rows[i]=frontend_page==FE_ALIASES?(alias_picker==ALIAS_PICK_NORMAL?(row?aliases.aliases[row-1].name:"CREATE ALIAS"):aliases.aliases[row].name):
+            frontend_page==FE_ALIAS_MANAGER?(const char*[]){"CREATE NEW","LOAD","SAVE","DELETE"}[row]:
             frontend_page==FE_MAIN?frontend_main_items[row]:
             frontend_page==FE_OPTIONS?(const char*[]){"CONTROLS","BACK","EXIT"}[row]:
             frontend_page==FE_DELETE?(row?"CANCEL":"DELETE"):
@@ -539,7 +567,7 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_page==FE_RACE_SETUP){ui->frontend_title_body=true;MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,frontend_event_key,&event))ui->frontend_title=event.display_title;}
     if(frontend_page==FE_SHOP_SECTION)ui->frontend_title=shop_section;
     if(frontend_page==FE_SHOP_PACKAGES)ui->frontend_title=shop_performance_names[shop_performance_type];
-    ui->frontend_hint=frontend_notice?frontend_notice:frontend_page==FE_ALIASES?"A: LOAD  X: RENAME  Y: DELETE":
+    ui->frontend_hint=frontend_notice?frontend_notice:frontend_page==FE_ALIASES?(alias_picker==ALIAS_PICK_NORMAL?"A: LOAD  X: RENAME  Y: DELETE":alias_picker==ALIAS_PICK_LOAD?"A: LOAD  B: BACK":"A: DELETE  B: BACK"):
         frontend_page==FE_MAIN?"A: SELECT  Y: EXPLORE ROCKPORT":"A: SELECT  B: BACK";
     if(frontend_page==FE_CAR_BROWSER&&!frontend_notice)ui->frontend_hint="A: VIEW CAR  Y: EXPLORE  B: BACK";
     if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE){
@@ -763,7 +791,7 @@ static const char *frontend_camera_name(Screen screen)
     if(frontend_platform_id==2)return "angle_final_customization_shop";
     if(frontend_platform_id==3)return "angle_carlot_car_select";
     if(frontend_page==FE_CHALLENGE)return "angle_challengeseries";
-    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES)return "angle99";
+    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES||frontend_page==FE_ALIAS_MANAGER)return "angle99";
     return "angle3";
 }
 static void update_frontend_camera(Screen screen,float seconds)
@@ -1274,7 +1302,7 @@ static bool initialize(void)
     original_title=mw_frontend_original_open(ROOT "frontend-original");
     original_title_enabled=original_title!=NULL;
     original_title_available=original_title_enabled;
-    original_main_available=original_title_available;
+    original_main_available=original_title_available;original_alias_available=original_title_available;
     error[0]=0;return true;
 }
 #ifndef NFS_STREAMED_WORLD
@@ -1697,18 +1725,18 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         if(!(mw_shadow_diagnostic_mode&2u))
 #endif
         draw_car(&model,motion,garage_steering,true);
-        if(frontend_platform.loaded&&frontend_logo_ready&&!(original_title_enabled&&frontend_page==FE_TITLE)&&!(original_main_enabled&&frontend_page==FE_MAIN)){
+        if(frontend_platform.loaded&&frontend_logo_ready&&!(original_title_enabled&&frontend_page==FE_TITLE)&&!(original_menu_active(screen))){
             static const Tex3DS_SubTexture sub={.width=256,.height=64,.left=0,.top=1,.right=1,.bottom=0};
             C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
             C2D_Image image={.tex=&frontend_logo_texture,.subtex=&sub};C2D_DrawImageAt(image,208,6,0,NULL,.7f,.7f);C2D_Flush();
         }
     }
     MwFrontendOriginal *original_scene=screen==MENU&&frontend_page==FE_TITLE&&original_title_enabled?original_title:
-        screen==MENU&&frontend_page==FE_MAIN&&original_main_enabled?original_main:NULL;
+        original_menu_active(screen)?original_menu:NULL;
     if(original_scene){
         if(!mw_frontend_original_draw(original_scene,&world_program,world_projection_loc,world_model_loc)){
             if(original_scene==original_title){original_title_enabled=false;original_title_available=false;}
-            else {original_main_enabled=false;original_main_available=false;}
+            else {original_menu_enabled=false;*original_menu_availability(original_menu_page)=false;}
             FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_scene));fclose(diagnostic);}
         }else{
@@ -1900,7 +1928,7 @@ static void present_ui(Screen screen)
        owns an independent neutral pipeline on the other LCD. */
     C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
     if(screen==MENU&&((frontend_page==FE_TITLE&&original_title_enabled)||
-                     (frontend_page==FE_MAIN&&original_main_enabled))){
+                     (original_menu_active(screen)))){
         /* These pages now have their original UI on the top display.
          * Present black to both bottom buffers rather than a second menu.
          * Keep the GPU-owned swap path used by every other page. */
@@ -2557,11 +2585,7 @@ int main(void)
             C3D_FrameSync();original_title=mw_frontend_original_open(ROOT "frontend-original");
             original_title_enabled=original_title!=NULL;original_title_available=original_title_enabled;
         }
-        if(screen==MENU&&frontend_page==FE_MAIN&&!original_main&&original_main_available){
-            C3D_FrameSync();original_main=mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,mw_alias_selected_name(&aliases));
-            original_main_enabled=original_main!=NULL;original_main_available=original_main_enabled;
-            if(!original_main){FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
-        }
+        refresh_original_menu(screen);
         hidScanInput();u32 down=hidKeysDown(),held=hidKeysHeld();Screen before=screen;bool ui_changed=false,resume_drive=false;
         if (!ok) { if (down&KEY_START) break;gfxFlushBuffers();gfxSwapBuffers();gspWaitForVBlank();continue; }
         float source_player_position[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
@@ -2570,8 +2594,8 @@ int main(void)
         ui_changed=old_near!=has_near_destination||(has_near_destination&&old_key!=near_destination.key);
         if (screen==MENU) {
             bool accept=!!(down&KEY_A);
-            bool original_main_input=frontend_page==FE_MAIN&&original_main_enabled;
-            if((down&KEY_TOUCH)&&!original_main_input&&!(frontend_page==FE_TITLE&&original_title_enabled)&&
+            bool original_menu_input=original_menu_active(screen);
+            if((down&KEY_TOUCH)&&!original_menu_input&&!(frontend_page==FE_TITLE&&original_title_enabled)&&
                !(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
                 touchPosition touch;hidTouchRead(&touch);
                 if(frontend_page==FE_TITLE)accept=true;
@@ -2592,29 +2616,33 @@ int main(void)
                     if(row<frontend_rows()){frontend_selected=row;accept=true;}
                 }
             }
-            if(!original_main_input){
+            if(!original_menu_input){
                 if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
                 else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
             }
             unsigned rows=frontend_rows();
             bool reading_bio=frontend_page==FE_SOURCE_TEXT&&source_text_bio;
-            if(rows&&!reading_bio&&!original_main_input&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
-            if(rows&&!reading_bio&&!original_main_input&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
-            if(frontend_icons()&&rows&&!original_main_input){
+            if(rows&&!reading_bio&&!original_menu_input&&(down&(KEY_UP|KEY_CPAD_UP)))frontend_selected=(frontend_selected+rows-1)%rows;
+            if(rows&&!reading_bio&&!original_menu_input&&(down&(KEY_DOWN|KEY_CPAD_DOWN)))frontend_selected=(frontend_selected+1)%rows;
+            if(frontend_icons()&&rows&&!original_menu_input){
                 if(down&(KEY_LEFT|KEY_CPAD_LEFT))frontend_selected=(frontend_selected+rows-1)%rows;
                 if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))frontend_selected=(frontend_selected+1)%rows;
             }
-            if(original_main_input){
-                (void)mw_frontend_original_select(original_main,frontend_selected);
-                if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_frontend_original_move(original_main,-1);
-                if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))(void)mw_frontend_original_move(original_main,1);
-                frontend_selected=mw_frontend_original_selected(original_main);
-                if(accept)(void)mw_frontend_original_accept(original_main);
-                accept=mw_frontend_original_take_action(original_main,&frontend_selected);
-                if(accept)ui_changed=true;
+            if(original_menu_input){
+                (void)mw_frontend_original_select(original_menu,frontend_selected);
+                if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_frontend_original_move(original_menu,-1);
+                if(down&(KEY_RIGHT|KEY_CPAD_RIGHT))(void)mw_frontend_original_move(original_menu,1);
+                frontend_selected=mw_frontend_original_selected(original_menu);
+                if((down&KEY_B)&&frontend_page==FE_ALIAS_MANAGER)(void)mw_frontend_original_back(original_menu);
+                else if(accept)(void)mw_frontend_original_accept(original_menu);
+                accept=mw_frontend_original_take_action(original_menu,&frontend_selected);
+                if(accept){
+                    ui_changed=true;
+                    if(frontend_selected==UINT32_MAX){frontend_page=FE_MAIN;frontend_selected=4;accept=false;}
+                }
             }
             if(frontend_page==FE_TITLE&&(accept||(down&KEY_START))&&
-               (!original_title_enabled||mw_frontend_original_can_continue(original_title))){frontend_page=aliases.count?FE_MAIN:FE_ALIASES;frontend_selected=0;}
+               (!original_title_enabled||mw_frontend_original_can_continue(original_title))){frontend_page=aliases.count?FE_MAIN:FE_ALIASES;alias_picker=ALIAS_PICK_NORMAL;frontend_selected=0;}
             else if(frontend_page==FE_MAIN&&(down&KEY_Y)){
                 if(cancel_race()){race_base_bin=1;(void)restore_exploration();screen=DRIVE;}
             }
@@ -2625,14 +2653,18 @@ int main(void)
                 else frontend_notice="CAR DATA COULD NOT BE LOADED";
             }
             else if(frontend_page==FE_SOURCE_TEXT&&(down&KEY_X)){if(source_text_page){source_text_page--;source_text_presented=false;}frontend_selected=0;}
-            else if(frontend_page==FE_ALIASES&&(down&KEY_X)&&frontend_selected)edit_alias(true);
-            else if(frontend_page==FE_ALIASES&&(down&KEY_Y)&&frontend_selected){alias_delete_id=aliases.aliases[frontend_selected-1].id;frontend_page=FE_DELETE;frontend_selected=1;}
-            else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)&&!original_main_input){
+            else if(frontend_page==FE_ALIASES&&alias_picker==ALIAS_PICK_NORMAL&&(down&KEY_X)&&frontend_selected)edit_alias(true);
+            else if(frontend_page==FE_ALIASES&&alias_picker==ALIAS_PICK_NORMAL&&(down&KEY_Y)&&frontend_selected){alias_delete_id=aliases.aliases[frontend_selected-1].id;frontend_page=FE_DELETE;frontend_selected=1;}
+            else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)&&!original_menu_input){
+                FrontendPage back_page=frontend_page;
                 (void)mw_game_audio_effect(&game_audio,1,.8f);
                 if(frontend_page==FE_RACE_SETUP){
                     (void)mw_race_session_cancel(&race_session);
                     if(race_from_drive){screen=DRIVE;resume_drive=true;}else frontend_page=FE_QUICK;
-                }else if(frontend_page==FE_CAREER)frontend_page=career_back;
+                }else if(frontend_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL){frontend_page=FE_ALIAS_MANAGER;frontend_selected=alias_picker==ALIAS_PICK_LOAD?1:3;}
+                else if(frontend_page==FE_ALIAS_MANAGER){frontend_page=FE_MAIN;frontend_selected=4;}
+                else if(frontend_page==FE_DELETE)frontend_page=FE_ALIASES;
+                else if(frontend_page==FE_CAREER)frontend_page=career_back;
                 else if(frontend_page==FE_PAUSE){
                     if(playable_race.phase==MW_PLAYABLE_PAUSED)(void)mw_playable_race_resume(&playable_race);
                     screen=DRIVE;resume_drive=true;
@@ -2649,15 +2681,44 @@ int main(void)
                 else if(frontend_page==FE_SHOP||frontend_page==FE_SAFEHOUSE)frontend_page=FE_PAUSE;
                 else frontend_page=aliases.count?FE_MAIN:FE_TITLE;
                 frontend_selected=0;frontend_notice=NULL;
+                if(back_page==FE_ALIAS_MANAGER)frontend_selected=4;
+                else if(back_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL)frontend_selected=alias_manager_selected;
             }
             else if(accept){
-                if(!original_main_input)(void)mw_game_audio_effect(&game_audio,0,.8f);
-                if(frontend_page==FE_ALIASES){
-                    if(!frontend_selected)edit_alias(false);
+                if(!original_menu_input)(void)mw_game_audio_effect(&game_audio,0,.8f);
+                if(frontend_page==FE_ALIAS_MANAGER){
+                    unsigned action=frontend_selected;alias_manager_selected=action;
+                    /* Immediate original actions may invoke the keyboard or
+                     * replace profile data. Release the GPU-owned page first. */
+                    close_original_menu();frontend_notice=NULL;
+                    if(action==0){
+                        edit_alias(false);
+                        if(frontend_page==FE_MAIN)frontend_page=FE_ALIAS_MANAGER;
+                        frontend_selected=0;
+                        if(frontend_notice){alias_picker=ALIAS_PICK_LOAD;frontend_page=FE_ALIASES;}
+                    }else if(action==2){
+                        bool saved=aliases.selected&&save_aliases(&aliases);
+                        if(saved&&career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected&&!career_commit_profile(&career_profile)){
+                            saved=false;frontend_notice="CAREER PROFILE COULD NOT BE SAVED";
+                        }
+                        if(saved){frontend_page=FE_ALIAS_MANAGER;frontend_selected=2;}
+                        else {if(!aliases.selected)frontend_notice="NO ACTIVE ALIAS";alias_picker=ALIAS_PICK_LOAD;frontend_page=FE_ALIASES;frontend_selected=0;}
+                    }else{
+                        alias_picker=action==3?ALIAS_PICK_DELETE:ALIAS_PICK_LOAD;
+                        frontend_page=FE_ALIASES;frontend_selected=0;
+                        if(!aliases.count)frontend_notice="NO SAVED ALIASES";
+                    }
+                }else if(frontend_page==FE_ALIASES){
+                    if(alias_picker!=ALIAS_PICK_NORMAL){
+                        if(frontend_selected<aliases.count){
+                            if(alias_picker==ALIAS_PICK_DELETE){alias_delete_id=aliases.aliases[frontend_selected].id;frontend_page=FE_DELETE;frontend_selected=1;}
+                            else {MwAliasStore next=aliases;if(mw_alias_select(&next,next.aliases[frontend_selected].id)&&save_aliases(&next)){frontend_page=FE_ALIAS_MANAGER;frontend_selected=alias_manager_selected;}}
+                        }
+                    }else if(!frontend_selected)edit_alias(false);
                     else {MwAliasStore next=aliases;if(mw_alias_select(&next,next.aliases[frontend_selected-1].id)&&save_aliases(&next)){frontend_page=FE_MAIN;frontend_selected=0;}}
                 }else if(frontend_page==FE_MAIN){
                     if(frontend_selected==3){frontend_page=career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected?FE_OWNED_CARS:FE_CAR_BROWSER;frontend_selected=0;}
-                    else {career_back=FE_MAIN;frontend_page=(FrontendPage[]){FE_CAREER,FE_CHALLENGE,FE_QUICK,FE_MAIN,FE_ALIASES,FE_OPTIONS}[frontend_selected];frontend_selected=0;}
+                    else {career_back=FE_MAIN;frontend_page=(FrontendPage[]){FE_CAREER,FE_CHALLENGE,FE_QUICK,FE_MAIN,FE_ALIAS_MANAGER,FE_OPTIONS}[frontend_selected];frontend_selected=0;}
                 }else if(frontend_page==FE_OWNED_CARS){
                     MwCareerGarageCar owned;MwVehicleSpec spec;uint32_t handle;
                     if(!mw_career_garage_nth(&career_profile.garage,frontend_selected,&handle,&owned))frontend_notice="OWNED CAR COULD NOT BE READ";
@@ -2924,9 +2985,7 @@ int main(void)
         if(original_title&&frontend_page!=FE_TITLE){
             C3D_FrameSync();mw_frontend_original_close(original_title);original_title=NULL;original_title_enabled=false;
         }
-        if(original_main&&(frontend_page!=FE_MAIN||screen!=MENU)){
-            C3D_FrameSync();mw_frontend_original_close(original_main);original_main=NULL;original_main_enabled=false;
-        }
+        refresh_original_menu(screen);
         if(!refresh_frontend_platform(screen))frontend_notice="GARAGE SCENE COULD NOT BE LOADED";
         u64 now=osGetTime();float dt=(now-previous)*.001f;previous=now;if (dt>.1f) dt=.1f;
         if(original_title_enabled&&screen==MENU&&frontend_page==FE_TITLE&&
@@ -2935,19 +2994,13 @@ int main(void)
             FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
         }
-        if(original_main_enabled&&screen==MENU&&frontend_page==FE_MAIN){
-            if(!mw_frontend_original_step(original_main,dt)){
-                original_main_enabled=false;original_main_available=false;
+        if(original_menu_active(screen)){
+            if(!mw_frontend_original_step(original_menu,dt)){
+                original_menu_enabled=false;*original_menu_availability(original_menu_page)=false;
                 FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
-                if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_main));fclose(diagnostic);}
+                if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_menu));fclose(diagnostic);}
             }
-            uint32_t sound;
-            while(mw_frontend_original_take_sound(original_main,&sound)){
-                if(sound==0x7b6b89d7)(void)mw_game_audio_effect(&game_audio,0,.8f);
-                else if(sound==0x48122792)(void)mw_game_audio_effect(&game_audio,4,.7f);
-                /* Original right/startup/exit selectors remain unbound. Do
-                 * not substitute the left clip for a different source sound. */
-            }
+            play_original_menu_sounds();
         }
         if(screen==NIS){
             MwNisCamera camera;
@@ -3424,7 +3477,7 @@ int main(void)
     stop_game_audio();mw_cinema_stop(&cinema);
     if(gpu_ready)C3D_FrameSync();
     mw_frontend_original_close(original_title);
-    mw_frontend_original_close(original_main);
+    mw_frontend_original_close(original_menu);
     reset_opening_actors();free_mesh(&frontend_platform);free_mesh(&traffic_body);
     for(unsigned layer=0;layer<2;layer++)free_mesh(sky_layers+layer);
     for(unsigned i=0;i<5;i++)free_mesh(destination_meshes+i);

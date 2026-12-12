@@ -10,6 +10,10 @@ MwFrontendOriginal *mw_frontend_original_open(const char *directory);
 /* Original MainMenu package/controller presentation. Existing game-mode
  * owners still execute the selected action after its original exit event. */
 MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigned selected,const char *alias);
+MwFrontendOriginal *mw_frontend_original_open_profiles(const char *directory,unsigned selected,const char *alias);
+/* Profile Back follows its authored delay. take_action returns UINT32_MAX
+ * for that completed Back notification; normal actions return option indices. */
+bool mw_frontend_original_back(MwFrontendOriginal *);
 bool mw_frontend_original_move(MwFrontendOriginal *,int direction);
 bool mw_frontend_original_select(MwFrontendOriginal *,unsigned selected);
 unsigned mw_frontend_original_selected(const MwFrontendOriginal *);
