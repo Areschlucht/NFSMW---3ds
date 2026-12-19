@@ -166,6 +166,7 @@ def stage(base, research, destination, attributes=None):
     tree(research/'feng-fonts-20261212/fonts', 'frontend-original/fonts', '*.nff')
     add(research/'menu-reference/native-feng-math.nmt', 'frontend-original/math.nmt')
     add(research/'feng-resources-20261212/english.nll', 'frontend-original/english.nll')
+    add(research/'frontend-fng-layout-20261212/LOCALE_ENGLISH.loc', 'frontend-original/card-english.loc')
 
     for name in ('body.nfm', 'wheels.nwa', 'road.nrd', 'ui.nui',
                  'world-streaming.bin', 'world.mwp', 'world.nwc'):

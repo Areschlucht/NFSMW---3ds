@@ -95,7 +95,14 @@ unsigned mw_shadow_diagnostic_mode;
 #endif
 #include "rockport_vshader_shbin.h"
 #include "world_vshader_shbin.h"
-#define ROOT "sdmc:/3ds/nfsmw-rockport/"
+#define SAVE_ROOT "sdmc:/3ds/nfsmw-rockport/"
+#ifdef NFS_ROMFS
+#define ASSET_BASE "romfs:"
+#define ROOT ASSET_BASE "/"
+#else
+#define ASSET_BASE "sdmc:/3ds/nfsmw-rockport"
+#define ROOT ASSET_BASE "/"
+#endif
 #define BUILD_VERSION "0.18"
 #ifdef NFS_STREAMED_WORLD_PROBE
 #ifndef NFS_STREAMED_WORLD
@@ -289,11 +296,11 @@ static Screen frontend_camera_screen;
 static MwFrontendOriginal *original_title;
 static bool original_title_enabled,original_title_available;
 static MwFrontendOriginal *original_menu;
-static bool original_menu_enabled,original_main_available,original_alias_available,original_list_available;
+static bool original_menu_enabled,original_main_available,original_alias_available,original_list_available,original_card_available;
 static const char *frontend_notice;
 static FrontendPage original_menu_page=FE_MAIN;
 static bool original_menu_active(Screen screen){return screen==MENU&&original_menu_enabled&&frontend_page==original_menu_page;}
-static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS_MANAGER?&original_alias_available:page==FE_ALIASES?&original_list_available:&original_main_available;}
+static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS_MANAGER?&original_alias_available:page==FE_ALIASES?&original_list_available:page==FE_DELETE?&original_card_available:&original_main_available;}
 static void play_original_menu_sounds(void){
     uint32_t sound;
     while(mw_frontend_original_take_sound(original_menu,&sound)){
@@ -305,18 +312,19 @@ static void play_original_menu_sounds(void){
 }
 static void close_original_menu(void){if(original_menu){play_original_menu_sounds();C3D_FrameSync();mw_frontend_original_close(original_menu);original_menu=NULL;original_menu_enabled=false;}}
 static void refresh_original_menu(Screen screen){
-    bool wanted=screen==MENU&&(frontend_page==FE_MAIN||frontend_page==FE_ALIAS_MANAGER||
+    bool wanted=screen==MENU&&(frontend_page==FE_MAIN||frontend_page==FE_ALIAS_MANAGER||frontend_page==FE_DELETE||
         (frontend_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL&&aliases.count&&!frontend_notice));
     if(original_menu&&(frontend_page!=original_menu_page||!wanted))close_original_menu();
     if(wanted&&!original_menu&&*original_menu_availability(frontend_page)){
         C3D_FrameSync();original_menu_page=frontend_page;
-        if(frontend_page==FE_ALIASES){
+        if(frontend_page==FE_DELETE)original_menu=mw_frontend_original_open_delete(ROOT "frontend-original");
+        else if(frontend_page==FE_ALIASES){
             const char *names[MW_ALIAS_CAPACITY];for(unsigned i=0;i<aliases.count;i++)names[i]=aliases.aliases[i].name;
             original_menu=mw_frontend_original_open_alias_list(ROOT "frontend-original",names,aliases.count,alias_picker==ALIAS_PICK_DELETE);
         }else original_menu=frontend_page==FE_MAIN?mw_frontend_original_open_main(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):""):
             mw_frontend_original_open_profiles(ROOT "frontend-original",frontend_selected,aliases.selected?mw_alias_selected_name(&aliases):"");
         original_menu_enabled=original_menu!=NULL;*original_menu_availability(frontend_page)=original_menu_enabled;
-        if(!original_menu){FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
+        if(!original_menu){FILE *diagnostic=fopen(SAVE_ROOT "frontend-load-error.txt","wb");if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_open_error());fclose(diagnostic);}}
     }
 }
 static const char *active_car_name="BMW M3 GTR";
@@ -389,14 +397,14 @@ static uint8_t *read_file(const char *path,size_t *size)
 }
 static void load_aliases(void)
 {
-    MwAliasFilesResult result=mw_alias_files_load(ROOT,&aliases);
+    MwAliasFilesResult result=mw_alias_files_load(SAVE_ROOT,&aliases);
     alias_storage_blocked=result!=MW_ALIAS_FILES_OK&&result!=MW_ALIAS_FILES_EMPTY&&result!=MW_ALIAS_FILES_RECOVERED;
     frontend_notice=alias_storage_blocked?"ALIAS SAVE COULD NOT BE READ":result==MW_ALIAS_FILES_RECOVERED?"RECOVERED SAVED ALIASES":NULL;
 }
 static bool save_aliases(const MwAliasStore *next)
 {
     if(alias_storage_blocked){frontend_notice="ALIAS SAVE COULD NOT BE READ";return false;}
-    errno=0;MwAliasFilesResult result=mw_alias_files_save(ROOT,next);
+    errno=0;MwAliasFilesResult result=mw_alias_files_save(SAVE_ROOT,next);
     if(result!=MW_ALIAS_FILES_OK){
         static char message[64];snprintf(message,sizeof(message),"ALIAS SAVE FAILED (%u/%d)",(unsigned)result,errno);
         frontend_notice=message;return false;
@@ -416,7 +424,7 @@ static void edit_alias(bool rename_existing)
     C3D_FrameSync();
     if(swkbdInputText(&keyboard,name,sizeof(name))!=SWKBD_BUTTON_RIGHT)return;
     MwAliasStore next=aliases;
-    if(!rename_existing&&!mw_alias_files_reserve_ids(ROOT,&next)){
+    if(!rename_existing&&!mw_alias_files_reserve_ids(SAVE_ROOT,&next)){
         frontend_notice="CANNOT INSPECT SAVED ALIASES";return;
     }
     bool valid=rename_existing?mw_alias_rename(&next,aliases.aliases[frontend_selected-1].id,name):mw_alias_create(&next,name);
@@ -796,7 +804,7 @@ static const char *frontend_camera_name(Screen screen)
     if(frontend_platform_id==2)return "angle_final_customization_shop";
     if(frontend_platform_id==3)return "angle_carlot_car_select";
     if(frontend_page==FE_CHALLENGE)return "angle_challengeseries";
-    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES||frontend_page==FE_ALIAS_MANAGER)return "angle99";
+    if(frontend_page==FE_QUICK||frontend_page==FE_OPTIONS||frontend_page==FE_ALIASES||frontend_page==FE_ALIAS_MANAGER||frontend_page==FE_DELETE)return "angle99";
     return "angle3";
 }
 static void update_frontend_camera(Screen screen,float seconds)
@@ -963,7 +971,7 @@ static bool source_player_sync(DriveState *car,float *height,RoadPose *pose)
         career_profile.garage.selected<MW_CAREER_GARAGE_CARS&&!!(career_profile.performance_car_mask&(1u<<career_profile.garage.selected));
     uint32_t recipe=performance?performance_recipe_signature(&career_profile):0;
     if(!source_player||source_player_key!=key||source_player_performance!=performance||source_player_recipe!=recipe){
-        MwDrivingAppConfig config={.asset_root=ROOT,.physical_key=key,.entity_id=1,
+        MwDrivingAppConfig config={.asset_root=ASSET_BASE,.physical_key=key,.entity_id=1,
             .collision=&collision_world,.activation=&world_state,.limits={16384,1024,4096,16384,256}};
         MwDrivingAppProfile memory_profile;
         if(performance){
@@ -1307,7 +1315,7 @@ static bool initialize(void)
     original_title=mw_frontend_original_open(ROOT "frontend-original");
     original_title_enabled=original_title!=NULL;
     original_title_available=original_title_enabled;
-    original_main_available=original_title_available;original_alias_available=original_title_available;original_list_available=original_title_available;
+    original_main_available=original_title_available;original_alias_available=original_title_available;original_list_available=original_title_available;original_card_available=original_title_available;
     error[0]=0;return true;
 }
 #ifndef NFS_STREAMED_WORLD
@@ -1742,7 +1750,7 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         if(!mw_frontend_original_draw(original_scene,&world_program,world_projection_loc,world_model_loc)){
             if(original_scene==original_title){original_title_enabled=false;original_title_available=false;}
             else {original_menu_enabled=false;*original_menu_availability(original_menu_page)=false;}
-            FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+            FILE *diagnostic=fopen(SAVE_ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_scene));fclose(diagnostic);}
         }else{
             /* Preserve the original 4:3 canvas on the wider top display. */
@@ -1900,7 +1908,7 @@ static void draw_ui(const MwUiModel *ui,const DriveState *car)
 #ifdef NFS_CAPTURE_UI
     static bool captured;
     if(!captured&&ui->mode==MW_UI_DRIVE&&ui->road_status==MW_UI_ROAD_LOADED){
-        FILE *capture=fopen(ROOT "ui-diagnostic.rgb565","wb");
+        FILE *capture=fopen(SAVE_ROOT "ui-diagnostic.rgb565","wb");
         if(capture){(void)fwrite(ui_pixels,1,sizeof(ui_pixels),capture);fclose(capture);captured=true;}
     }
 #endif
@@ -1961,9 +1969,9 @@ static bool save_career_state(const MwCareer *state)
     unsigned char data[MW_CAREER_SAVE_BYTES];
     if(!mw_career_save(state,&career_pack,data,sizeof(data)))return false;
     char path[160],pending[160],backup[160];
-    snprintf(path,sizeof(path),ROOT "career-%08lx.ncs",(unsigned long)state->alias_id);
-    snprintf(pending,sizeof(pending),ROOT "career-%08lx.pending",(unsigned long)state->alias_id);
-    snprintf(backup,sizeof(backup),ROOT "career-%08lx.bak",(unsigned long)state->alias_id);
+    snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx.ncs",(unsigned long)state->alias_id);
+    snprintf(pending,sizeof(pending),SAVE_ROOT "career-%08lx.pending",(unsigned long)state->alias_id);
+    snprintf(backup,sizeof(backup),SAVE_ROOT "career-%08lx.bak",(unsigned long)state->alias_id);
     FILE *f=fopen(pending,"wb");if(!f)return false;
     bool ok=fwrite(data,1,sizeof(data),f)==sizeof(data);if(fflush(f))ok=false;if(fclose(f))ok=false;if(!ok)return false;
     if(mw_alias_files_publish(path,pending,backup)!=MW_ALIAS_FILES_OK)return false;
@@ -1974,13 +1982,13 @@ static bool load_career(void)
 {
     memset(&career,0,sizeof(career));career_save_blocked=false;
     if(!aliases.selected)return false;
-    char path[160];snprintf(path,sizeof(path),ROOT "career-%08lx.ncs",(unsigned long)aliases.selected);
+    char path[160];snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx.ncs",(unsigned long)aliases.selected);
     struct stat st;if(stat(path,&st)){if(errno!=ENOENT)career_save_blocked=true;return false;}
     size_t bytes;void *raw=read_file(path,&bytes);
     bool ok=raw&&mw_career_load(&career,&career_pack,aliases.selected,raw,bytes);free(raw);
     if(!ok){
         career_save_blocked=true;frontend_notice="CAREER SAVE COULD NOT BE READ";
-        snprintf(path,sizeof(path),ROOT "career-%08lx.bak",(unsigned long)aliases.selected);
+        snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx.bak",(unsigned long)aliases.selected);
         raw=read_file(path,&bytes);ok=raw&&mw_career_load(&career,&career_pack,aliases.selected,raw,bytes);free(raw);
     }
     return ok;
@@ -1992,9 +2000,9 @@ static bool career_commit_profile(const MwCareerProfile *next)
     if(career_profile_blocked||career_save_blocked||!next||next->ledger.alias_id!=aliases.selected||
        !mw_career_profile_save(next,&career_sources,career_profile_save_bytes,sizeof(career_profile_save_bytes)))return false;
     char path[160],pending[160],backup[160];
-    snprintf(path,sizeof(path),ROOT "career-%08lx.nps",(unsigned long)aliases.selected);
-    snprintf(pending,sizeof(pending),ROOT "career-%08lx.nps.pending",(unsigned long)aliases.selected);
-    snprintf(backup,sizeof(backup),ROOT "career-%08lx.nps.bak",(unsigned long)aliases.selected);
+    snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx.nps",(unsigned long)aliases.selected);
+    snprintf(pending,sizeof(pending),SAVE_ROOT "career-%08lx.nps.pending",(unsigned long)aliases.selected);
+    snprintf(backup,sizeof(backup),SAVE_ROOT "career-%08lx.nps.bak",(unsigned long)aliases.selected);
     FILE *f=fopen(pending,"wb");if(!f)return false;
     bool ok=fwrite(career_profile_save_bytes,1,sizeof(career_profile_save_bytes),f)==sizeof(career_profile_save_bytes);
     if(fflush(f))ok=false;
@@ -2016,7 +2024,7 @@ static bool install_shop_package(const MwShopPrice *price)
             shop_performance_type,price->level,&career_trial,&prepared_performance))return false;
     uint32_t key;if(!source_player_physical(&key)||key!=prepared_performance.physical_key)return false;
     MwDrivingAppProfile memory_profile=performance_profile_view(&prepared_performance);
-    MwDrivingAppConfig config={.asset_root=ROOT,.physical_key=key,.entity_id=1,.collision=&collision_world,
+    MwDrivingAppConfig config={.asset_root=ASSET_BASE,.physical_key=key,.entity_id=1,.collision=&collision_world,
         .activation=&world_state,.limits={16384,1024,4096,16384,256},.vehicle_profile=&memory_profile};
     memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));
     MwDrivingApp *candidate=NULL;
@@ -2041,7 +2049,7 @@ static bool career_load_profile(void)
     if(!aliases.selected||career.phase!=MW_CAREER_FREE_ROAM||career.alias_id!=aliases.selected)return false;
     const char *suffixes[]={".nps",".nps.bak",".nps.pending"};bool found=false;
     for(unsigned i=0;i<3;i++){
-        char path[160];snprintf(path,sizeof(path),ROOT "career-%08lx%s",(unsigned long)aliases.selected,suffixes[i]);
+        char path[160];snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx%s",(unsigned long)aliases.selected,suffixes[i]);
         struct stat st;if(stat(path,&st)){if(errno!=ENOENT)career_profile_blocked=true;continue;}
         found=true;size_t bytes;void *raw=read_file(path,&bytes);
         bool valid=raw&&mw_career_profile_load(&career_verify,&career_sources,aliases.selected,raw,bytes);free(raw);
@@ -2063,7 +2071,7 @@ static bool career_load_profile(void)
        a fresh first-car balance. Preserve it until explicit migration exists. */
     const char *legacy[]={".ncl",".nrw",".ngr"};
     for(unsigned i=0;i<3;i++){
-        char path[160];struct stat st;snprintf(path,sizeof(path),ROOT "career-%08lx%s",(unsigned long)aliases.selected,legacy[i]);
+        char path[160];struct stat st;snprintf(path,sizeof(path),SAVE_ROOT "career-%08lx%s",(unsigned long)aliases.selected,legacy[i]);
         if(!stat(path,&st)||errno!=ENOENT){career_profile_blocked=true;frontend_notice="LEGACY PROFILE NEEDS MIGRATION";return false;}
     }
     /* Original StartNewCareer sets flag1. Opening does not set rap30-once0x10.
@@ -2274,7 +2282,7 @@ static MwNisVehicleBodyProfile *nis_body_profile(uint32_t key)
     for(unsigned i=0;i<nis_body_profile_count;i++)if(nis_body_profiles[i].physical_key==key)return nis_body_profiles+i;
     if(nis_body_profile_count==MW_OPENING_NIS_ACTORS)return NULL;
     MwNisVehicleBodyProfile *out=nis_body_profiles+nis_body_profile_count;
-    if(!mw_nis_vehicle_body_load(out,ROOT,key,error,sizeof(error)))return NULL;
+    if(!mw_nis_vehicle_body_load(out,ASSET_BASE,key,error,sizeof(error)))return NULL;
     nis_body_profile_count++;return out;
 }
 static bool nis_bind_actor(MwOpeningNisVehicleBinding *binding,unsigned slot,uintptr_t actor,uint32_t key)
@@ -2290,7 +2298,7 @@ static bool prepare_nis_vehicles(const char *name,DriveState *car,float height,f
 {
     uint32_t player_key;if(!source_player_physical(&player_key))return false;
     if(!source_player||source_player_key!=player_key){
-        MwDrivingAppConfig config={.asset_root=ROOT,.physical_key=player_key,.entity_id=1,
+        MwDrivingAppConfig config={.asset_root=ASSET_BASE,.physical_key=player_key,.entity_id=1,
             .collision=&collision_world,.activation=&world_state,.limits={16384,1024,4096,16384,256}};
         memcpy(config.viewer_origin,road.origin,sizeof(config.viewer_origin));MwDrivingApp *loaded=NULL;
         if(mw_driving_app_open(&loaded,&config,error,sizeof(error)))return false;
@@ -2568,6 +2576,15 @@ int main(void)
      * playable-frame-rate target assumes New 3DS speedup is enabled. */
     osSetSpeedupEnable(true);
     gfxInitDefault();gfxSet3D(false);consoleInit(GFX_BOTTOM,NULL);gfxSetDoubleBuffering(GFX_BOTTOM,false);
+#ifdef NFS_ROMFS
+    if(R_FAILED(romfsInit())){
+        printf("Cannot mount installed game data.\nPress START to exit.");
+        while(aptMainLoop()){hidScanInput();if(hidKeysDown()&KEY_START)break;gspWaitForVBlank();}
+        gfxExit();return 1;
+    }
+    mkdir("sdmc:/3ds",0777);
+    mkdir(SAVE_ROOT,0777);
+#endif
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);
     DriveState car;drive_reset(&car,road.spawn[0],road.spawn[2],road.heading);float height=road.spawn[1];bool edge=false;
@@ -2635,8 +2652,8 @@ int main(void)
             }
             if(original_menu_input){
                 (void)mw_frontend_original_select(original_menu,frontend_selected);
-                u32 previous_key=frontend_page==FE_ALIASES?(KEY_UP|KEY_CPAD_UP):(KEY_LEFT|KEY_CPAD_LEFT);
-                u32 next_key=frontend_page==FE_ALIASES?(KEY_DOWN|KEY_CPAD_DOWN):(KEY_RIGHT|KEY_CPAD_RIGHT);
+                u32 previous_key=(frontend_page==FE_ALIASES||frontend_page==FE_DELETE)?(KEY_UP|KEY_CPAD_UP):(KEY_LEFT|KEY_CPAD_LEFT);
+                u32 next_key=(frontend_page==FE_ALIASES||frontend_page==FE_DELETE)?(KEY_DOWN|KEY_CPAD_DOWN):(KEY_RIGHT|KEY_CPAD_RIGHT);
                 if(down&previous_key)(void)mw_frontend_original_move(original_menu,-1);
                 if(down&next_key)(void)mw_frontend_original_move(original_menu,1);
                 frontend_selected=mw_frontend_original_selected(original_menu);
@@ -3002,13 +3019,13 @@ int main(void)
         if(original_title_enabled&&screen==MENU&&frontend_page==FE_TITLE&&
            !mw_frontend_original_step(original_title,dt)){
             original_title_enabled=false;original_title_available=false;
-            FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+            FILE *diagnostic=fopen(SAVE_ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_title));fclose(diagnostic);}
         }
         if(original_menu_active(screen)){
             if(!mw_frontend_original_step(original_menu,dt)){
                 original_menu_enabled=false;*original_menu_availability(original_menu_page)=false;
-                FILE *diagnostic=fopen(ROOT "frontend-load-error.txt","wb");
+                FILE *diagnostic=fopen(SAVE_ROOT "frontend-load-error.txt","wb");
                 if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_menu));fclose(diagnostic);}
             }
             play_original_menu_sounds();
@@ -3332,14 +3349,14 @@ int main(void)
         if(qa_now-qa_last_trace>=500){
             qa_last_trace=qa_now;StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
 #ifdef NFS_QA_SHADOW
-            FILE *control=fopen(ROOT "qa-shadow-mode.txt","r");
+            FILE *control=fopen(SAVE_ROOT "qa-shadow-mode.txt","r");
             if(control){unsigned mode;if(fscanf(control,"%u",&mode)==1&&mode<32)mw_shadow_diagnostic_mode=mode;fclose(control);}
 #endif
             float visual_ms=0;
 #if defined(NFS_ORIGINAL_VISUAL_REFERENCE) || defined(NFS_ORIGINAL_VISUAL_GPU)
             visual_ms=visual_reference.milliseconds;
 #endif
-            FILE *trace=fopen(ROOT "qa-cinematic.log","a");
+            FILE *trace=fopen(SAVE_ROOT "qa-cinematic.log","a");
             if(trace){
                 fprintf(trace,"%llu screen=%d phase=%d frame=%d blocked=%d nis=%d result=%d objects=%lu runs=%lu tris=%lu car=%.3f,%.3f,%.3f eye=%.3f,%.3f,%.3f at=%.3f,%.3f,%.3f up=%.3f,%.3f,%.3f fov=%.3f visual_ms=%.3f detail=%s error=%s\n",
                     qa_now,(int)screen,(int)career.phase,stream_has_frame,stream_blocked,nis_camera_ready,(int)stats.result,
@@ -3349,7 +3366,7 @@ int main(void)
                 fclose(trace);
             }
 #ifdef NFS_ORIGINAL_AMBIENT_SHADOW
-            trace=fopen(ROOT "qa-shadow.log","a");
+            trace=fopen(SAVE_ROOT "qa-shadow.log","a");
             if(trace){
                 fprintf(trace,"%llu ready=%d model=%s admitted=%d strips=%u queries=%u rgba=%08lx height=%.6f altitude=%.6f\n",
                     qa_now,player_shadow.model_ready,player_shadow.model_id,player_shadow.ground_admitted,
@@ -3358,7 +3375,7 @@ int main(void)
                 fclose(trace);
             }
 #ifdef NFS_ORIGINAL_PROJECTED_SHADOW
-            trace=fopen(ROOT "qa-projected-shadow.log","a");
+            trace=fopen(SAVE_ROOT "qa-projected-shadow.log","a");
             if(trace){
                 const MwOriginalProjectedShadowGeometry *g=player_projected_shadow.geometry+player_projected_shadow.current;
                 fprintf(trace,"%llu ready=%d visible=%d tick=%llu app_tick=%llu strips=%u vertices=%u hull=%u queries=%u rgba=%08lx\n",
@@ -3378,7 +3395,7 @@ int main(void)
         if(!stream_blocked)map_failure_logged=false;
         else if(!map_failure_logged){
             map_failure_logged=true;
-            FILE *log=fopen(ROOT "map-load-error.txt","w");
+            FILE *log=fopen(SAVE_ROOT "map-load-error.txt","w");
             if(log){
                 StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
                 fprintf(log,"v0.18 map diagnostics 20261210\nreason=%s\nscreen=%d bin=%u event=%08lx\n"
@@ -3511,5 +3528,9 @@ int main(void)
     if (world_program_ready) shaderProgramFree(&world_program);
     if (shader) DVLB_Free(shader);
     if (world_shader) DVLB_Free(world_shader);
-    mw_ui_assets_free(ui_assets);gfxExit();return 0;
+    mw_ui_assets_free(ui_assets);
+#ifdef NFS_ROMFS
+    romfsExit();
+#endif
+    gfxExit();return 0;
 }

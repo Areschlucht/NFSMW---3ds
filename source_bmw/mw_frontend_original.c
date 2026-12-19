@@ -5,6 +5,7 @@
 #include "mw_feng_quad.h"
 #include "mw_feng_text.h"
 #include "mw_feng_language.h"
+#include "mw_memcard_locale.h"
 #include "world_vertex.h"
 #include <3ds.h>
 #include <math.h>
@@ -22,12 +23,12 @@ typedef struct {uint32_t key,source_blend,alpha_usage;C3D_Tex texture;MwFengFont
 typedef struct {uint32_t message,target;int origin;} Message;
 typedef struct {unsigned first,count,texture;} Batch;
 struct MwFrontendOriginal {
-    char directory[384],error[160];unsigned char *package_bytes,*math_bytes,*language_bytes;
-    MwFengPackage package;MwFengMathPack math_pack;MwFengKeyMath math;MwFengLanguage language;
+    char directory[384],error[160];unsigned char *package_bytes,*math_bytes,*language_bytes,*card_locale_bytes;
+    MwFengPackage package;MwFengMathPack math_pack;MwFengKeyMath math;MwFengLanguage language;MwMemcardLocale card_locale;
     Node *nodes;Resource resources[MAX_RESOURCES];unsigned resource_count,texture_count;
     unsigned char staging[4096];MwFengKey keys[256];MwFengStateScratch scratch;
     Message messages[MAX_MESSAGES];unsigned queued;bool can_continue,input_enabled,failed;
-    bool main_menu,profile_manager,alias_list,pending_accept,pending_back,action_ready;
+    bool main_menu,profile_manager,alias_list,card_dialog,card_choice_captured,card_has_button,pending_accept,pending_back,action_ready;
     unsigned selection,choice_count,list_first;
     char alias_names[16][32];
     float scrollbar_top,scrollbar_height;
@@ -87,6 +88,14 @@ static bool literal_text(MwFrontendOriginal*s,uint32_t hash,const char *text){
         if(mw_feng_object_tag(&n->object,"Sb",&capacity)&&capacity.bytes==4){uint32_t count=word(capacity.data);if(count&&visible>=count)visible=count-1;}
         for(size_t c=0;c<visible;c++)n->text[c]=(unsigned char)text[c];
         n->text[visible]=0;n->text_length=visible;n->player.flags=mw_feng_text_literal_flags(n->player.flags);n->object.flags=n->player.flags;
+    }return true;
+}
+static bool literal_wide(MwFrontendOriginal*s,uint32_t hash,const uint16_t *text,size_t length){
+    if(!text||length>=1024)return false;
+    int at=find_hash(s,hash);if(at<0)return true;
+    for(uint32_t i=0;i<s->package.object_count;i++)if(below(s,i,(unsigned)at)&&s->nodes[i].object.type==2){
+        Node*n=s->nodes+i;memcpy(n->text,text,length*sizeof *text);n->text[length]=0;n->text_length=length;
+        n->player.flags=mw_feng_text_literal_flags(n->player.flags);n->object.flags=n->player.flags;
     }return true;
 }
 static bool image_texture(MwFrontendOriginal*s,unsigned at,uint32_t key){
@@ -149,6 +158,7 @@ static bool enqueue(MwFrontendOriginal*s,uint32_t message,uint32_t target,int or
 static bool sound_event(MwFrontendOriginal*s,uint32_t hash){if(s->sound_count==32)return fail(s,"Original frontend sound queue full",hash);s->sound_events[s->sound_count++]=hash;return true;}
 typedef struct {MwFrontendOriginal*s;int object;} Dispatch;
 static bool game_message(MwFrontendOriginal*,uint32_t,int);
+static bool card_select(MwFrontendOriginal*,unsigned);
 static bool current_script(void *context,uint32_t *id){Dispatch*d=context;if(d->object<0)return false;*id=d->s->nodes[d->object].player.script_id;return true;}
 static bool command(void *context,const MwFengCommand*c){
     Dispatch*d=context;MwFrontendOriginal*s=d->s;
@@ -161,6 +171,12 @@ static bool command(void *context,const MwFengCommand*c){
         if(s->main_menu&&(c->parameter==0x48122792u||c->parameter==0x4ac5e165u)&&!s->scroller.changed)return true;
         return sound_event(s,c->parameter);
     }
+    if(c->id==256&&s->card_dialog){
+        if(!c->parameter){s->card_has_button=false;return true;}
+        int at=find_guid(s,c->parameter);if(at<0)return true;
+        for(unsigned i=0;i<s->choice_count;i++)if(s->nodes[at].object.name_hash==0xb8a7c6ccu+i)return card_select(s,i);
+        return true;
+    }
     if(c->id==257){s->input_enabled=c->parameter==1;return true;}
     return fail(s,"Unbound original frontend controller command",c->id);
 }
@@ -170,6 +186,14 @@ static bool response(MwFrontendOriginal*s,int index,uint32_t message){
     if(!ok)return fail(s,"Invalid original response table",message);
     if(!mw_feng_response_find(&table,message,&r))return true;
     return mw_feng_response_dispatch(&r,current_script,command,&d)==MW_FENG_MESSAGES_OK;
+}
+static bool card_select(MwFrontendOriginal*s,unsigned selected){
+    if(selected>=s->choice_count)return true;
+    int next=find_hash(s,0xb8a7c6ccu+selected);if(next<0)return false;
+    Node*n=s->nodes+next;if(n->object.flags&0x04000001u)return true;
+    int previous=find_hash(s,0xb8a7c6ccu+s->selection);
+    if(previous>=0&&!enqueue(s,0x55d1e635,s->nodes[previous].object.guid,previous))return false;
+    s->selection=selected;s->card_has_button=true;return enqueue(s,0xabc08912,n->object.guid,next);
 }
 static bool refresh_header(MwFrontendOriginal*s){
     static const uint32_t labels[]={0x5815a2b5,0xcc8cb746,0x54020a7a,0x1afd5be6,0xbcb18f38,0x19a8c0af};
@@ -193,6 +217,22 @@ static bool focus(MwFrontendOriginal*s,unsigned old,unsigned selected){
 }
 static bool game_message(MwFrontendOriginal*s,uint32_t message,int origin){
     if(message==0x35f8620bu){s->can_continue=true;if(s->alias_list&&!alias_row_script(s,s->selection-s->list_first,0x249db7b7))return false;if(s->scroller_ready)s->scroller.delay=false;return true;}
+    if(s->card_dialog){
+        if(message==0x72619778u||message==0x911c0a4bu){
+            if(!s->input_enabled||s->pending_accept)return true;
+            unsigned next=s->selection;
+            if(message==0x72619778u){if(next)next--;}else if(next+1<s->choice_count)next++;
+            return next==s->selection||card_select(s,next);
+        }
+        if(message==0xc502df5du||message==0x0c407210u){
+            int selected=find_hash(s,0xb8a7c6ccu+s->selection);
+            if(origin==selected&&s->pending_accept){
+                if(message==0xc502df5du)s->card_choice_captured=true;
+                else if(s->card_choice_captured)s->action_ready=true;
+            }return true;
+        }
+        if(message==0x84378befu||message==0xe1fde1d1u)return true;
+    }
     if(s->alias_list){
         if(message==0x72619778u||message==0x911c0a4bu){
             if(!s->input_enabled||s->pending_accept)return true;
@@ -356,32 +396,74 @@ MwFrontendOriginal *mw_frontend_original_open_alias_list(const char *directory,c
     return s;
 bad:snprintf(open_error,sizeof open_error,"Alias list: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
 }
+MwFrontendOriginal *mw_frontend_original_open_delete(const char *directory){
+    MwFrontendOriginal*s=open_package(directory,"MC_Main_GC.fng",false);if(!s)return NULL;
+    s->card_dialog=true;s->choice_count=2;s->selection=0;
+    size_t bytes;s->card_locale_bytes=file(s,"card-english.loc",&bytes);
+    if(!s->card_locale_bytes||!mw_memcard_locale_open(&s->card_locale,s->card_locale_bytes,bytes))goto bad;
+    uint16_t text[1024];size_t length;
+    if(!mw_memcard_locale_copy(&s->card_locale,37,text,1024,&length)||!literal_wide(s,0x1e2640fa,text,length))goto bad;
+    int body=find_hash(s,0x1e2640fa);if(body<0)goto bad;
+    s->nodes[body].player.flags&=~0x200u;s->nodes[body].object.flags=s->nodes[body].player.flags;
+    unsigned font=s->nodes[body].object.resource_index;MwFengFontInfo info;
+    if(font>=s->resource_count||!mw_feng_font_info(&s->resources[font].font,&info))goto bad;
+    float measure=(float)length*(float)info.height;
+    if(!enqueue(s,measure<2200?0x79b0c1c7:measure<4400?0xa13adcaf:0x792bc959,0,-1))goto bad;
+    for(unsigned i=0;i<3;i++){
+        /* Keep these as scalar GUIDs: GCC can bias an indexed table by the
+           button GUID induction variable, producing an address whose high
+           nibble cannot be represented by a 3DSX absolute relocation. */
+        uint32_t label=i==0?0xf9363f30:i==1?0xfb8b67d1:0xfde09072;
+        int button=find_hash(s,0xb8a7c6ccu+i);if(button<0)goto bad;
+        if(i<2){
+            if(!mw_memcard_locale_copy(&s->card_locale,i?9:5,text,1024,&length)||!literal_wide(s,label,text,length))goto bad;
+            visibility(s,label,true);visibility_at(s,(unsigned)button,true);
+            s->nodes[button].player.flags&=~0x04000000u;
+            if(!script_hash(s,0x57689fdd,0xde6eff34))goto bad;
+        }else{
+            visibility(s,label,false);visibility_at(s,(unsigned)button,false);s->nodes[button].player.flags|=0x04000000u;
+        }
+        s->nodes[button].object.flags=s->nodes[button].player.flags;
+    }
+    if(!language_hash(s,0x42adb44c,0x774e4dd9)||!script_hash(s,0x47ff4e7c,0xe18da018))goto bad;
+    const uint32_t icons[]={0x0d4f4069,0xfac88427};
+    for(unsigned i=0;i<2;i++){int at=find_hash(s,icons[i]);if(at>=0&&!image_texture(s,(unsigned)at,0x6948e2b3))goto bad;}
+    if(!card_select(s,0)||!enqueue(s,0xc0f2ae7c,0,-1)||!enqueue(s,0x71fd0f10,0,-1)||!enqueue(s,0x0d9b1c5f,0,-1)||!enqueue(s,0x6d396b10,0,-1)||!dispatch(s))goto bad;
+    return s;
+bad:snprintf(open_error,sizeof open_error,"Delete dialog: %.140s",mw_frontend_original_error(s));mw_frontend_original_close(s);return NULL;
+}
 bool mw_frontend_original_back(MwFrontendOriginal*s){
     if(!s||s->failed||(!s->profile_manager&&!s->alias_list)||!s->input_enabled||s->pending_accept)return false;
     return enqueue(s,0x911ab364,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_move(MwFrontendOriginal*s,int direction){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||(direction!=-1&&direction!=1))return false;
-    uint32_t message=s->alias_list?(direction<0?0x72619778:0x911c0a4b):(direction<0?0x9120409e:0xb5971bf1);
+    uint32_t message=(s->alias_list||s->card_dialog)?(direction<0?0x72619778:0x911c0a4b):(direction<0?0x9120409e:0xb5971bf1);
     return enqueue(s,message,0,-1)&&dispatch(s);
 }
 bool mw_frontend_original_select(MwFrontendOriginal*s,unsigned selected){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept||selected>=s->choice_count)return false;
+    if(s->card_dialog){unsigned visual=selected?0:1;return visual==s->selection?true:card_select(s,visual)&&dispatch(s);}
     if(s->alias_list)return select_alias_row(s,selected);
     unsigned old=s->selection;if(old==selected)return true;
     if(!mw_feng_scroller_select(&s->scroller,selected))return false;
     s->selection=selected;return focus(s,old,selected)&&refresh_header(s)&&dispatch(s);
 }
-unsigned mw_frontend_original_selected(const MwFrontendOriginal*s){return s?s->selection:0;}
+unsigned mw_frontend_original_selected(const MwFrontendOriginal*s){return !s?0:s->card_dialog?(s->selection?0:1):s->selection;}
 bool mw_frontend_original_accept(MwFrontendOriginal*s){
     if(!s||s->failed||!s->main_menu||!s->input_enabled||s->pending_accept)return false;
+    if(s->card_dialog){
+        if(!s->card_has_button)return false;
+        int at=find_hash(s,0xb8a7c6ccu+s->selection);if(at<0)return false;
+        s->pending_accept=true;return enqueue(s,0x0c407210,s->nodes[at].object.guid,at)&&dispatch(s);
+    }
     if(s->alias_list)return enqueue(s,0x406415e3,0,-1)&&dispatch(s);
     int index=find_hash(s,0x4b4e388au+s->selection);
     return index>=0&&enqueue(s,0x0c407210,s->nodes[index].object.guid,index)&&dispatch(s);
 }
 bool mw_frontend_original_take_action(MwFrontendOriginal*s,unsigned*selected){
     if(!s||s->failed||!selected||!s->action_ready)return false;
-    *selected=s->pending_back?UINT32_MAX:s->selection;s->action_ready=false;return true;
+    *selected=s->pending_back?UINT32_MAX:mw_frontend_original_selected(s);s->action_ready=false;return true;
 }
 bool mw_frontend_original_take_sound(MwFrontendOriginal*s,uint32_t*hash){
     if(!s||!hash||!s->sound_count)return false;
@@ -391,7 +473,7 @@ void mw_frontend_original_close(MwFrontendOriginal*s){if(!s)return;
     /* Unit0 supports an empty binding in the pinned SDK. Do not retain a
      * context pointer into a texture object whose owning scene is freed. */
     if(s->texture_count)C3D_TexBind(0,NULL);
-    for(unsigned i=0;i<MAX_RESOURCES;i++){if(s->resources[i].loaded)C3D_TexDelete(&s->resources[i].texture);free(s->resources[i].font_bytes);}if(s->nodes)for(uint32_t i=0;i<s->package.object_count;i++){free(s->nodes[i].state);free(s->nodes[i].text);}free(s->nodes);if(s->vertices)linearFree(s->vertices);free(s->package_bytes);free(s->math_bytes);free(s->language_bytes);free(s);}
+    for(unsigned i=0;i<MAX_RESOURCES;i++){if(s->resources[i].loaded)C3D_TexDelete(&s->resources[i].texture);free(s->resources[i].font_bytes);}if(s->nodes)for(uint32_t i=0;i<s->package.object_count;i++){free(s->nodes[i].state);free(s->nodes[i].text);}free(s->nodes);if(s->vertices)linearFree(s->vertices);free(s->package_bytes);free(s->math_bytes);free(s->language_bytes);free(s->card_locale_bytes);free(s);}
 bool mw_frontend_original_step(MwFrontendOriginal*s,float seconds){
     if(!s||s->failed||!isfinite(seconds)||seconds<0||seconds>1)return false;
     int32_t delta=(int32_t)(seconds*1200.f);

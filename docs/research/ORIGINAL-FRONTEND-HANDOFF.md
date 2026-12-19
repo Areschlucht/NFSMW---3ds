@@ -370,3 +370,18 @@ keeps all previous download routes; the old alias container is stopped/preserved
 for rollback. No environment configuration was published. Entire update HTTP
 payload SHA and full-install first/last HTTP206ranges were checked successfully.
 The configured owner-only preview is temporary and depends on this environment.
+
+## Single-file CIA builds
+
+Run `bash tools/build_rockport_cia.sh` after staging the private runtime.
+Use makerom 0.19.0, bannertool 1.2.3 and Pillow. Set NFSMW_RSF to a local
+copy of https://raw.githubusercontent.com/astronautlevel2/Anemone3DS/master/meta/app.rsf
+(SHA256 6a05895d8dcb266c0227b183de0e719306fde1f72ef52a5ead50386f8bbbf142).
+Only the CIA in dist is for installation. The intermediate 3DSX lacks RomFS.
+The development title ID is 000400000E7A3900. Keep it stable for updates.
+Saves and diagnostics still live in sdmc:/3ds/nfsmw-rockport/.
+The HOME Menu uses the supplied logo and a short engine sample.
+
+The internal delete screen uses the original memory card locale bank.
+The first choice cancels. The native operation waits until the button
+animation finishes, though the original script sends its reply at time zero.

@@ -13,6 +13,9 @@ MwFrontendOriginal *mw_frontend_original_open_main(const char *directory,unsigne
 MwFrontendOriginal *mw_frontend_original_open_profiles(const char *directory,unsigned selected,const char *alias);
 /* Names are copied; count1..16 is the native SD alias capacity. */
 MwFrontendOriginal *mw_frontend_original_open_alias_list(const char *directory,const char *const *names,unsigned count,bool deletion);
+/* Delete prompt uses original GC locale choices: first safely cancels,
+ * second confirms. Public selection/action retains native0=delete/1=cancel. */
+MwFrontendOriginal *mw_frontend_original_open_delete(const char *directory);
 /* Profile Back follows its authored delay. take_action returns UINT32_MAX
  * for that completed Back notification; normal actions return option indices. */
 bool mw_frontend_original_back(MwFrontendOriginal *);

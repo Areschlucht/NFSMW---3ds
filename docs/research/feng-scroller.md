@@ -7,6 +7,14 @@ the supplied `option_N` image objects and their original textures, reads the
 live initialized `OPTION_MASTER` center, and supplies each slot's original
 width/height in source option order.
 
+The center provider is an important recovered-source correction. The shipped
+constructor at `80172510` saves argument r5 (the `master` string) into r29,
+then hashes/finds/reads/hides that object at `80172628..80172658`. The caller
+passes `OPTION_MASTER`. The recovered C++ instead names `ICON_SCROLL_REGION`
+in that block; using that source expression shifts the layout and leaves the
+master template visible. The numeric helper takes explicit center coordinates
+so that source-provider correction requires no invented geometry change.
+
 The original constructor uses a 350-unit viewport, spacing -5, four bookends,
 a 0.2-second cubic channel in mode zero, white idle color, transparent-white
 fade color and nine screen-tick fade steps. These constants come from original
