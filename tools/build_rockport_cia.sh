@@ -10,7 +10,7 @@ if [[ -z "${NFSMW_INGAMEA:-}" ]]; then
     NFSMW_INGAMEA="${candidates[0]}"
 fi
 python3 tools/build_live_minimap.py "$research/remaining-game-files/ZZDATA1.BIN.part02.bin" \
-    "$research/v018-decoded/GLOBAL-GLOBALB_VM_NGC.BUN" "$NFSMW_INGAMEA" dist/minimap.nmm
+    "$research/v018-decoded/GLOBAL-GLOBALB_VM_NGC.BUN" "$NFSMW_INGAMEA" "$research/pursuit-progress/owner.npo" dist/minimap.nmm
 python3 tools/package_rockport_cia.py --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \
     --elf nfsmw-cia.elf --rsf "$NFSMW_RSF" \

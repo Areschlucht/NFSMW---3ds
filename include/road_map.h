@@ -2,7 +2,7 @@
 #define ROAD_MAP_H
 #include "road_contact.h"
 typedef struct {
-    const unsigned char *mask,*palette,*atlas;
+    const unsigned char *mask,*palette,*atlas,*flame,*heat_profile;
     float west,south,width;
 } LiveMap;
 typedef struct { float x,y,right,forward; } LiveMapView;

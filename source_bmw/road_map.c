@@ -125,7 +125,10 @@ bool road_map_blit565(const unsigned char *rgb,unsigned width,unsigned height,un
 
 bool live_map_open(LiveMap *out,const unsigned char *data,size_t bytes)
 {
-    if(!out||!data||bytes!=20+128*128+768+512*1024+2048||memcmp(data,"NMM1",4))return false;
+    const size_t base=20+128*128+768+512*1024+2048;
+    if(!out||!data)return false;
+    bool heat=bytes==base+1024+2896&&!memcmp(data,"NMM2",4);
+    if(!heat&&(bytes!=base||memcmp(data,"NMM1",4)))return false;
     uint32_t expected,crc=~0u;
     memcpy(&expected,data+4,4);
     for(size_t i=8;i<bytes;i++){
@@ -134,6 +137,7 @@ bool live_map_open(LiveMap *out,const unsigned char *data,size_t bytes)
     }
     if(~crc!=expected)return false;
     LiveMap m={.mask=data+20,.palette=data+20+16384,.atlas=data+20+16384+768};
+    if(heat){m.flame=data+base;m.heat_profile=m.flame+1024;}
     memcpy(&m.west,data+8,4);memcpy(&m.south,data+12,4);memcpy(&m.width,data+16,4);
     if(!(m.width>1&&m.width<100000&&fabsf(m.west)<100000&&fabsf(m.south)<100000))return false;
     *out=m;return true;
@@ -197,7 +201,8 @@ void live_map_actor(const LiveMap *m,const LiveMapView *v,const RoadWorld *world
         unsigned a=opacity*src[3]/255;
         for(int channel=0;channel<3;channel++){
             unsigned value=src[channel];
-            if(role==LIVE_RIVAL&&channel)value=value*(channel==1?3:1)/4;
+            if(role==LIVE_PLAYER&&channel)value=value*(channel==1?186:94)/255;
+            if(role==LIVE_RIVAL&&channel!=1)value=value*(channel==0?175:25)/255;
             dst[channel]=(value*a+dst[channel]*(255-a)+127)/255;
         }
     }

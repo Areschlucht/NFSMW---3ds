@@ -51,6 +51,7 @@
 #include "mw_opening_actors.h"
 #include "mw_opponent_selection.h"
 #include "mw_pursuit_progress.h"
+#include "mw_pursuit_owner.h"
 #include "mw_ai_race_potentials.h"
 #include "mw_race_frame.h"
 #include "mw_story_audio.h"
@@ -354,6 +355,23 @@ static RoadWorld road;
 static WheelRig wheel_rig;
 static RoadMap navigation;
 static LiveMap live_map;
+static MwPursuitOwnerPack heat_profiles;
+static float pursuit_heat=1;
+static void update_pursuit_heat(float seconds)
+{
+    const MwPursuit *p=&opening_actors.pursuit;
+    static uint32_t previous_event;
+    if(!opening_actors.running||!p->pursuit_active||p->event!=previous_event)pursuit_heat=1;
+    previous_event=p->event;
+    if(!opening_actors.running||!p->pursuit_active||!heat_profiles.data)return;
+    MwPursuitOwnerLevel level;unsigned index,bin=career_current_bin();
+    if(!mw_pursuit_owner_select(&heat_profiles,heat_profiles.escalation_key,pursuit_heat,true,false,&level,&index))return;
+    /* Display only. The opening uses the first career time scale. Clamp
+       to available profile rows until event-specific caps are bound. */
+    unsigned slot=bin>0&&bin<=15?bin-1:14;
+    (void)mw_pursuit_owner_heat(pursuit_heat,seconds,level.heat_divisor,level.source_heat_time[slot],
+                                1,(float)heat_profiles.race_count,&pursuit_heat);
+}
 static unsigned char *live_map_bytes;
 static unsigned navigation_scale=1;
 static bool inbox_from_drive;
@@ -1203,6 +1221,7 @@ static bool initialize(void)
     if(live_map_bytes&&!live_map_open(&live_map,live_map_bytes,size)){
         free(live_map_bytes);live_map_bytes=NULL;
     }
+    if(live_map.heat_profile)(void)mw_pursuit_owner_pack_open(&heat_profiles,live_map.heat_profile,2896);
     destination_icon_bytes=read_file(ROOT "destination-icons.nfi",&size);
     if(!destination_icon_bytes||!mw_destination_icons_open(&destination_icons,destination_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate destination-icons.nfi");return false;}
     for(unsigned i=0;i<5;i++){
@@ -1855,7 +1874,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
     if (screen==DRIVE && !edge && road_edge_ahead(&road,car,height))
         ui.road_status=car->speed<0?MW_UI_EDGE_BEHIND:MW_UI_EDGE_AHEAD;
 #endif
-    ui.car_name=active_car_name;ui.map_mask=live_map.mask;ui.map_heading=car->heading;
+    ui.car_name=active_car_name;ui.map_mask=live_map.mask;ui.heat_icon=live_map.flame;ui.heat=pursuit_heat;
     if(screen==MENU)frontend_model(&ui);
     if(screen==DRIVE)ui.audio_status=story_audio.active?"PHONE CALL":music_failed||mw_game_audio_muted(&game_audio)?"AUDIO UNAVAILABLE":mw_game_audio_issued(&game_audio)?"DOWN: NEXT MUSIC TRACK":NULL;
     if(screen==MOVIE)ui.movie_muted=cinema.audio.muted_fallback;
@@ -3552,6 +3571,11 @@ int main(void)
             menu_moving=frontend_icons();
             menu_motion_start=now;
         }
+        if(advance_drive
+#ifdef NFS_STREAMED_WORLD
+           &&stream_has_frame&&!stream_blocked
+#endif
+        )update_pursuit_heat(dt);
         if (!cinematic_fullscreen(screen)&&(menu_moving || before!=screen || ui_changed || (screen==MENU && down) ||
             ((screen==DRIVE||screen==NIS) && (now-last_status>=200 || (down&KEY_X))))) {
             MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,held);

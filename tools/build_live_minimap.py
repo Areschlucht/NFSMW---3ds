@@ -10,7 +10,7 @@ from frontend_flow_inventory import frontend_jdlz
 from nfs_tpk import parse
 
 
-def build(archive, globalb, ingame):
+def build(archive, globalb, ingame, owner):
     with archive.open('rb') as f:
         f.seek(9054208)
         block = f.read(126688)
@@ -47,12 +47,19 @@ def build(archive, globalb, ingame):
     indexed = atlas.quantize(colors=256, dither=Image.Dither.NONE)
     palette = bytes(indexed.getpalette()).ljust(768,b'\0')
     payload = calibration + mask['rgba'][3::4] + palette + indexed.tobytes() + arrows
-    return b'NMM1' + struct.pack('<I', zlib.crc32(payload)) + payload
+    flame = hud['c30ea0a9']
+    profile = owner.read_bytes()
+    if (flame['name'],flame['width'],flame['height']) != ('HEAT_ICON',16,16):
+        raise ValueError('Unexpected heat icon')
+    if hashlib.sha256(profile).hexdigest() != '65c4a4a6dd8b7383cf0fe612bd12a299f0803b89faf8bfc15cf4b3eb59e2a9a0':
+        raise ValueError('Invalid pursuit profile')
+    payload += flame['rgba'] + profile
+    return b'NMM2' + struct.pack('<I', zlib.crc32(payload)) + payload
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('archive','globalb','ingame','output'):
+    for name in ('archive','globalb','ingame','owner','output'):
         parser.add_argument(name,type=Path)
     args = parser.parse_args()
-    args.output.write_bytes(build(args.archive,args.globalb,args.ingame))
+    args.output.write_bytes(build(args.archive,args.globalb,args.ingame,args.owner))

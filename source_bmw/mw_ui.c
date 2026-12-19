@@ -312,6 +312,27 @@ static void menu_backdrop(unsigned char *fb,const unsigned char *art)
         pixel(fb,x,y,(r<<11)|(g<<5)|b);
     }
 }
+/* Fit the reference HUD's dark bezel and ten translucent sectors to
+   the 128px map. Fold each quadrant to measure the two interior seams
+   against rays at 36 and 72 degrees, without per-pixel trigonometry. */
+static void minimap_rim(unsigned char *fb,int cx,int cy,float progress)
+{
+    for(int y=-68;y<68;y++)for(int x=-68;x<68;x++){
+        int u=abs(2*x+1),v=abs(2*y+1),r2=u*u+v*v;
+        if(r2<116*116||r2>=136*136)continue;
+        float radius=.5f*sqrtf((float)r2);
+        unsigned coverage=(unsigned)(255*fminf(1,fminf(radius-58,68-radius)));
+        bool gap=v<=2||abs(588*u-809*v)<1800||abs(951*u-309*v)<1800;
+        unsigned gray=gap?0:(unsigned)(90*fminf(1,fmaxf(0,radius-63)));
+        unsigned color=((gray>>3)<<11)|((gray>>2)<<5)|(gray>>3);
+        if(progress>0&&!gap&&radius>=64){
+            float turn=atan2f(y+.5f,x+.5f)+2.35619449f;
+            if(turn<0)turn+=6.28318531f;
+            if(turn<progress*6.28318531f)color=0xfdcb;
+        }
+        blend(fb,cx+x,cy+y,color,coverage*(radius<63?248:195)/255);
+    }
+}
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
@@ -420,10 +441,17 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
                 unsigned c=((unsigned)(p[0]>>3)<<11)|((unsigned)(p[1]>>2)<<5)|(p[2]>>3);
                 blend(fb,(int)x+135,(int)y+36,c,alpha);
             }
-            if(m->map_mask&&isfinite(m->map_heading)){
-                int nx=207-(int)lroundf(51*sinf(m->map_heading));
-                int ny=94+(int)lroundf(51*cosf(m->map_heading));
-                text(c,nx+1,ny+1,"N",1,0);text(c,nx,ny,"N",1,TEXT);
+            float heat=isfinite(m->heat)?fminf(10,fmaxf(1,m->heat)):1;
+            minimap_rim(fb,211,100,heat-floorf(heat));
+            if(m->heat_icon){
+                for(int y=0;y<16;y++)for(int x=0;x<16;x++){
+                    const unsigned char *src=m->heat_icon+4*(y*16+x);
+                    unsigned v=src[0];
+                    unsigned color=((v>>3)<<11)|(((v*186/255)>>2)<<5)|((v*94/255)>>3);
+                    blend(fb,139+x,31+y,color,src[3]);
+                }
+                char multiplier[8];snprintf(multiplier,sizeof(multiplier),"x%u",(unsigned)heat);
+                text(c,156,32,multiplier,1,0);text(c,155,31,multiplier,1,0xfdcb);
             }
         } else text(c,140,94,"MAP UNAVAILABLE",1,MUTED);
         static const char *messages[]={"COLONIAL - LOADED ROAD","ROAD EDGE AHEAD","ROAD EDGE BEHIND","EDGE REACHED - REVERSE OR RESET","MAP LOAD FAILED - X RESET","LOADING ORIGINAL ROCKPORT"};

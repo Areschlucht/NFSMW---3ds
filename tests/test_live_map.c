@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 static unsigned char *read_bytes(const char *file,size_t *n)
@@ -46,8 +47,26 @@ int main(int argc,char **argv)
         assert(!live_map_point(&view,view.x+30000,view.y,&x,&y));
         live_map_actor(&m,&view,&road,&car,car.heading,LIVE_PLAYER,rgb,sizeof(rgb));
         assert(rgb[(64*152+76)*3]>128);
-        MwUiModel model={.mode=MW_UI_DRIVE,.assets=assets,.map_mask=m.mask,.map_heading=car.heading,.streamed_map=true};
+        MwUiModel model={.mode=MW_UI_DRIVE,.assets=assets,.map_mask=m.mask,.heat_icon=m.flame,.heat=1,.streamed_map=true};
         assert(mw_ui_render(fb,sizeof(fb),&model,rgb));
+        /* Black inner rim and a brighter sector, away from a seam. */
+        unsigned inner=2*((211+43)*240+239-(100+43));
+        unsigned outer=2*((211+46)*240+239-(100+46));
+        assert(fb[inner+1]<16&&fb[outer+1]>fb[inner+1]);
+        if(m.flame){
+            unsigned char pursuit[MW_UI_BYTES];
+            model.heat=2.5f;
+            assert(mw_ui_render(pursuit,sizeof(pursuit),&model,rgb));
+            unsigned rim_changes=0,label_changes=0;
+            for(int i=0;i<320;i++)for(int j=0;j<240;j++){
+                unsigned k=2*(i*240+239-j);
+                if(!memcmp(fb+k,pursuit+k,2))continue;
+                int dx=i-211,dy=j-100;
+                assert(dx*dx+dy*dy>60*60);
+                if(j<45&&i<175)label_changes++;else rim_changes++;
+            }
+            assert(rim_changes>100&&label_changes>0);
+        }
         char name[256];snprintf(name,sizeof(name),"%s%u.ppm",argv[4],zoom);
         FILE *f=fopen(name,"wb");assert(f);fprintf(f,"P6\n320 240\n255\n");
         for(unsigned j=0;j<240;j++)for(unsigned i=0;i<320;i++){
