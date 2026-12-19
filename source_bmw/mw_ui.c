@@ -295,6 +295,22 @@ static void menu_backdrop(unsigned char *fb,const unsigned char *art)
     /* Cache once at asset load. Animated menus only copy the finished art. */
     for(int x=0;x<320;x++)soften_line(fb+x*480,240,2);
     for(int y=0;y<240;y++)soften_line(fb+y*2,320,480);
+    /* Broad overhead light behind the buttons, falling off at the edges. */
+    for(int x=0;x<320;x++)for(int y=0;y<240;y++){
+        int dx=x-150,dy=y-92;
+        int radius=dx*dx+2*dy*dy;
+        unsigned shade=radius>40000?128:256-radius/313;
+        unsigned falloff=radius<36000?(36000-radius)/140:0;
+        unsigned light=falloff*falloff/86;
+        /* Stable ordered dithering prevents RGB565 contour bands. */
+        static const unsigned char bayer[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
+        unsigned bias=bayer[(y%4)*4+x%4]*16+8;
+        unsigned color=little16(fb+2*(240*x+239-y));
+        unsigned r=((color>>11)*shade+bias+light)/256;
+        unsigned g=(((color>>5)&63)*shade+bias+light*2)/256;
+        unsigned b=((color&31)*shade+bias+light*4/5)/256;
+        pixel(fb,x,y,(r<<11)|(g<<5)|b);
+    }
 }
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
