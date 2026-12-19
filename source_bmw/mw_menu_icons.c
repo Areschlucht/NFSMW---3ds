@@ -53,12 +53,13 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
         MwMenuButton b;if(!mw_menu_layout_button(m,i,&b)||b.action<MW_MENU_CAREER||b.action>MW_MENU_JUMP_SAFEHOUSE)return false;
     }
+    const unsigned gold=0xe569;
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
         MwMenuButton b;mw_menu_layout_button(m,i,&b);
         int center=b.x+b.width/2;
         MwMenuIcon icon;
         MwMenuAction art=b.action;
-        if(art==MW_MENU_BACK)art=MW_MENU_MAIN_MENU;
+        if(art==MW_MENU_BACK||art==MW_MENU_EXIT)art=MW_MENU_MAIN_MENU;
         if(art==MW_MENU_JUMP_SAFEHOUSE)art=MW_MENU_RESUME_CAREER;
         if(mw_menu_icon_find(icons,art,&icon)){
             unsigned side=b.selected?64:44;
@@ -72,9 +73,23 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
             }
         }
         if(b.selected){
-            for(int j=0;j<4;j++)rectangle(p,center-30+j,151-j,60,1,0xef5b);
+            /* Keep the selector within the 70px touch target. */
+            for(int dx=-1;dx<=1;dx+=2)for(int dy=-1;dy<=1;dy+=2){
+                int x=center+(dx<0?-34:32),y=112+(dy<0?-32:30);
+                rectangle(p,x-(dx>0?12:0),y,14,2,gold);
+                rectangle(p,x,y-(dy>0?10:0),2,12,gold);
+            }
         }
     }
-    arrow(p,12,190,false,0xef5b);arrow(p,305,190,true,0xef5b);
+    if(m->count>1){
+        arrow(p,10,183,false,gold);arrow(p,18,183,false,0xef5b);
+        arrow(p,307,183,true,gold);arrow(p,299,183,true,0xef5b);
+        for(unsigned i=0;i<m->count;i++){
+            int x=160+(int)i*10-(int)m->count*5;
+            unsigned color=i==m->selected?gold:0x8410;
+            rectangle(p,x+2,155,5,5,color);
+            rectangle(p,x+1,156,7,3,color);
+        }
+    }
     return true;
 }

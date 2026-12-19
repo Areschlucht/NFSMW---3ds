@@ -44,6 +44,8 @@ int main(int argc,char **argv)
     assert(!mw_menu_layout_button(&m,4,&(MwMenuButton){0}));
     assert(mw_menu_layout_select(&m,0));assert(mw_menu_layout_move(&m,-1)&&m.selected==5);assert(mw_menu_layout_move(&m,1)&&m.selected==0);
     MwMenuAction out=MW_MENU_EXIT;assert(mw_menu_layout_touch(&m,13,190,&out)==MW_MENU_TOUCH_SELECT&&m.selected==5);assert(mw_menu_layout_touch(&m,306,190,&out)==MW_MENU_TOUCH_SELECT&&m.selected==0);
+    assert(mw_menu_layout_touch(&m,18,177,&out)==MW_MENU_TOUCH_SELECT&&m.selected==5);
+    assert(mw_menu_layout_touch(&m,299,183,&out)==MW_MENU_TOUCH_SELECT&&m.selected==0);
     out=MW_MENU_EXIT;MwMenuLayout unchanged=m;
     assert(mw_menu_layout_touch(&m,80,100,&out)==MW_MENU_TOUCH_NONE&&out==MW_MENU_EXIT);
     assert(mw_menu_layout_touch(&m,320,0,&out)==MW_MENU_TOUCH_NONE);assert(mw_menu_layout_touch(&m,100,220,&out)==MW_MENU_TOUCH_NONE);

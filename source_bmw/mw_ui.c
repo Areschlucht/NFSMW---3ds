@@ -295,8 +295,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         if(m->frontend_title_body)fitted_text(c,12,44,heading,296,TEXT);
         else {
             if(text_width(c,heading,2)<=296){
-                text(c,13,43,heading,2,0);
-                text(c,12,41,heading,2,TEXT);
+                int x=m->icon_menu?308-text_width(c,heading,2):12;
+                text(c,x+1,43,heading,2,0);
+                text(c,x,41,heading,2,TEXT);
             }else{
                 fitted_text(c,13,47,heading,296,0);
                 fitted_text(c,12,45,heading,296,TEXT);

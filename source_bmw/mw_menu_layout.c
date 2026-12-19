@@ -46,7 +46,7 @@ MwMenuTouch mw_menu_layout_touch(MwMenuLayout *m,unsigned x,unsigned y,MwMenuAct
             m->selected=b.index;*out=b.action;return MW_MENU_TOUCH_ACTIVATE;
         }
     }
-    if(y>=177&&y<207&&(x<32||x>=288)){
+    if(m->count>1&&y>=170&&y<207&&(x<32||x>=288)){
         mw_menu_layout_move(m,x<32?-1:1);*out=m->actions[m->selected];return MW_MENU_TOUCH_SELECT;
     }
     return MW_MENU_TOUCH_NONE;
