@@ -96,6 +96,14 @@ bool mw_career_profile_flow_finished(const MwCareerProfile *,const MwCareerProfi
 /* Logical current-car selection only, after actual full selected recipe has
    been admitted for render/physics by the caller; unavailable during races. */
 bool mw_career_profile_select_car(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t handle,MwCareerProfile *trial);
+enum { MW_IMPOUND_NONE,MW_IMPOUND_BUST,MW_IMPOUND_ESCAPE };
+unsigned mw_impound_strikes(const MwCareerProfile *,uint32_t handle);
+bool mw_impound_locked(const MwCareerProfile *,uint32_t handle);
+/* Apply exactly once to the trial produced by source_progress, before saving. */
+bool mw_impound_event(MwCareerProfile *trial,int event);
+typedef struct { uint32_t fee; bool marker; } MwReleaseQuote;
+bool mw_impound_quote(const MwCareerProfile *,uint32_t handle,MwReleaseQuote *);
+bool mw_impound_release(const MwCareerProfile *,const MwCareerProfileSources *,uint32_t handle,MwCareerProfile *trial);
 bool mw_career_profile_valid(const MwCareerProfile *,const MwCareerProfileSources *);
 /* One Alias-bound versioned source-checked NPS1 envelope embeds NCL, NRW and
    complete garage. One atomic file transaction covers reward+wallet+ownership.

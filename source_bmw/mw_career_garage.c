@@ -52,7 +52,7 @@ bool mw_career_garage_nth(const MwCareerGarage *g,unsigned index,uint32_t *handl
     unsigned n=0;for(unsigned i=0;i<25;i++)if(g->cars[i].kind!=MW_GARAGE_EMPTY){if(n++==index){*handle=i;*out=g->cars[i];return true;}}return false;
 }
 bool mw_career_garage_select(MwCareerGarage *g,uint32_t handle){
-    if(!g||!g->alias_id||handle>=25||g->cars[handle].kind==MW_GARAGE_EMPTY||!(g->cars[handle].filter_bits&2))return false;
+    if(!g||!g->alias_id||handle>=25||g->impound[handle].strikes>=MW_IMPOUND_LIMIT||g->cars[handle].kind==MW_GARAGE_EMPTY||!(g->cars[handle].filter_bits&2))return false;
     g->selected=handle;return true;
 }
 bool mw_career_garage_valid(const MwCareerGarage *g,const MwCareerGarageSources *p){
@@ -60,7 +60,11 @@ bool mw_career_garage_valid(const MwCareerGarage *g,const MwCareerGarageSources 
     unsigned count=0;
     for(unsigned i=0;i<25;i++){
         const MwCareerGarageCar *c=g->cars+i;
+        MwImpound status=g->impound[i];
+        if(status.strikes>MW_IMPOUND_LIMIT||status.wait>MW_IMPOUND_WAIT||status.evades>2||
+           (status.strikes==MW_IMPOUND_LIMIT?status.evades!=0:status.wait!=0))return false;
         if(c->kind==MW_GARAGE_EMPTY){
+            if(status.strikes||status.evades)return false;
             if(c->filter_bits||c->frontend_key||c->ecar_key||c->purchase_cost||c->reward_event||c->reward_slot||c->preset_handle||!zero(c->car.model,32)||!zero(c->car.preset,32)||c->car.frontend_key||c->car.vehicle_key||c->car.filter_bits||c->car.physics_level||!zero(c->car.parts,sizeof(c->car.parts))||!zero(c->car.upgrade_levels,sizeof(c->car.upgrade_levels)))return false;
             continue;
         }
@@ -111,18 +115,31 @@ bool mw_career_garage_save(const MwCareerGarage *g,const MwCareerGarageSources *
     if(!data||bytes!=MW_CAREER_GARAGE_SAVE_BYTES||!mw_career_garage_valid(g,p))return false;
     /* Large output is caller storage; all fallible validation precedes writes. */
     unsigned char *raw=data;memset(raw,0,bytes);memcpy(raw,"NGR1",4);put(raw+4,1);put(raw+8,(uint32_t)bytes);put(raw+16,g->alias_id);put(raw+20,g->count);put(raw+24,g->selected);put(raw+28,g->first_frontend_key);put(raw+32,p->rewards->crc);put(raw+36,word(p->opening->data+12));put(raw+40,25);put(raw+44,768);
-    for(unsigned i=0;i<25;i++)encode_car(raw+128+i*768,g->cars+i);
+    /* Version 2 uses three reserved bytes of each 768-byte ownership row.
+       Retain byte-identical version 1 for garages with no impound state. */
+    for(unsigned i=0;i<25;i++){
+        unsigned char *row=raw+128+i*768;
+        encode_car(row,g->cars+i);
+        MwImpound status=g->impound[i];
+        if(status.strikes||status.evades||status.wait)put(raw+4,2);
+        row[704]=status.strikes;row[705]=status.evades;row[706]=status.wait;
+    }
     put(raw+12,crc(raw+16,bytes-16));return true;
 }
 bool mw_career_garage_load(MwCareerGarage *out,const MwCareerGarageSources *p,uint32_t alias,const void *data,size_t bytes){
     if(!out||!sources(p)||!alias||!data||bytes!=MW_CAREER_GARAGE_SAVE_BYTES)return false;
     const unsigned char *raw=data;
-    if(memcmp(raw,"NGR1",4)||word(raw+4)!=1||word(raw+8)!=bytes||word(raw+12)!=crc(raw+16,bytes-16)||word(raw+16)!=alias||word(raw+32)!=p->rewards->crc||word(raw+36)!=word(p->opening->data+12)||word(raw+40)!=25||word(raw+44)!=768||!zero(raw+48,80))return false;
-    for(unsigned i=0;i<25;i++)if(!zero(raw+128+i*768+704,64))return false;
+    if(memcmp(raw,"NGR1",4)||(word(raw+4)!=1&&word(raw+4)!=2)||word(raw+8)!=bytes||word(raw+12)!=crc(raw+16,bytes-16)||word(raw+16)!=alias||word(raw+32)!=p->rewards->crc||word(raw+36)!=word(p->opening->data+12)||word(raw+40)!=25||word(raw+44)!=768||!zero(raw+48,80))return false;
+    unsigned used=word(raw+4)==2?707:704;
+    for(unsigned i=0;i<25;i++)if(!zero(raw+128+i*768+used,768-used))return false;
     /* Load-time heap staging avoids nesting large ownership objects on3DS's
        frame stack. No heap allocation occurs in getters or reward additions. */
     MwCareerGarage *g=calloc(1,sizeof(*g));if(!g)return false;
     g->alias_id=alias;g->count=word(raw+20);g->selected=word(raw+24);g->first_frontend_key=word(raw+28);
-    for(unsigned i=0;i<25;i++)g->cars[i]=decode_car(raw+128+i*768);
+    for(unsigned i=0;i<25;i++){
+        const unsigned char *row=raw+128+i*768;
+        g->cars[i]=decode_car(row);
+        g->impound[i]=(MwImpound){row[704],row[705],row[706]};
+    }
     bool ok=mw_career_garage_valid(g,p);if(ok)*out=*g;free(g);return ok;
 }

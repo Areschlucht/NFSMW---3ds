@@ -17,7 +17,7 @@ static bool pursuit_matches_profile(const MwPursuitProgress *s)
     if(s->alias_id!=career_profile.ledger.alias_id||s->total_bounty!=career_profile.ledger.total_bounty)return false;
     for(unsigned bin=1;bin<=15;bin++){
         uint32_t done,bounty;
-        if(!mw_pursuit_progress_summary(s,bin,&done,&bounty)||done!=career_profile.ledger.completed_challenges[bin])return false;
+        if(!mw_pursuit_progress_summary(s,bin,&done,&bounty)||done!=career_profile.ledger.completed_challenges[bin-1])return false;
     }
     return true;
 }
@@ -34,7 +34,7 @@ static bool pursuit_decode_runtime(const void *data,size_t bytes)
     uint32_t selected=pursuit_word(b+32+(pursuit_progress_candidate.car_key-1)*4);
     return (uint16_t)selected==pursuit_progress_candidate.evaded_count&&(uint16_t)(selected>>16)==pursuit_progress_candidate.busted_count;
 }
-static void pursuit_path(char *out,size_t bytes,const char *suffix){snprintf(out,bytes,ROOT "career-%08lx.pps%s",(unsigned long)career_profile.ledger.alias_id,suffix);}
+static void pursuit_path(char *out,size_t bytes,const char *suffix){snprintf(out,bytes,SAVE_ROOT "career-%08lx.pps%s",(unsigned long)career_profile.ledger.alias_id,suffix);}
 static bool pursuit_commit_runtime(MwPursuitProgress *next)
 {
     if(!next||next->car_key<1||next->car_key>MW_CAREER_GARAGE_CARS||career_profile.generation==UINT64_MAX)return false;
@@ -53,7 +53,10 @@ static bool pursuit_commit_runtime(MwPursuitProgress *next)
     /* PPS is staged with the exact future NPS generation. Before the NPS
        publish it cannot load; after publish it recovers even if rename fails.
        Exact aggregate bounty and all15 challenge counts prevent delta replay. */
-    if(!career_publish_source_progress(bin,done,bounty))return false;
+    uint32_t old=pursuit_car_counts[next->car_key-1];
+    int event=next->busted_count>(old>>16)?MW_IMPOUND_BUST:
+        next->evaded_count>(old&65535u)?MW_IMPOUND_ESCAPE:MW_IMPOUND_NONE;
+    if(!career_publish_source_progress(bin,done,bounty,event))return false;
     pursuit_progress=*next;pursuit_car_counts[next->car_key-1]=counts;
     struct stat st;bool previous=!stat(path,&st);
     if(previous&&rename(path,backup))return false;
