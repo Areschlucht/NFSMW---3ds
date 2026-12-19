@@ -1711,7 +1711,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             C3D_FVec at=FVec3_New(original_camera.target[0],original_camera.target[2],-original_camera.target[1]);
             C3D_FVec up=FVec3_New(original_camera.up[0],original_camera.up[2],-original_camera.up[1]);
             C3D_Mtx view,local;Mtx_LookAt(&view,eye,at,up,false);
-            Mtx_PerspTilt(&projection,C3D_AngleFromDegrees(original_camera.fov_degrees),C3D_AspectRatioTop,.05f,400,false);
+            float scene_fov=C3D_AngleFromDegrees(original_camera.fov_degrees);
+            draw_sky(&view,scene_fov);
+            Mtx_PerspTilt(&projection,scene_fov,C3D_AspectRatioTop,.05f,DRIVE_FAR_WORLD,false);
             Mtx_Identity(&local);Mtx_Translate(&local,placement.geometry_position[0],placement.geometry_position[2],-placement.geometry_position[1],true);
             Mtx_RotateY(&local,C3D_AngleFromDegrees(placement.geometry_z_degrees),true);
             Mtx_Scale(&local,frontend_platform_scale,frontend_platform_scale,frontend_platform_scale);
@@ -2016,7 +2018,7 @@ static void present_ui(Screen screen)
        owns an independent neutral pipeline on the other LCD. */
     C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
     if(cinematic_fullscreen(screen)||(screen==MENU&&
-       ((frontend_page==FE_TITLE&&original_title_enabled)||original_menu_active(screen)))){
+       ((frontend_page==FE_TITLE&&original_title_enabled)||(frontend_page!=FE_MAIN&&original_menu_active(screen))))){
         /* These pages now have their original UI on the top display.
          * Present black to both bottom buffers rather than a second menu.
          * Keep the GPU-owned swap path used by every other page. */
@@ -2568,7 +2570,13 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
 #endif
         nis_camera_ready=false;*screen=NIS;return true;
     }
-    if(career.phase==MW_CAREER_RACING){race_spawn_pending=true;*screen=DRIVE;return true;}
+    if(career.phase==MW_CAREER_RACING){
+#ifdef NFS_STREAMED_WORLD
+        /* The cinematic may end several sectors away from the starting grid. */
+        stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
+#endif
+        race_spawn_pending=true;*screen=DRIVE;return true;
+    }
     if(career.phase==MW_CAREER_CAR_CHOICE){
         (void)mw_playable_race_cancel(&playable_race);*screen=MENU;frontend_page=FE_CAR_CHOICE;frontend_selected=0;return true;
     }
@@ -2723,7 +2731,7 @@ int main(void)
         if (screen==MENU) {
             bool accept=!!(down&KEY_A);
             bool original_menu_input=original_menu_active(screen);
-            if((down&KEY_TOUCH)&&!original_menu_input&&!(frontend_page==FE_TITLE&&original_title_enabled)&&
+            if((down&KEY_TOUCH)&&(!original_menu_input||frontend_page==FE_MAIN)&&!(frontend_page==FE_TITLE&&original_title_enabled)&&
                !(down&(KEY_A|KEY_B|KEY_START|KEY_SELECT|KEY_UP|KEY_DOWN|KEY_CPAD_UP|KEY_CPAD_DOWN|KEY_X|KEY_Y))){
                 touchPosition touch;hidTouchRead(&touch);
                 if(frontend_page==FE_TITLE)accept=true;
@@ -3218,10 +3226,10 @@ int main(void)
                     camera_up[1]=co+f[1]*f[1]*(1-co);
                     camera_up[2]=f[0]*si+f[2]*f[1]*(1-co);
                 }
-                if(opening_cinema.finished&&finish_career_media()){
+            }
+            if(stepped&&opening_cinema.finished&&finish_career_media()){
                     C3D_FrameSync();close_nis_vehicles();nis_pending_scene=NULL;
                     screen=MENU;ui_changed=true;
-                }
             }
         }else {camera_up[0]=camera_up[2]=0;camera_up[1]=1;}
 #ifdef NFS_STREAMED_WORLD
@@ -3402,7 +3410,12 @@ int main(void)
                     admitted=mw_race_session_knockout_admit(&race_session,knockout_roster,knockout_count);
                 }
             }
-            if(admitted)admitted=source_player_sync(&car,&height,&pose);
+            if(admitted){
+                error[0]=0;
+                admitted=source_player_sync(&car,&height,&pose);
+                if(!admitted&&!*error)snprintf(error,sizeof(error),"Race player setup failed");
+            }else if(stream_has_frame&&!stream_blocked)
+                snprintf(error,sizeof(error),"Race grid: world %08lx event %08lx collision %d",(unsigned long)world_state.event,(unsigned long)frontend_event_key,collision_world.ready);
             if(admitted&&screen==DRIVE&&mw_playable_race_admit(&playable_race,true,true,true)){
                 if(!career_admit_profile_race()){
                     (void)mw_playable_race_cancel(&playable_race);frontend_notice="CAREER RACE COULD NOT BE SAVED";
@@ -3410,8 +3423,15 @@ int main(void)
                 }else{
                 float p[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
                 MwRaceCountdownCommands commands;
-                (void)mw_playable_race_source_countdown(&playable_race,(uint32_t)(race_clock_us/250),p,&commands);ui_changed=true;
+                if(!mw_playable_race_source_countdown(&playable_race,(uint32_t)(race_clock_us/250),p,&commands)){
+                    snprintf(error,sizeof(error),"Countdown initialization failed");
+                    stream_blocked=true;
                 }
+                ui_changed=true;
+                }
+            }else if(stream_has_frame&&!stream_blocked){
+                if(admitted)snprintf(error,sizeof(error),"Race session refused grid");
+                stream_blocked=true;ui_changed=true;
             }
 #endif
         }
@@ -3566,7 +3586,7 @@ int main(void)
 #endif
         /* Only refresh the lower LCD while an icon transition is active.
            Keep the last redraw even if a slow frame skips the entire tween. */
-        if(screen!=MENU||original_menu_active(screen))menu_moving=false;
+        if(screen!=MENU||(frontend_page!=FE_MAIN&&original_menu_active(screen)))menu_moving=false;
         else if(before!=MENU||old_page!=frontend_page||old_selection!=frontend_selected){
             menu_moving=frontend_icons();
             menu_motion_start=now;
