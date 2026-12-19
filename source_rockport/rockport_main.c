@@ -1939,6 +1939,25 @@ static void upload_ui(void)
     if (!mw_ui_texture_pack(ui_texture.data,ui_texture.size,ui_pixels,sizeof(ui_pixels))) return;
     C3D_TexFlush(&ui_texture);ui_pending=false;
 }
+/* A pending scene needs a streamed world before it can bind its actors.
+ * Keep actual loading failures visible and skippable. */
+static bool cinematic_loading(Screen screen)
+{
+#ifdef NFS_STREAMED_WORLD
+    return screen==NIS&&!stream_blocked&&(nis_pending_scene||!stream_has_frame);
+#else
+    (void)screen;
+    return false;
+#endif
+}
+static bool cinematic_fullscreen(Screen screen)
+{
+    if(screen==MOVIE)return true;
+#ifdef NFS_STREAMED_WORLD
+    if(stream_blocked)return false;
+#endif
+    return screen==NIS&&(nis_camera_ready||cinematic_loading(screen));
+}
 static void present_ui(Screen screen)
 {
     if (!ui_texture_ready||!ui_gpu_ready) return;
@@ -1950,8 +1969,8 @@ static void present_ui(Screen screen)
     /* Full-screen treatment uses all combiners and fragment lighting. The HUD
        owns an independent neutral pipeline on the other LCD. */
     C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
-    if(screen==MENU&&((frontend_page==FE_TITLE&&original_title_enabled)||
-                     (original_menu_active(screen)))){
+    if(cinematic_fullscreen(screen)||(screen==MENU&&
+       ((frontend_page==FE_TITLE&&original_title_enabled)||original_menu_active(screen)))){
         /* These pages now have their original UI on the top display.
          * Present black to both bottom buffers rather than a second menu.
          * Keep the GPU-owned swap path used by every other page. */
@@ -3440,8 +3459,8 @@ int main(void)
             }
         }
 #endif
-        if (before!=screen || ui_changed || (screen==MENU && down) ||
-            ((screen==DRIVE||screen==NIS||screen==MOVIE) && (now-last_status>=200 || (down&KEY_X)))) {
+        if (!cinematic_fullscreen(screen)&&(before!=screen || ui_changed || (screen==MENU && down) ||
+            ((screen==DRIVE||screen==NIS) && (now-last_status>=200 || (down&KEY_X))))) {
             MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,held);
             draw_ui(&ui,&car);last_status=now;
         }
@@ -3454,6 +3473,15 @@ int main(void)
            menu preview above the actionable bottom-screen load status. */
         if ((screen==DRIVE||screen==NIS) && !stream_has_frame) render_screen=MENU;
 #endif
+        if(cinematic_loading(screen)){
+            if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
+                C3D_RenderTargetClear(target,C3D_CLEAR_ALL,0x000000ff,0);
+                C3D_FrameDrawOn(target);
+                present_ui(screen);
+                C3D_FrameEnd(0);
+            }
+            continue;
+        }
         upload_ui();
 #ifdef NFS_VISUAL_FAST
         if(render_screen==DRIVE||render_screen==NIS){
