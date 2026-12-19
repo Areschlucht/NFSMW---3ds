@@ -20,6 +20,16 @@ int main(int argc,char **argv)
     assert(argc==2);
     const MwMenuAction actions[]={MW_MENU_CAREER,MW_MENU_CHALLENGE,MW_MENU_QUICK_RACE,MW_MENU_MY_CARS,MW_MENU_ALIAS,MW_MENU_OPTIONS};
     MwMenuLayout m;assert(mw_menu_layout_init(&m,actions,6,0));
+    for(unsigned count=2;count<=3;count++){
+        MwMenuLayout short_row;MwMenuButton first,last;MwMenuAction chosen;
+        assert(mw_menu_layout_init(&short_row,actions,count,0));
+        assert(mw_menu_layout_button(&short_row,0,&first));
+        assert(mw_menu_layout_button(&short_row,count-1,&last));
+        assert(first.x==320-last.x-last.width);
+        assert(mw_menu_layout_touch(&short_row,first.x-1,110,&chosen)==MW_MENU_TOUCH_NONE);
+        assert(mw_menu_layout_touch(&short_row,last.x+last.width-1,110,&chosen)==MW_MENU_TOUCH_ACTIVATE);
+        assert(chosen==actions[count-1]);
+    }
     unsigned total=0;
     for(unsigned selection=0;selection<6;selection++){
         assert(mw_menu_layout_select(&m,selection));unsigned first=mw_menu_layout_first(&m);

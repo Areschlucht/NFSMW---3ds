@@ -263,6 +263,15 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
         /* Press Start uses its full-screen artwork, without a duplicate header. */
+    } else if(m->mode==MW_UI_FRONTEND&&!m->rival_dossier){
+        /* Shade the original artwork behind the controls, keeping the
+         * upper part of the photograph visible beneath the logotype. */
+        for(int y=64;y<240;y++){
+            unsigned alpha=y<100?(unsigned)(y-64)*3:y<165?108:108+(unsigned)(y-165);
+            for(int x=0;x<320;x++)blend(fb,x,y,0,alpha);
+        }
+        if(m->assets)logo(c,180,4,132);
+        fitted_text(c,12,12,m->alias_name?m->alias_name:"NO ALIAS",160,TEXT);
     } else if (m->assets && m->mode==MW_UI_MENU) {
         logo(c,12,0,192);text(c,224,12,"3DS",1,TEXT);text(c,224,25,"PROTOTYPE",1,MUTED);
     } else {
@@ -283,19 +292,40 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
     } else if (m->mode==MW_UI_FRONTEND) {
         if(m->rival_dossier){rival_dossier(c,m);return true;}
         const char *heading=m->frontend_title?m->frontend_title:"MAIN MENU";
-        if(m->frontend_title_body)text(c,12,36,heading,1,TEXT);
-        else title_text(c,12,33,heading,2,TEXT);
-        text(c,12,56,m->alias_name?m->alias_name:"NO ALIAS",1,MUTED);
-        if(m->icon_menu&&m->menu_icons){
-            (void)mw_menu_icons_render(m->menu_icons,m->icon_menu,fb,bytes);
-            text(c,36,181,mw_menu_action_label(m->icon_menu->actions[m->icon_menu->selected]),1,TEXT);
-            text(c,12,201,m->car_name?m->car_name:"",1,MUTED);
-        }else for(unsigned i=0;i<m->frontend_count;i++) {
-            bool active=i==m->selected;
-            angled(fb,12,73+(int)i*22,296,20,active?ACCENT:PANEL);
-            text(c,24,76+(int)i*22,m->frontend_rows[i]?m->frontend_rows[i]:"",1,active?BG:TEXT);
+        if(m->frontend_title_body)fitted_text(c,12,44,heading,296,TEXT);
+        else {
+            c->title=c->assets!=NULL;
+            unsigned scale=text_width(c,heading,3)<=292?3:2;
+            c->title=false;
+            title_text(c,13,39,heading,scale,0);
+            title_text(c,12,37,heading,scale,TEXT);
         }
-        text(c,12,218,m->frontend_hint?m->frontend_hint:"A: SELECT  B: BACK",1,TEXT);
+        if(m->icon_menu&&m->menu_icons){
+            const MwMenuLayout *menu=m->icon_menu;
+            if(!mw_menu_icons_render(m->menu_icons,menu,fb,bytes))return false;
+            const char *label=mw_menu_action_label(menu->actions[menu->selected]);
+            unsigned scale=text_width(c,label,2)<=252?2:1;
+            int x=(320-text_width(c,label,scale))/2;
+            text(c,x+1,174,label,scale,0);
+            text(c,x,172,label,scale,TEXT);
+            const char *car=m->car_name?m->car_name:"";
+            int car_x=(320-text_width(c,car,1))/2;
+            fitted_text(c,car_x<34?34:car_x,197,car,252,MUTED);
+        }else for(unsigned i=0;i<m->frontend_count;i++){
+            int y=73+(int)i*22;
+            bool active=i==m->selected;
+            if(active)angled(fb,10,y,300,20,ACCENT);
+            else for(int j=16;j<304;j++)blend(fb,j,y+20,TEXT,64);
+            int x=active?32:20;
+            const char *row=m->frontend_rows[i]?m->frontend_rows[i]:"";
+            if(!active)fitted_text(c,x+1,y+4,row,280,0);
+            fitted_text(c,x,y+3,row,300-x,active?BG:TEXT);
+        }
+        rect(fb,12,215,296,1,LINE);
+        if(!m->frontend_hint||!strcmp(m->frontend_hint,"A: SELECT  B: BACK")){
+            text(c,12,220,"B: BACK",1,TEXT);
+            text(c,308-text_width(c,"A: SELECT",1),220,"A: SELECT",1,TEXT);
+        }else fitted_text(c,12,220,m->frontend_hint,296,TEXT);
     } else if (m->mode==MW_UI_DRIVE) {
         rect(fb,6,30,96,140,PANEL);rect(fb,108,30,206,140,PANEL);
         text(c,14,38,"SPEED",1,MUTED);

@@ -54,22 +54,27 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
         MwMenuButton b;if(!mw_menu_layout_button(m,i,&b)||b.action<MW_MENU_CAREER||b.action>MW_MENU_JUMP_SAFEHOUSE)return false;
     }
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
-        MwMenuButton b;mw_menu_layout_button(m,i,&b);int y=b.selected?70:78,height=b.selected?92:84;
-        rectangle(p,b.x,y,b.width,height,b.selected?0xe71a:0x738e);
-        rectangle(p,b.x+2,y+2,b.width-4,height-4,b.selected?0x2123:0x1082);
-        /* The slanted lower edge is ordinary port UI geometry, not invented art. */
-        for(int edge=0;edge<7;edge++)rectangle(p,b.x+edge,y+height-edge-1,b.width-edge,1,0x0000);
+        MwMenuButton b;mw_menu_layout_button(m,i,&b);
+        int center=b.x+b.width/2;
         MwMenuIcon icon;
-        if(mw_menu_icon_find(icons,b.action,&icon)){
-            unsigned side=b.selected?56:48;int left=b.x+(b.width-(int)side)/2,top=y+(height-(int)side)/2-1;
+        MwMenuAction art=b.action;
+        if(art==MW_MENU_BACK)art=MW_MENU_MAIN_MENU;
+        if(art==MW_MENU_JUMP_SAFEHOUSE)art=MW_MENU_RESUME_CAREER;
+        if(mw_menu_icon_find(icons,art,&icon)){
+            unsigned side=b.selected?64:44;
+            if(icon.width==16)side=b.selected?32:24;
+            int left=center-(int)side/2,top=112-(int)side/2;
             for(unsigned py=0;py<side;py++)for(unsigned px=0;px<side;px++){
                 unsigned sx=px*icon.width/side,sy=py*icon.height/side;
-                blend(p,left+(int)px,top+(int)py,icon.rgba+((size_t)sy*icon.width+sx)*4);
+                const unsigned char *src=icon.rgba+((size_t)sy*icon.width+sx)*4;
+                unsigned char tint[]={src[0],src[1],src[2],b.selected?src[3]:src[3]*3/5};
+                blend(p,left+(int)px,top+(int)py,tint);
             }
         }
+        if(b.selected){
+            for(int j=0;j<4;j++)rectangle(p,center-30+j,151-j,60,1,0xef5b);
+        }
     }
-    rectangle(p,4,177,25,30,0x1082);rectangle(p,291,177,25,30,0x1082);
-    arrow(p,13,192,false,0xe71a);arrow(p,306,192,true,0xe71a);
-    for(unsigned i=0;i<m->count;i++)rectangle(p,160-(int)m->count*4+(int)i*8,211,5,2,i==m->selected?0xe71a:0x738e);
+    arrow(p,12,190,false,0xef5b);arrow(p,305,190,true,0xef5b);
     return true;
 }
