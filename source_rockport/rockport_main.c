@@ -2584,6 +2584,14 @@ int main(void)
     }
     mkdir("sdmc:/3ds",0777);
     mkdir(SAVE_ROOT,0777);
+    /* NDSP borrows the component across music and cinematic restarts. */
+    struct stat firmware;
+    uint8_t *component=NULL;
+    if(stat("sdmc:/3ds/dspfirm.cdc",&firmware)!=0||firmware.st_size==0){
+        size_t bytes=0;
+        component=read_file(ROOT "opendsp.cdc",&bytes);
+        if(component&&bytes==222528)ndspUseComponent(component,(u32)bytes,0xff,0xff);
+    }
 #endif
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);
@@ -3530,6 +3538,8 @@ int main(void)
     if (world_shader) DVLB_Free(world_shader);
     mw_ui_assets_free(ui_assets);
 #ifdef NFS_ROMFS
+    ndspUseComponent(NULL,0,0,0);
+    free(component);
     romfsExit();
 #endif
     gfxExit();return 0;

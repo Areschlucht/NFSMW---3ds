@@ -385,3 +385,11 @@ The HOME Menu uses the supplied logo and a short engine sample.
 The internal delete screen uses the original memory card locale bank.
 The first choice cancels. The native operation waits until the button
 animation finishes, though the original script sends its reply at time zero.
+
+The CIA builder also needs the OpenDSP 1.3.1 release files opendsp.cdc and
+LICENSE under ../toolchains/opendsp-v1.3.1 (override with NFSMW_OPENDSP).
+The packager verifies the component hash and includes its BSD license.
+When the SD component is missing or empty, the game provides the bundled
+component to NDSP and retains the buffer across stream restarts. A nonempty
+SD component keeps the standard libctru loading path. NFSMW_OUTPUT selects
+a different CIA destination for testing.
