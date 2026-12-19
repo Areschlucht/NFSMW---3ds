@@ -353,6 +353,8 @@ static int stream_collision_error;
 static RoadWorld road;
 static WheelRig wheel_rig;
 static RoadMap navigation;
+static LiveMap live_map;
+static unsigned char *live_map_bytes;
 static unsigned navigation_scale=1;
 static bool inbox_from_drive;
 static ChaseCamera chase;
@@ -1197,6 +1199,10 @@ static bool initialize(void)
     }else if(errno!=ENOENT){snprintf(error,sizeof(error),"Cannot inspect events.nre");return false;}
     free_roam_bytes=read_file(ROOT "free-roam.nfd",&size);
     if(!free_roam_bytes||!mw_free_roam_open(&free_roam,free_roam_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate free-roam.nfd");return false;}
+    live_map_bytes=read_file(ROOT "minimap.nmm",&size);
+    if(live_map_bytes&&!live_map_open(&live_map,live_map_bytes,size)){
+        free(live_map_bytes);live_map_bytes=NULL;
+    }
     destination_icon_bytes=read_file(ROOT "destination-icons.nfi",&size);
     if(!destination_icon_bytes||!mw_destination_icons_open(&destination_icons,destination_icon_bytes,size)){snprintf(error,sizeof(error),"Cannot read/validate destination-icons.nfi");return false;}
     for(unsigned i=0;i<5;i++){
@@ -1849,7 +1855,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
     if (screen==DRIVE && !edge && road_edge_ahead(&road,car,height))
         ui.road_status=car->speed<0?MW_UI_EDGE_BEHIND:MW_UI_EDGE_AHEAD;
 #endif
-    ui.car_name=active_car_name;
+    ui.car_name=active_car_name;ui.map_mask=live_map.mask;ui.map_heading=car->heading;
     if(screen==MENU)frontend_model(&ui);
     if(screen==DRIVE)ui.audio_status=story_audio.active?"PHONE CALL":music_failed||mw_game_audio_muted(&game_audio)?"AUDIO UNAVAILABLE":mw_game_audio_issued(&game_audio)?"DOWN: NEXT MUSIC TRACK":NULL;
     if(screen==MOVIE)ui.movie_muted=cinema.audio.muted_fallback;
@@ -1905,20 +1911,34 @@ static bool near_player_destination(const float source_position[3],MwDestination
 static void draw_ui(const MwUiModel *ui,const DriveState *car)
 {
     const unsigned char *map=NULL;
-    if (ui->mode==MW_UI_DRIVE && ui->panel==MW_UI_NAVIGATION &&
-        road_map_render_scaled(&navigation,&road,car,map_rgb,152,128,navigation_scale)) {
-        /* Same north-up projection as road_map_render. Authentic source glyphs
-           identify destinations; original unlock availability remains separate. */
+    LiveMapView view;
+    bool navigation_visible=ui->mode==MW_UI_DRIVE&&ui->panel==MW_UI_NAVIGATION;
+    bool original=navigation_visible&&live_map_render(&live_map,&road,car,navigation_scale,&view,map_rgb,sizeof(map_rgb));
+    if(original||(navigation_visible&&road_map_render_scaled(&navigation,&road,car,map_rgb,152,128,navigation_scale))){
         for(uint32_t i=0;i<free_roam.count;i++){
             MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
             float x=(car->x-(d.position[0]-road.origin[0]))/(navigation.step*navigation_scale)+76;
             float y=(car->z-(-d.position[1]-road.origin[2]))/(navigation.step*navigation_scale)+64;
+            unsigned opacity=original?live_map_point(&view,d.position[0],d.position[1],&x,&y):255;
+            if(!opacity)continue;
             if(x < -16 || y < -16 || x > 168 || y > 144)continue;
             int32_t type=-1;
             if(d.kind==MW_DEST_RACE){MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,d.event,&event))type=event.original_type;}
-            (void)mw_destination_icon_blit(&destination_icons,d.kind,type,map_rgb,sizeof(map_rgb),152,128,(int)lroundf(x),(int)lroundf(y));
+            (void)mw_destination_icon_fade(&destination_icons,d.kind,type,map_rgb,sizeof(map_rgb),152,128,(int)lroundf(x),(int)lroundf(y),opacity);
         }
-        (void)road_map_player_overlay(car,map_rgb,152,128);
+        if(original){
+            if(opening_actors.prepared&&opening_actors.running){
+                for(unsigned i=0;i<opening_actors.race.count;i++)
+                    live_map_actor(&live_map,&view,&road,&opening_actors.race.actors[i].motion,
+                                   car->heading,LIVE_RIVAL,map_rgb,sizeof(map_rgb));
+                for(unsigned i=0;i<MW_PURSUIT_COPS;i++){
+                    const MwPursuitCar *cop=opening_actors.pursuit.actors+i;
+                    if(cop->active)live_map_actor(&live_map,&view,&road,&cop->motion,
+                                                car->heading,LIVE_POLICE,map_rgb,sizeof(map_rgb));
+                }
+            }
+            live_map_actor(&live_map,&view,&road,car,car->heading,LIVE_PLAYER,map_rgb,sizeof(map_rgb));
+        }else (void)road_map_player_overlay(car,map_rgb,152,128);
         map=map_rgb;
     }
     if (mw_ui_render(ui_pixels,sizeof(ui_pixels),ui,map)) ui_pending=true;
@@ -3660,7 +3680,7 @@ int main(void)
     free(shop_prices_bytes);free(shop_baseline_bytes);free(shop_awards_bytes);free(upgrade_parts_bytes);free(performance_bank_bytes);
     free(frontend_camera_bytes);free(frontend_scene_bytes);free(camera_asset_bytes);close_nis_vehicles();mw_opening_cinema_close(&opening_cinema);free(nis_vehicle_plan_bytes);free(race_state_bytes);
     free(traffic_world_bytes);free(vehicle_catalog_bytes);free(menu_icon_bytes);
-    free(destination_icon_bytes);free(free_roam_bytes);free(frontend_art_bytes);free(event_catalog_bytes);
+    free(live_map_bytes);free(destination_icon_bytes);free(free_roam_bytes);free(frontend_art_bytes);free(event_catalog_bytes);
     road_free(&road);road_map_free(&navigation);
     if (program_ready) shaderProgramFree(&program);
     if (world_program_ready) shaderProgramFree(&world_program);

@@ -122,3 +122,83 @@ bool road_map_blit565(const unsigned char *rgb,unsigned width,unsigned height,un
     }
     return true;
 }
+
+bool live_map_open(LiveMap *out,const unsigned char *data,size_t bytes)
+{
+    if(!out||!data||bytes!=20+128*128+768+512*1024+2048||memcmp(data,"NMM1",4))return false;
+    uint32_t expected,crc=~0u;
+    memcpy(&expected,data+4,4);
+    for(size_t i=8;i<bytes;i++){
+        crc^=data[i];
+        for(int j=0;j<8;j++)crc=(crc>>1)^(0xedb88320u&-(crc&1u));
+    }
+    if(~crc!=expected)return false;
+    LiveMap m={.mask=data+20,.palette=data+20+16384,.atlas=data+20+16384+768};
+    memcpy(&m.west,data+8,4);memcpy(&m.south,data+12,4);memcpy(&m.width,data+16,4);
+    if(!(m.width>1&&m.width<100000&&fabsf(m.west)<100000&&fabsf(m.south)<100000))return false;
+    *out=m;return true;
+}
+
+/* Source map Y increases southward. Rotate all markers with the same basis
+   as the terrain; the screen center is the player's forward-facing arrow. */
+unsigned live_map_point(const LiveMapView *v,float east,float north,float *x,float *y)
+{
+    if(!v||!x||!y)return false;
+    float dx=east-v->x,dz=v->y-north;
+    float u=dx*v->right+dz*v->forward,w=dz*v->right-dx*v->forward;
+    /* FeMinimap::UpdateElementArt, non-pulsing markers. */
+    float distance=sqrtf(u*u+w*w)/1024.f;
+    if(!(distance<.23f))return 0;
+    float scale=distance>.06f?.06f/distance:1;
+    *x=76+u*scale;*y=64+w*scale;
+    return distance<=.125f?255:(unsigned)((1-(distance-.125f)*9.523809f)*255);
+}
+
+bool live_map_render(const LiveMap *m,const RoadWorld *world,const DriveState *car,unsigned scale,
+                     LiveMapView *v,unsigned char *rgb,size_t bytes)
+{
+    if(!m||!m->atlas||!world||!car||!v||!rgb||bytes<152*128*3||
+       (scale!=1&&scale!=ROAD_MAP_WIDE)||!isfinite(car->heading))return false;
+    float east=world->origin[0]+car->x,north=-world->origin[2]-car->z;
+    if(!(fabsf(east)<100000&&fabsf(north)<100000))return false;
+    float ppm=1024/(m->width*scale),r=-cosf(car->heading),f=sinf(car->heading);
+    *v=(LiveMapView){east,north,r*ppm,f*ppm};
+    float cx=(east-m->west)*1024/m->width,cy=1024+(m->south-north)*1024/m->width;
+    memset(rgb,0,152*128*3);
+    /* Each 128-unit square is stored as a 64 by 128 GameCube texture. */
+    for(int y=-64;y<64;y++)for(int x=-64;x<64;x++){
+        int col=(int)floorf((cx+scale*(r*x-f*y))*.5f);
+        int row=(int)floorf(cy+scale*(f*x+r*y));
+        if((unsigned)col<512&&(unsigned)row<1024){
+            unsigned index=m->atlas[row*512+col];
+            memcpy(rgb+((y+64)*152+x+76)*3,m->palette+3*index,3);
+        }
+    }
+    return true;
+}
+
+void live_map_actor(const LiveMap *m,const LiveMapView *v,const RoadWorld *world,const DriveState *actor,
+                    float player_heading,unsigned role,unsigned char *rgb,size_t bytes)
+{
+    if(!m||!m->atlas||!world||!actor||!rgb||bytes<152*128*3||role>LIVE_POLICE)return;
+    float x,y,angle=player_heading-actor->heading;
+    unsigned opacity=live_map_point(v,actor->x+world->origin[0],-actor->z-world->origin[2],&x,&y);
+    if(!opacity||!isfinite(angle))return;
+    const unsigned char *icon=m->atlas+512*1024+(role==LIVE_POLICE?1024:0);
+    float c=cosf(angle),s=sinf(angle);
+    int cx=(int)lroundf(x),cy=(int)lroundf(y);
+    for(int j=-11;j<=11;j++)for(int i=-11;i<=11;i++){
+        int dx=cx+i,dy=cy+j;
+        if((unsigned)dx>=152||(unsigned)dy>=128)continue;
+        int u=(int)floorf(8+c*i+s*j),w=(int)floorf(8-s*i+c*j);
+        if((unsigned)u>=16||(unsigned)w>=16)continue;
+        const unsigned char *src=icon+4*(w*16+u);
+        unsigned char *dst=rgb+3*(dy*152+dx);
+        unsigned a=opacity*src[3]/255;
+        for(int channel=0;channel<3;channel++){
+            unsigned value=src[channel];
+            if(role==LIVE_RIVAL&&channel)value=value*(channel==1?3:1)/4;
+            dst[channel]=(value*a+dst[channel]*(255-a)+127)/255;
+        }
+    }
+}

@@ -1,6 +1,17 @@
 #ifndef ROAD_MAP_H
 #define ROAD_MAP_H
 #include "road_contact.h"
+typedef struct {
+    const unsigned char *mask,*palette,*atlas;
+    float west,south,width;
+} LiveMap;
+typedef struct { float x,y,right,forward; } LiveMapView;
+bool live_map_open(LiveMap *,const unsigned char *,size_t);
+bool live_map_render(const LiveMap *,const RoadWorld *,const DriveState *,unsigned,LiveMapView *,unsigned char *,size_t);
+enum { LIVE_PLAYER, LIVE_RIVAL, LIVE_POLICE };
+void live_map_actor(const LiveMap *,const LiveMapView *,const RoadWorld *,const DriveState *,
+                    float player_heading,unsigned role,unsigned char *,size_t);
+unsigned live_map_point(const LiveMapView *,float,float,float *,float *);
 typedef struct { unsigned char *pixels;float center_x,center_z,step; } RoadMap;
 bool road_map_init(const RoadWorld *world,RoadMap *out);
 void road_map_free(RoadMap *map);

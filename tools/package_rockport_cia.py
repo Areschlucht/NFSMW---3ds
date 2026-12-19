@@ -37,6 +37,8 @@ def package(a):
         for name in ('world.mwp','world.nwc','world-streaming.bin','frontend-original/card-english.loc','cars/catalog.nvc'):
             if not (root/name).is_file():
                 raise ValueError(name)
+        if getattr(a,'minimap',None):
+            shutil.copyfile(a.minimap,root/'minimap.nmm')
         component=a.opendsp/'opendsp.cdc'
         if digest(component)!='0039935e1f4dc4962d7331f557a88c110beea3144276de1a477d4dec71c7e500':
             raise ValueError('Expected OpenDSP 1.3.1')
@@ -59,4 +61,5 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('assets','opendsp','logo','audio','rsf','elf','output'):
         parser.add_argument('--'+name,required=True,type=Path)
+    parser.add_argument('--minimap',type=Path)
     package(parser.parse_args())

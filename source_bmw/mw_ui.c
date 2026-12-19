@@ -316,7 +316,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
     UiCanvas canvas={.fb=fb,.assets=m->assets};UiCanvas *c=&canvas;
-    if(m->assets&&m->mode==MW_UI_FRONTEND&&!m->rival_dossier)memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
+    if(m->assets&&((m->mode==MW_UI_FRONTEND&&!m->rival_dossier)||m->mode==MW_UI_DRIVE))memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
     else if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
@@ -330,7 +330,8 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         rect(fb,0,0,320,24,PANEL);rect(fb,0,23,320,1,ACCENT);
         if (m->assets) logo(c,6,0,96);
         else text(c,8,8,"NFS MOST WANTED",1,TEXT);
-        if(m->mode!=MW_UI_FRONTEND)text(c,206,8,"3DS PROTOTYPE",1,MUTED);
+        if(m->mode==MW_UI_DRIVE)text(c,226,8,"ROCKPORT",1,TEXT);
+        else if(m->mode!=MW_UI_FRONTEND)text(c,206,8,"3DS PROTOTYPE",1,MUTED);
     }
     if (m->mode==MW_UI_TITLE) {
         if(m->assets) logo(c,24,48,272);
@@ -383,7 +384,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
             text(c,308-text_width(c,"A: SELECT",1),220,"A: SELECT",1,TEXT);
         }else fitted_text(c,12,220,m->frontend_hint,296,TEXT);
     } else if (m->mode==MW_UI_DRIVE) {
-        rect(fb,6,30,96,140,PANEL);rect(fb,108,30,206,140,PANEL);
+        rect(fb,6,30,96,140,PANEL);
+        if(!map||m->panel!=MW_UI_NAVIGATION||m->road_status==MW_UI_MAP_PAUSED)
+            rect(fb,108,30,206,140,PANEL);
         text(c,14,38,"SPEED",1,MUTED);
         float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*3.6f:0;
         unsigned kmh=speed>=999?999:(unsigned)speed;char s[40];snprintf(s,sizeof(s),"%03u",kmh);
@@ -409,10 +412,18 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
             int slip=isfinite(m->slip_degrees)?(int)fminf(180,fmaxf(-180,m->slip_degrees)):0;
             snprintf(s,sizeof(s),"SLIP %+d DEG",slip);text(c,118,147,s,1,MUTED);
         } else if (map) {
-            for (unsigned y=0;y<MW_UI_MAP_HEIGHT;++y) for (unsigned x=0;x<MW_UI_MAP_WIDTH;++x) {
+            for (unsigned y=0;y<MW_UI_MAP_HEIGHT;++y) for (unsigned x=12;x<140;++x) {
+                int dx=(int)x-76,dy=(int)y-64;
+                unsigned alpha=m->map_mask?m->map_mask[y*128+x-12]:(dx*dx+dy*dy<63*63?255:0);
+                if(!alpha)continue;
                 const unsigned char *p=map+(y*MW_UI_MAP_WIDTH+x)*3;
                 unsigned c=((unsigned)(p[0]>>3)<<11)|((unsigned)(p[1]>>2)<<5)|(p[2]>>3);
-                pixel(fb,(int)x+135,(int)y+36,c);
+                blend(fb,(int)x+135,(int)y+36,c,alpha);
+            }
+            if(m->map_mask&&isfinite(m->map_heading)){
+                int nx=207-(int)lroundf(51*sinf(m->map_heading));
+                int ny=94+(int)lroundf(51*cosf(m->map_heading));
+                text(c,nx+1,ny+1,"N",1,0);text(c,nx,ny,"N",1,TEXT);
             }
         } else text(c,140,94,"MAP UNAVAILABLE",1,MUTED);
         static const char *messages[]={"COLONIAL - LOADED ROAD","ROAD EDGE AHEAD","ROAD EDGE BEHIND","EDGE REACHED - REVERSE OR RESET","MAP LOAD FAILED - X RESET","LOADING ORIGINAL ROCKPORT"};
@@ -421,7 +432,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         if(m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED)
             rect(fb,6,171,308,20,PANEL);
         text(c,8,179,status,1,m->destination_can_enter?ACCENT:m->road_status?ALERT:TEXT);
-        text(c,8,194,m->audio_status?m->audio_status:"PARTIAL MINIMAP / PROTOTYPE PHYSICS",1,MUTED);
+        text(c,8,194,m->audio_status?m->audio_status:"D-PAD LEFT: MAP ZOOM",1,MUTED);
         button(c,6,96,"MENU",false);button(c,108,100,"HELP",m->panel==MW_UI_HELP);
         button(c,214,100,"STATS",m->panel==MW_UI_DIAGNOSTICS);
     } else if (m->mode==MW_UI_MENU) {
