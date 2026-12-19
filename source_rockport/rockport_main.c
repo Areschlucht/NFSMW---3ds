@@ -353,6 +353,8 @@ static int stream_collision_error;
 static RoadWorld road;
 static WheelRig wheel_rig;
 static RoadMap navigation;
+static unsigned navigation_scale=1;
+static bool inbox_from_drive;
 static ChaseCamera chase;
 static unsigned driving_view=CHASE_FAR;
 static unsigned world_triangles_drawn,world_draw_calls,measured_fps;
@@ -1904,13 +1906,13 @@ static void draw_ui(const MwUiModel *ui,const DriveState *car)
 {
     const unsigned char *map=NULL;
     if (ui->mode==MW_UI_DRIVE && ui->panel==MW_UI_NAVIGATION &&
-        road_map_render(&navigation,&road,car,map_rgb,152,128)) {
+        road_map_render_scaled(&navigation,&road,car,map_rgb,152,128,navigation_scale)) {
         /* Same north-up projection as road_map_render. Authentic source glyphs
            identify destinations; original unlock availability remains separate. */
         for(uint32_t i=0;i<free_roam.count;i++){
             MwDestination d;if(!mw_free_roam_get(&free_roam,i,&d)||!destination_available(NULL,&d))continue;
-            float x=(car->x-(d.position[0]-road.origin[0]))/navigation.step+76;
-            float y=(car->z-(-d.position[1]-road.origin[2]))/navigation.step+64;
+            float x=(car->x-(d.position[0]-road.origin[0]))/(navigation.step*navigation_scale)+76;
+            float y=(car->z-(-d.position[1]-road.origin[2]))/(navigation.step*navigation_scale)+64;
             if(x < -16 || y < -16 || x > 168 || y > 144)continue;
             int32_t type=-1;
             if(d.kind==MW_DEST_RACE){MwEventDefinition event;if(mw_event_catalog_find(&event_catalog,d.event,&event))type=event.original_type;}
@@ -2765,7 +2767,10 @@ int main(void)
                 else if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE)frontend_page=FE_CAR_CHOICE;
                 else if(frontend_page==FE_CHAIN){career_playing=false;frontend_page=FE_MAIN;}
                 else if(frontend_page==FE_SOURCE_TEXT){if(!source_text_flow)frontend_page=source_text_bio?FE_RIVAL:FE_INBOX;}
-                else if(frontend_page==FE_INBOX)frontend_page=FE_RIVAL;
+                else if(frontend_page==FE_INBOX){
+                    if(inbox_from_drive){inbox_from_drive=false;screen=DRIVE;resume_drive=true;}
+                    else frontend_page=FE_RIVAL;
+                }
                 else if(frontend_page==FE_REWARD_CONFIRM)frontend_page=FE_REWARDS;
                 else if(frontend_page==FE_REWARDS||frontend_page==FE_CAREER_FLOW)frontend_notice="FINISH THE CAREER REWARD FLOW";
                 else if(frontend_page==FE_OWNED_CARS||frontend_page==FE_RIVAL)frontend_page=FE_SAFEHOUSE;
@@ -2844,7 +2849,11 @@ int main(void)
                     else frontend_notice="MESSAGE COULD NOT BE SAVED";
                 }else if(frontend_page==FE_INBOX){
                     unsigned bin=challenge_bin_at(frontend_selected);
-                    if(!bin){frontend_page=FE_RIVAL;frontend_selected=0;}
+                    if(!bin){
+                        if(inbox_from_drive){inbox_from_drive=false;screen=DRIVE;resume_drive=true;}
+                        else frontend_page=FE_RIVAL;
+                        frontend_notice=NULL;frontend_selected=0;
+                    }
                     else {source_text_bin=bin;source_text_page=0;source_text_bio=false;source_text_flow=false;source_text_presented=false;frontend_page=FE_SOURCE_TEXT;frontend_selected=0;}
                 }else if(frontend_page==FE_RIVAL){
                     if(frontend_selected==1){
@@ -2854,7 +2863,7 @@ int main(void)
                             source_text_bin=career_current_bin();source_text_page=0;source_text_bio=true;source_text_flow=false;source_text_presented=false;
                             frontend_page=FE_SOURCE_TEXT;frontend_selected=0;frontend_notice=NULL;
                         }
-                    }else if(frontend_selected==2){frontend_page=FE_INBOX;frontend_selected=0;}
+                    }else if(frontend_selected==2){inbox_from_drive=false;frontend_page=FE_INBOX;frontend_selected=0;}
                     else if(frontend_selected==3){frontend_page=FE_SAFEHOUSE;frontend_selected=0;}
                     else if(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE){
                         if(mw_career_profile_accept_rival_done(&career_profile,&career_sources,&career_trial)&&switch_career_world(career_trial.ledger.current_bin)&&career_commit_profile(&career_trial)){race_base_bin=career_current_bin();frontend_notice=NULL;frontend_selected=0;}
@@ -2996,6 +3005,14 @@ int main(void)
                 open_pause_menu(&screen);
             }
             else if(down&KEY_DUP)enter_near_destination(&screen,&car);
+            else if(down&KEY_DLEFT){
+                navigation_scale=panel==MW_UI_NAVIGATION&&navigation_scale==1?ROAD_MAP_WIDE:1;
+                panel=MW_UI_NAVIGATION;ui_changed=true;
+            }else if((down&KEY_DRIGHT)&&career_playing&&career_profile_loaded&&!race_active()){
+                inbox_from_drive=true;frontend_page=FE_INBOX;frontend_selected=0;
+                frontend_notice=career_profile.challenge_inbox?NULL:"NO CHALLENGE MESSAGES";
+                screen=MENU;ui_changed=true;
+            }
         } else if(screen==MOVIE){
             int status=mw_cinema_update(&cinema);
             if(status==1||((down&KEY_START)&&cinema.frame!=UINT32_MAX)){
@@ -3189,7 +3206,7 @@ int main(void)
             circlePosition pad;hidCircleRead(&pad);
             /* KEY_LEFT/RIGHT include digital Circle Pad events. Counting
                those too would force full lock halfway through pad travel. */
-            float steering=drive_pad_axis(pad.dx,held&KEY_DLEFT,held&KEY_DRIGHT);
+            float steering=drive_pad_axis(pad.dx);
             DriveInput input={.throttle=!!(held&KEY_A)-!!(held&KEY_Y),.brake=!!(held&KEY_B),.steering=-steering,.handbrake=held&KEY_R};
 #ifndef NFS_STREAMED_WORLD
             if(story_engine.blown)input.throttle=0;
@@ -3289,7 +3306,7 @@ int main(void)
         if (screen==GARAGE && before==GARAGE) {
             if (down&KEY_Y) orbit=!orbit;
             circlePosition pad;hidCircleRead(&pad);
-            garage_steering=-.55f*drive_pad_axis(pad.dx,held&KEY_DLEFT,held&KEY_DRIGHT);
+            garage_steering=-.55f*drive_pad_axis(pad.dx);
             if (held&KEY_A) {
                 DriveState a={0},b={.z=dt*.75f};
                 if (!wheel_motion_update(&wheel_rig,&garage_motion,&a,&b)) wheel_motion_reset(&garage_motion);

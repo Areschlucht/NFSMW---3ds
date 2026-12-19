@@ -60,6 +60,11 @@ static void line(unsigned char *rgb,unsigned w,unsigned h,int ax,int ay,int bx,i
 }
 bool road_map_render(const RoadMap *map,const RoadWorld *world,const DriveState *car,unsigned char *rgb,unsigned w,unsigned h)
 {
+    return road_map_render_scaled(map,world,car,rgb,w,h,1);
+}
+bool road_map_render_scaled(const RoadMap *map,const RoadWorld *world,const DriveState *car,unsigned char *rgb,unsigned w,unsigned h,unsigned scale)
+{
+    if(scale!=1&&scale!=ROAD_MAP_WIDE)return false;
     if (!map || !map->pixels || !world || !car || !rgb || w<20 || w>320 || h<20 || h>240 ||
         !isfinite(map->step) || map->step<=0 || !isfinite(map->center_x) || !isfinite(map->center_z) || !isfinite(car->x) || !isfinite(car->z) ||
         fabsf(car->x)>20000 || fabsf(car->z)>20000 || !isfinite(car->heading) ||
@@ -68,12 +73,19 @@ bool road_map_render(const RoadMap *map,const RoadWorld *world,const DriveState 
     if (fabsf(col)>10000000 || fabsf(row)>10000000) return false;
     int cx=(int)lroundf(col),cy=(int)lroundf(row);
     for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
-        int px=cx+(int)x-(int)w/2,py=cy+(int)y-(int)h/2;
-        bool road=px>=0 && py>=0 && px<SIDE && py<SIDE && map->pixels[py*SIDE+px];
+        int step=(int)scale;
+        int px=cx+((int)x-(int)w/2)*step-step/2;
+        int py=cy+((int)y-(int)h/2)*step-step/2;
+        /* Preserve narrow roads between samples when zooming out. */
+        bool road=false;
+        for(int j=py;j<py+step&&!road;j++)if((unsigned)j<SIDE)
+            for(int i=px;i<px+step;i++)if((unsigned)i<SIDE&&map->pixels[j*SIDE+i]){
+                road=true;break;
+            }
         bool border=!x || !y || x==w-1 || y==h-1;
         unsigned shade=border?70:road?205:18;pixel(rgb,w,h,(int)x,(int)y,shade,shade,shade);
     }
-    float startx=(car->x-world->spawn[0])/map->step+w/2,starty=(car->z-world->spawn[2])/map->step+h/2;
+    float startx=(car->x-world->spawn[0])/(map->step*scale)+w/2,starty=(car->z-world->spawn[2])/(map->step*scale)+h/2;
     if (startx>1 && starty>1 && startx<w-2 && starty<h-2) {
         int x=(int)lroundf(startx),y=(int)lroundf(starty);
         for (int a=-2;a<=2;++a) for (int b=-2;b<=2;++b) pixel(rgb,w,h,x+a,y+b,30,205,240);
