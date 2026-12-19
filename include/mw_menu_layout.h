@@ -16,6 +16,7 @@ enum { MW_MENU_CAPACITY=16, MW_MENU_VISIBLE=4, MW_MENU_CAPTION_Y=181,
 typedef struct {
     MwMenuAction actions[MW_MENU_CAPACITY];
     unsigned count,selected;
+    unsigned entrance; /* 100 at entry, zero at rest. Hit boxes stay fixed. */
 } MwMenuLayout;
 typedef struct { int x,y,width,height;unsigned index;MwMenuAction action;bool selected; } MwMenuButton;
 typedef enum { MW_MENU_TOUCH_NONE, MW_MENU_TOUCH_SELECT, MW_MENU_TOUCH_ACTIVATE } MwMenuTouch;

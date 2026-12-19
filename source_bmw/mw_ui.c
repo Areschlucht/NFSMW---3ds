@@ -309,8 +309,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
             const char *label=mw_menu_action_label(menu->actions[menu->selected]);
             unsigned scale=text_width(c,label,2)<=252?2:1;
             int x=(320-text_width(c,label,scale))/2;
-            text(c,x+1,174,label,scale,0);
-            text(c,x,172,label,scale,TEXT);
+            int lift=menu->entrance<=100?(int)menu->entrance*6/100:0;
+            text(c,x+1,174+lift,label,scale,0);
+            text(c,x,172+lift,label,scale,TEXT);
             const char *car=m->car_name?m->car_name:"";
             int car_x=(320-text_width(c,car,1))/2;
             fitted_text(c,car_x<34?34:car_x,197,car,252,MUTED);

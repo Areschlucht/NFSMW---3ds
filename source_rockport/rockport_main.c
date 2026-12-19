@@ -2659,7 +2659,11 @@ int main(void)
 #ifdef NFS_QA_CINEMATIC
     if(ok)(void)start_or_resume_career(true); /* Isolated QA profile only. */
 #endif
+    u64 menu_motion_start=0;
+    bool menu_moving=false;
     while (aptMainLoop()) {
+        FrontendPage old_page=frontend_page;
+        unsigned old_selection=frontend_selected;
         u64 cpu_begin=svcGetSystemTick();
         if(screen==MENU&&frontend_page==FE_TITLE&&!original_title&&original_title_available){
             C3D_FrameSync();original_title=mw_frontend_original_open(ROOT "frontend-original");
@@ -3498,9 +3502,24 @@ int main(void)
             }
         }
 #endif
-        if (!cinematic_fullscreen(screen)&&(before!=screen || ui_changed || (screen==MENU && down) ||
+        /* Only refresh the lower LCD while an icon transition is active.
+           Keep the last redraw even if a slow frame skips the entire tween. */
+        if(screen!=MENU||original_menu_active(screen))menu_moving=false;
+        else if(before!=MENU||old_page!=frontend_page||old_selection!=frontend_selected){
+            menu_moving=frontend_icons();
+            menu_motion_start=now;
+        }
+        if (!cinematic_fullscreen(screen)&&(menu_moving || before!=screen || ui_changed || (screen==MENU && down) ||
             ((screen==DRIVE||screen==NIS) && (now-last_status>=200 || (down&KEY_X))))) {
             MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,held);
+            if(menu_moving){
+                u64 elapsed=now-menu_motion_start;
+                if(!ui.icon_menu||elapsed>=180)menu_moving=false;
+                else {
+                    unsigned left=180-(unsigned)elapsed;
+                    menu_layout.entrance=left*left*100/(180*180);
+                }
+            }
             draw_ui(&ui,&car);last_status=now;
         }
         const WheelMotion *display_motion=screen==DRIVE?&motion:screen==GARAGE?&garage_motion:&stationary;

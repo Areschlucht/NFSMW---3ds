@@ -71,7 +71,8 @@ int main(int argc,char **argv)
     assert(fread(data,1,ICON_BYTES,f)==ICON_BYTES&&fgetc(f)==EOF);assert(!fclose(f));MwMenuIcons icons;assert(mw_menu_icons_open(&icons,data,ICON_BYTES));
     for(unsigned i=1;i<=13;i++){MwMenuIcon icon;assert(mw_menu_icon_find(&icons,(MwMenuAction)i,&icon));assert(icon.width==(i==13?16u:64u)&&icon.height==icon.width&&icon.source_hash);}
     assert(!mw_menu_icon_find(&icons,MW_MENU_EXIT,&(MwMenuIcon){0}));
-    for(unsigned selection=0;selection<6;selection++){
+    for(unsigned selection=0;selection<6;selection++)for(int phase=100;phase>=0;phase-=25){
+        m.entrance=(unsigned)phase;
         assert(mw_menu_layout_select(&m,selection));memset(canvas,0x5a,CANVAS+GUARD*2);assert(mw_menu_icons_render(&icons,&m,canvas+GUARD,CANVAS));
         for(unsigned i=0;i<GUARD;i++)assert(canvas[i]==0x5a&&canvas[GUARD+CANVAS+i]==0x5a);
     }

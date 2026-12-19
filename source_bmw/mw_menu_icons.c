@@ -53,6 +53,7 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
         MwMenuButton b;if(!mw_menu_layout_button(m,i,&b)||b.action<MW_MENU_CAREER||b.action>MW_MENU_JUMP_SAFEHOUSE)return false;
     }
+    unsigned phase=m->entrance>100?100:m->entrance;
     const unsigned gold=0xe569;
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
         MwMenuButton b;mw_menu_layout_button(m,i,&b);
@@ -64,6 +65,7 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
         if(mw_menu_icon_find(icons,art,&icon)){
             unsigned side=b.selected?64:44;
             if(icon.width==16)side=b.selected?32:24;
+            if(b.selected)side-=side*phase/400;
             int left=center-(int)side/2,top=112-(int)side/2;
             for(unsigned py=0;py<side;py++)for(unsigned px=0;px<side;px++){
                 unsigned sx=px*icon.width/side,sy=py*icon.height/side;
@@ -75,7 +77,8 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
         if(b.selected){
             /* Keep the selector within the 70px touch target. */
             for(int dx=-1;dx<=1;dx+=2)for(int dy=-1;dy<=1;dy+=2){
-                int x=center+(dx<0?-34:32),y=112+(dy<0?-32:30);
+                int inset=(int)(phase*8/100);
+                int x=center+(dx<0?-34:32)-dx*inset,y=112+(dy<0?-32:30)-dy*inset;
                 rectangle(p,x-(dx>0?12:0),y,14,2,gold);
                 rectangle(p,x,y-(dy>0?10:0),2,12,gold);
             }
