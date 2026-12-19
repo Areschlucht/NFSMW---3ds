@@ -49,8 +49,16 @@ def package(a):
             ImageOps.pad(logo,size,color='black').save(base/(name+'.png'))
         run('bannertool','makesmdh','-s','NFS Most Wanted','-l','Need for Speed Most Wanted (3DS dev)','-p','NFSMW 3DS','-i',base/'icon.png','-o',base/'icon.icn')
         run('bannertool','makebanner','-i',base/'banner.png','-a',a.audio,'-o',base/'banner.bnr')
+        # The default application memory mode leaves too little normal heap
+        # for the physics collision caches once the race grid is resident.
+        # Apply the New 3DS setting only to the temporary packaging template.
+        rsf=base/'rockport.rsf'
+        template=a.rsf.read_text()
+        if 'AccessControlInfo:' not in template or 'SystemModeExt:' in template:
+            raise ValueError('Expected the stock Anemone3DS AccessControlInfo template')
+        rsf.write_text(template.replace('AccessControlInfo:', 'AccessControlInfo:\n  SystemModeExt: 124MB',1))
         out=base/'app.cia'
-        run('makerom','-f','cia','-o',out,'-rsf',a.rsf,'-elf',a.elf,'-icon',base/'icon.icn','-banner',base/'banner.bnr','-DAPP_TITLE=NFSMW','-DAPP_PRODUCT_CODE=CTR-P-MW3D','-DAPP_UNIQUE_ID=0xE7A39','-DAPP_ROMFS='+str(root))
+        run('makerom','-f','cia','-o',out,'-rsf',rsf,'-elf',a.elf,'-icon',base/'icon.icn','-banner',base/'banner.bnr','-DAPP_TITLE=NFSMW','-DAPP_PRODUCT_CODE=CTR-P-MW3D','-DAPP_UNIQUE_ID=0xE7A39','-DAPP_ROMFS='+str(root))
         with out.open('rb') as f:
             if f.read(4)!=b'\x20\x20\0\0' or out.stat().st_size<sum(r['bytes'] for r in rows):
                 raise ValueError('Invalid CIA size or header')
