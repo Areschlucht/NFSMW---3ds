@@ -203,6 +203,7 @@ static MwOpeningCinema opening_cinema;
 static float nis_player_source[16];
 static float camera_up[3]={0,1,0};
 static bool nis_camera_ready,nis_vehicles_admitted;
+static float nis_near=.15f;
 static const char *nis_pending_scene;
 static MwNisVehiclePlan nis_vehicle_plan;
 static unsigned char *nis_vehicle_plan_bytes;
@@ -1568,7 +1569,8 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         C3D_FVec up=FVec3_New(camera_up[0],camera_up[1],camera_up[2]);
         C3D_Mtx view;Mtx_LookAt(&view,eye,at,up,false);
         float fov=C3D_AngleFromDegrees(chase.fov);
-        Mtx_PerspTilt(&projection,fov,C3D_AspectRatioTop,.15f*scale,DRIVE_FAR_WORLD*scale,false);
+        float near_clip=screen==NIS&&nis_camera_ready?nis_near:.15f;
+        Mtx_PerspTilt(&projection,fov,C3D_AspectRatioTop,near_clip*scale,DRIVE_FAR_WORLD*scale,false);
         world_projection=projection;
         draw_sky(&view,fov);
         /* World RGB already carries baked lighting. Keep inspection lighting
@@ -1579,7 +1581,7 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
         StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
         world_triangles_drawn=stats.triangles;world_draw_calls=stats.draw_runs;
 #else
-        WorldFrustum frustum;bool valid_view=world_frustum(&frustum,camera_eye,camera_at,fov,C3D_AspectRatioTop,.15f*scale,DRIVE_FAR_WORLD*scale);
+        WorldFrustum frustum;bool valid_view=world_frustum(&frustum,camera_eye,camera_at,fov,C3D_AspectRatioTop,near_clip*scale,DRIVE_FAR_WORLD*scale);
 #ifdef NFS_DISABLE_WORLD_CULLING
         valid_view=false; /* Offline pixel-reference build only. */
 #endif
@@ -1775,7 +1777,7 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
 {
     StreamedWorldView view={.up_viewer={camera_up[0],camera_up[1],camera_up[2]},
         .vertical_fov_radians=C3D_AngleFromDegrees(chase.fov),.aspect=C3D_AspectRatioTop,
-        .near_world=.15f,.far_world=DRIVE_FAR_WORLD,
+        .near_world=cinematic&&nis_camera_ready?nis_near:.15f,.far_world=DRIVE_FAR_WORLD,
         .original_fov_turn=(uint16_t)lroundf(chase.fov*(65536.0f/360.0f)),
         .original_context_flags=world_state.context};
     float length=0;
@@ -2264,8 +2266,12 @@ static bool nis_ground(void *context,const float source[3],float *height)
     (void)source;(void)height;return false;
 #endif
 }
+/* NIS horizontal motion comes from the original controller. Until vertical
+ * suspension runs here, preserve each reset pose's clearance over the road. */
+static struct {bool ready;float base,offset;} nis_elevation[MW_OPENING_NIS_ACTORS];
 static void close_nis_vehicles(void)
 {
+    memset(nis_elevation,0,sizeof nis_elevation);
     for(unsigned i=0;i<8;i++)free_actor_visual(nis_special_visuals+i);
     nis_special_count=nis_special_visual_count=nis_racer_count=nis_body_profile_count=0;
     memset(nis_special_model_keys,0,sizeof(nis_special_model_keys));
@@ -2303,6 +2309,21 @@ static bool apply_nis_vehicles(float dt)
 {
     error[0]=0;
     bool ok=mw_opening_cinema_apply_vehicles(&opening_cinema,dt,nis_rigorous_ground,NULL);
+    if(ok)for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++){
+        MwOpeningNisVehiclePose *pose=opening_cinema.resolved_vehicles+i;
+        if(!pose->present)continue;
+        if(pose->ground_hit){
+            if(!nis_elevation[i].ready){
+                nis_elevation[i].base=pose->ground_height;
+                nis_elevation[i].ready=true;
+            }
+            nis_elevation[i].offset=pose->ground_height-nis_elevation[i].base;
+        }
+        /* Both transforms are regenerated every frame. Hold the last
+         * correction on a miss, without feeding it into body simulation. */
+        pose->model_source[14]+=nis_elevation[i].offset;
+        pose->body_source[14]+=nis_elevation[i].offset;
+    }
     if(!ok&&!*error)snprintf(error,sizeof(error),"NIS slot%lu stage%lu p %.2f %.2f %.2f",(unsigned long)opening_cinema.vehicle_failure_slot,(unsigned long)opening_cinema.vehicle_failure_stage,opening_cinema.vehicle_failure_point[0],opening_cinema.vehicle_failure_point[1],opening_cinema.vehicle_failure_point[2]);
     return ok;
 }
@@ -3102,6 +3123,24 @@ int main(void)
             nis_camera_ready=stepped&&mw_opening_cinema_camera(&opening_cinema,nis_player_source,&camera);
 #endif
             if(nis_camera_ready){
+                nis_near=camera.near_clip;
+#ifdef NFS_STREAMED_WORLD
+                float ground=0;
+                bool road_hit=camera.constrain_world&&nis_ground(NULL,camera.eye,&ground);
+#ifdef NFS_QA_NIS_EYE
+                FILE *trace_eye=fopen(SAVE_ROOT "qa-eye.csv","a");
+                if(trace_eye){
+                    fprintf(trace_eye,"%.4f,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.3f\n",
+                        opening_cinema.elapsed,(unsigned)camera.key_index,
+                        camera.eye[0],camera.eye[1],camera.eye[2],
+                        camera.target[0],camera.target[1],camera.target[2],
+                        road_hit?ground:-999.f,camera.roll_source,camera.fov_turn);
+                    fclose(trace_eye);
+                }
+#endif
+                if(road_hit&&ground-camera.eye[2]<=2.f)
+                    camera.eye[2]=fmaxf(camera.eye[2],ground+nis_near);
+#endif
                 for(unsigned a=0;a<3;a++){
                     float eye=a==0?camera.eye[0]:a==1?camera.eye[2]:-camera.eye[1];
                     float at=a==0?camera.target[0]:a==1?camera.target[2]:-camera.target[1];

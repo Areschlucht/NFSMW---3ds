@@ -40,6 +40,7 @@ int main(int argc,char **argv){
     assert(mw_nis_director_scene_camera(&d,&p,&ddtrack,14.7f,0,43.000003814697266f,&cut));
     assert(mw_nis_director_scene_frame(d.subject,origin,16384,0));
     assert(mw_nis_director_scene_camera(&d,&p,&ddtrack,15,0,43.000003814697266f,&cut));assert(cut.key_index==20&&cut.reference_flags[0]);
+    assert(cut.constrain_world&&cut.near_clip==.5f);
     float captured[16];memcpy(captured,d.fixed_subject,64);assert(!memcmp(captured,d.subject,64));
     float moved[3]={240,-160,92};assert(mw_nis_director_scene_frame(d.subject,moved,32768,0));
     assert(mw_nis_director_scene_camera(&d,&p,&ddtrack,15.1f,0,43.000003814697266f,&cut));assert(cut.key_index==20&&!memcmp(captured,d.fixed_subject,64));

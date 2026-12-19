@@ -158,3 +158,29 @@ constraints, shake/noise, overlays, near clip and simulation-speed effects remai
 separate consumers. For example DD key20 has bConstrainToWorld set; presenting its
 authored eye/target with these providers alone does not prove that subsequent
 world clipping and every cinematic effect are also reproduced.
+
+## 3DS presentation of opening camera keys
+
+The renderer samples fNearClip at offsets 0x5C and 0x60 with the current
+key's local interpolation parameter. Projection and streamed visibility use
+the same distance. The driving camera retains its separate 0.15 setting.
+Linear interpolation is a port assumption pending executable comparison.
+
+Only IntroNisDD key 20 of the 86 opening keys enables the world constraint.
+The eye uses the sampled near distance as minimum clearance when ground
+is available. A two-metre upward limit avoids distant overhead surfaces.
+This is an approximation pending recovery of the original constraint code.
+
+The vehicle controller updates horizontal coordinates while retaining body
+height between resets. Without vertical suspension the DD camera followed
+the original reset height even on uphill sections. The presentation layer
+uses the change in each actor’s reported ground height from its first hit
+for both its rendered model and the camera anchor. A missed query retains
+the previous offset. The adjustment resets on scene teardown and never
+feeds back into rigid body state. This does not reproduce pitch, suspension
+motion, wall sweeps, car constraints or shake.
+
+To capture samples compile rockport_main.c with NFS_QA_NIS_EYE. The SD
+qa-eye.csv rows contain time, key, eye XYZ, target XYZ, constrained ground
+height (-999 when unavailable), roll in turns and field of view in turns
+scaled by 65536. The log records the eye before final clearance adjustment.

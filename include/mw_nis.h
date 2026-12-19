@@ -11,6 +11,8 @@ typedef struct {
     float eye[3],target[3],roll_source,fov_turn; /* roll_source is turns. */
     uint32_t key_index;
     uint8_t eye_mode,target_mode,flags[4],reference_flags[4]; /* source bytes8..11 */
+    float near_clip;
+    bool constrain_world;
     bool finished;
 } MwNisCamera;
 /* Parent supplies ORIGINAL mode bindings/scene matrices. Mode1 values are
