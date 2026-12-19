@@ -142,6 +142,7 @@ typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OP
 static FrontendPage frontend_page=FE_TITLE;
 static MwAliasStore aliases;
 static unsigned frontend_selected;
+static unsigned starter_row,preview_row=MW_CAREER_CARS;
 static uint32_t alias_delete_id;
 typedef enum { ALIAS_PICK_NORMAL,ALIAS_PICK_LOAD,ALIAS_PICK_DELETE } AliasPicker;
 static AliasPicker alias_picker;
@@ -585,7 +586,7 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_page==FE_CAR_BROWSER&&!frontend_notice)ui->frontend_hint="A: VIEW CAR  Y: EXPLORE  B: BACK";
     if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE){
         MwCareerCar choice;uint32_t key=career.selected_car;
-        if(frontend_page==FE_CAR_CHOICE&&mw_career_car(&career_pack,frontend_selected,&choice))key=choice.key;
+        if(mw_career_car(&career_pack,frontend_page==FE_PURCHASE?starter_row:frontend_selected,&choice))key=choice.key;
         for(unsigned i=0;i<MW_CAREER_CARS;i++)if(mw_career_car(&career_pack,i,&choice)&&choice.key==key){
             snprintf(career_status,sizeof(career_status),"CASH $%lu  PRICE $%lu",(unsigned long)career.cash,(unsigned long)choice.cost);
             if(!frontend_notice)ui->frontend_hint=career_status;
@@ -790,6 +791,15 @@ static bool select_player_vehicle(const char *id)
     road.car_half_extent=spec.half_extent;car_ground_offset=0;
     for(uint32_t i=0;i<body.gpu_vertex_count;i++)car_ground_offset=fmaxf(car_ground_offset,-body.vertices[i].position[1]*road.car_half_extent);
     active_car_name=spec.display_name;active_car_id=spec.id;source_player_spawn_pending=true;source_player_pose_ready=false;player_camera_reset_pending=true;return true;
+}
+/* Preview only. The career selection and wallet change together on purchase. */
+static bool preview_starter(unsigned row)
+{
+    MwCareerCar choice;
+    MwVehicleSpec spec;
+    return mw_career_car(&career_pack,row,&choice)&&
+           mw_vehicle_catalog_find_frontend(&vehicle_catalog,choice.key,&spec)&&
+           select_player_vehicle(spec.id);
 }
 /* Known original screen camera references from the frontend vault. The
  * prototype's other pages still share their existing garage context until
@@ -2717,7 +2727,8 @@ int main(void)
                 else if(frontend_page==FE_SHOP||frontend_page==FE_SAFEHOUSE)frontend_page=FE_PAUSE;
                 else frontend_page=aliases.count?FE_MAIN:FE_TITLE;
                 frontend_selected=0;frontend_notice=NULL;
-                if(back_page==FE_ALIAS_MANAGER)frontend_selected=4;
+                if(back_page==FE_PURCHASE||back_page==FE_CAR_CHOICE)frontend_selected=starter_row;
+                else if(back_page==FE_ALIAS_MANAGER)frontend_selected=4;
                 else if(back_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL)frontend_selected=alias_manager_selected;
             }
             else if(accept){
@@ -2853,17 +2864,18 @@ int main(void)
                 }else if(frontend_page==FE_CAREER){
                     if(start_or_resume_career(frontend_selected==1)){frontend_notice=NULL;ui_changed=true;}
                 }else if(frontend_page==FE_CAR_CHOICE){
-                    MwCareerCar choice;MwVehicleSpec spec;
-                    if(mw_career_car(&career_pack,frontend_selected,&choice)&&
-                       mw_career_select_car(&career,&career_pack,choice.key)&&
-                       mw_vehicle_catalog_find_frontend(&vehicle_catalog,choice.key,&spec)&&select_player_vehicle(spec.id)){
-                        frontend_page=FE_PURCHASE;frontend_selected=1;
+                    starter_row=frontend_selected;
+                    preview_row=starter_row;
+                    if(preview_starter(starter_row)){
+                        frontend_page=FE_PURCHASE;frontend_selected=1;frontend_notice=NULL;
                     }else frontend_notice="CAR DATA COULD NOT BE LOADED";
                 }else if(frontend_page==FE_PURCHASE){
-                    if(frontend_selected){frontend_page=FE_CAR_CHOICE;frontend_selected=0;}
+                    if(frontend_selected){frontend_page=FE_CAR_CHOICE;frontend_selected=starter_row;frontend_notice=NULL;}
                     else{
-                        MwCareer next=career;
-                        if(!mw_career_purchase(&next,&career_pack))frontend_notice="NOT ENOUGH CASH";
+                        MwCareer next=career;MwCareerCar choice;
+                        if(!mw_career_car(&career_pack,starter_row,&choice)||
+                           !mw_career_select_car(&next,&career_pack,choice.key))frontend_notice="INVALID STARTER CAR";
+                        else if(!mw_career_purchase(&next,&career_pack))frontend_notice="NOT ENOUGH CASH";
                         else if(!save_career_state(&next))frontend_notice="CAREER COULD NOT BE SAVED";
                         else {career=next;career_playing=true;career_phase_pending=true;frontend_notice=NULL;}
                     }
@@ -2978,6 +2990,15 @@ int main(void)
             career_playing=false;screen=MENU;frontend_page=FE_CAREER;frontend_selected=1;
             frontend_notice="CAREER ASSET COULD NOT BE LOADED";ui_changed=true;
         }
+        if(screen==MENU&&frontend_page==FE_CAR_CHOICE){
+            starter_row=frontend_selected;
+            /* Avoid repeated SD or RomFS reads after a failed preview. A retries. */
+            if(preview_row!=starter_row){
+                preview_row=starter_row;
+                frontend_notice=preview_starter(starter_row)?NULL:"CAR DATA COULD NOT BE LOADED";
+                ui_changed=true;
+            }
+        }else if(frontend_page!=FE_PURCHASE)preview_row=MW_CAREER_CARS;
         if (screen==DRIVE && ((before!=DRIVE&&!resume_drive&&!race_active()) || (down&KEY_X))) {
 #ifdef NFS_STREAMED_WORLD
             stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
