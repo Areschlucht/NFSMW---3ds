@@ -255,21 +255,34 @@ static void rival_dossier(UiCanvas *c,const MwUiModel *m)
     if(m->frontend_hint)fitted_text(c,12,231,m->frontend_hint,296,ALERT);
     else if(m->rival_can_back)text(c,12,231,"B  BACK",1,MUTED);
 }
+/* Threshold the supplied splash into a two-tone print. Keep the gold
+   ink at the edges so it cannot compete with the focus brackets. */
+static void menu_backdrop(unsigned char *fb,const unsigned char *art)
+{
+    for(int x=0;x<320;x++){
+        for(int y=0;y<240;y++){
+            unsigned src=little16(art+2*(240*x+239-y));
+            unsigned light=(src>>11)+((src>>5)&63)+(src&31);
+            int edge=x+y/2;
+            unsigned color=light<16?0x0841:light<28?0x10a3:0x2125;
+            if(edge<88||edge>388){
+                bool dim=y<26||y>164||edge>55;
+                color=light<13?0x0841:light<22?0x39a2:dim?0x6243:0xbca7;
+            }
+            pixel(fb,x,y,color);
+        }
+    }
+}
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
     UiCanvas canvas={.fb=fb,.assets=m->assets};UiCanvas *c=&canvas;
-    if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
+    if(m->assets&&m->mode==MW_UI_FRONTEND&&!m->rival_dossier)menu_backdrop(fb,m->assets->background);
+    else if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
         /* Press Start uses its full-screen artwork, without a duplicate header. */
     } else if(m->mode==MW_UI_FRONTEND&&!m->rival_dossier){
-        /* Shade the original artwork behind the controls, keeping the
-         * upper part of the photograph visible beneath the logotype. */
-        for(int y=64;y<240;y++){
-            unsigned alpha=y<100?(unsigned)(y-64)*3:y<165?108:108+(unsigned)(y-165);
-            for(int x=0;x<320;x++)blend(fb,x,y,0,alpha);
-        }
         if(m->assets)logo(c,180,4,132);
         fitted_text(c,12,12,m->alias_name?m->alias_name:"NO ALIAS",160,TEXT);
     } else if (m->assets && m->mode==MW_UI_MENU) {
