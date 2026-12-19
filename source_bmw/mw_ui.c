@@ -7,9 +7,11 @@
 typedef struct { uint16_t x,y,advance;uint8_t w,h;int8_t left;uint8_t top; } UiGlyph;
 struct MwUiAssets {
     const unsigned char *font,*title,*logo,*background;
+    unsigned char menu_bg[MW_UI_BYTES];
     UiGlyph ascii[128],title_ascii[128];
 };
 typedef struct { unsigned char *fb;const MwUiAssets *assets;bool title; } UiCanvas;
+static void menu_backdrop(unsigned char *fb,const unsigned char *art);
 static uint32_t little32(const unsigned char *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static unsigned little16(const unsigned char *p)
@@ -59,6 +61,7 @@ MwUiAssets *mw_ui_assets_decode(const void *data,size_t bytes)
         *out=(UiGlyph){.x=(uint16_t)little16(g+4),.y=(uint16_t)little16(g+6),
             .advance=(uint16_t)little16(g+10),.w=g[2],.h=g[3],.left=(int8_t)g[8],.top=g[9]};
     }
+    menu_backdrop(a->menu_bg,a->background);
     return a;
 }
 void mw_ui_assets_free(MwUiAssets *assets) { free(assets); }
@@ -255,6 +258,23 @@ static void rival_dossier(UiCanvas *c,const MwUiModel *m)
     if(m->frontend_hint)fitted_text(c,12,231,m->frontend_hint,296,ALERT);
     else if(m->rival_can_back)text(c,12,231,"B  BACK",1,MUTED);
 }
+/* Five-pixel box filter. Copy each line before writing so the blur
+   stays symmetric, including at the clamped edges of the rotated LCD. */
+static void soften_line(unsigned char *start,int length,int stride)
+{
+    uint16_t line[MW_UI_WIDTH];
+    for(int i=0;i<length;i++)line[i]=little16(start+i*stride);
+    for(int i=0;i<length;i++){
+        unsigned r=2,g=2,b=2;
+        for(int j=i-2;j<=i+2;j++){
+            unsigned c=line[j<0?0:j>=length?length-1:j];
+            r+=c>>11;g+=(c>>5)&63;b+=c&31;
+        }
+        unsigned color=(r/5<<11)|(g/5<<5)|(b/5);
+        start[i*stride]=(unsigned char)color;
+        start[i*stride+1]=(unsigned char)(color>>8);
+    }
+}
 /* Threshold the supplied splash into a two-tone print. Keep the gold
    ink at the edges so it cannot compete with the focus brackets. */
 static void menu_backdrop(unsigned char *fb,const unsigned char *art)
@@ -272,12 +292,15 @@ static void menu_backdrop(unsigned char *fb,const unsigned char *art)
             pixel(fb,x,y,color);
         }
     }
+    /* Cache once at asset load. Animated menus only copy the finished art. */
+    for(int x=0;x<320;x++)soften_line(fb+x*480,240,2);
+    for(int y=0;y<240;y++)soften_line(fb+y*2,320,480);
 }
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
     UiCanvas canvas={.fb=fb,.assets=m->assets};UiCanvas *c=&canvas;
-    if(m->assets&&m->mode==MW_UI_FRONTEND&&!m->rival_dossier)menu_backdrop(fb,m->assets->background);
+    if(m->assets&&m->mode==MW_UI_FRONTEND&&!m->rival_dossier)memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
     else if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
