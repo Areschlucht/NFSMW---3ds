@@ -31,6 +31,17 @@ bool chase_bind_source(ChaseCamera *camera,const MwChaseAsset *asset,uint32_t ec
     next.source_bound=true;
     *camera=next;return true;
 }
+bool chase_cycle_view(ChaseCamera *camera,const MwChaseAsset *asset)
+{
+    if(!camera||!camera->source_bound||camera->source.mode>CHASE_FAR)return false;
+    unsigned next=(camera->source.mode+1)%4;
+    int view=camera->source.cache.profile_index?3:0;
+    if(!chase_bind_source(camera,asset,camera->source.ecar_key,next,view))return false;
+    /* Never interpolate through the cabin. Close to far retains the live
+       exterior springs. Other cuts initialize from the next physics pose. */
+    if(next!=CHASE_FAR)camera->source_driver.initialized=false;
+    return true;
+}
 static bool source_frame(ChaseCamera *camera,const float world[16],const float velocity[3],const float origin[3],float seconds,const ChaseSourceProviders *providers)
 {
     if(!camera||!camera->initialized||!camera->source_bound||!world||!velocity||!origin||!providers||!isfinite(seconds)||seconds<=0||seconds>.1f)return false;

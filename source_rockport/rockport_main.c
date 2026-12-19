@@ -354,6 +354,7 @@ static RoadWorld road;
 static WheelRig wheel_rig;
 static RoadMap navigation;
 static ChaseCamera chase;
+static unsigned driving_view=CHASE_FAR;
 static unsigned world_triangles_drawn,world_draw_calls,measured_fps;
 static float simulation_ms;
 static MwUiAssets *ui_assets;
@@ -1059,7 +1060,7 @@ static void update_music(Screen screen,u32 down)
     bool allowed=screen!=MOVIE&&screen!=QUIT;
     if(!allowed){if(game_audio.active)stop_game_audio();return;}
     /* A phone queue borrows the device. Defer track changes until it closes. */
-    if(!story_audio.active&&((screen==DRIVE&&(down&KEY_DOWN))||(screen!=DRIVE&&(down&KEY_L)))){music_segment=(music_segment+1)%53;music_failed=false;stop_game_audio();}
+    if(!story_audio.active&&((screen==DRIVE&&(down&KEY_DDOWN))||(screen!=DRIVE&&(down&KEY_L)))){music_segment=(music_segment+1)%53;music_failed=false;stop_game_audio();}
     if(game_audio.active){
         if(!mw_game_audio_update(&game_audio)){stop_game_audio();music_failed=true;}
         else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){stop_game_audio();music_segment=(music_segment+1)%53;}
@@ -1635,7 +1636,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
 #ifdef NFS_QA_SHADOW
         if(!(mw_shadow_diagnostic_mode&2u))
 #endif
-        if(screen!=NIS||!draw_nis_actor(&body,&wheel_rig,motion,(uintptr_t)car,&view))draw_car(&combined,motion,car->steering,false);
+        if(!(screen==DRIVE&&chase.source_bound&&chase.source.mode==CHASE_BUMPER)&&
+           (screen!=NIS||!draw_nis_actor(&body,&wheel_rig,motion,(uintptr_t)car,&view)))
+            draw_car(&combined,motion,car->steering,false);
         if(opening_actors.prepared){
             for(unsigned i=0;i<opening_actors.race.count;i++){
                 const MwRaceAIActor *actor=opening_actors.race.actors+i;
@@ -1991,7 +1994,7 @@ static void reset_player_camera(const DriveState *car,float height)
 {
     (void)chase_reset(&chase,car,height);uint32_t ecar=0x4e085fb3;
     MwVehicleSpec spec;if(mw_vehicle_catalog_find_id(&vehicle_catalog,active_car_id,&spec))ecar=spec.ecar_key;
-    (void)chase_bind_source(&chase,&camera_asset,ecar,3,0);
+    (void)chase_bind_source(&chase,&camera_asset,ecar,driving_view,0);
     memcpy(camera_up,chase.up,sizeof(camera_up));player_camera_reset_pending=false;
 }
 static bool save_career_state(const MwCareer *state)
@@ -2992,7 +2995,7 @@ int main(void)
             if(down&KEY_START){
                 open_pause_menu(&screen);
             }
-            else if(down&KEY_UP)enter_near_destination(&screen,&car);
+            else if(down&KEY_DUP)enter_near_destination(&screen,&car);
         } else if(screen==MOVIE){
             int status=mw_cinema_update(&cinema);
             if(status==1||((down&KEY_START)&&cinema.frame!=UINT32_MAX)){
@@ -3177,12 +3180,16 @@ int main(void)
         advance_drive=advance_drive && !stream_blocked && stream_has_frame;
 #endif
         if (advance_drive) {
+            bool cycle_view=(down&KEY_ZR)!=0;
+            if(down&KEY_TOUCH){
+                touchPosition tap;hidTouchRead(&tap);
+                cycle_view|=tap.px>=6&&tap.px<102&&tap.py>=30&&tap.py<170;
+            }
+            if(cycle_view&&chase_cycle_view(&chase,&camera_asset))driving_view=chase.source.mode;
             circlePosition pad;hidCircleRead(&pad);
-            float steering=abs(pad.dx)>15?pad.dx/156.0f:0;
-            steering+=!!(held&KEY_RIGHT)-!!(held&KEY_LEFT);
-            /* Both devices feed one normalized gamepad axis, not two axes
-               whose sum can double the source steering/assist input. */
-            steering=fmaxf(-1.0f,fminf(1.0f,steering));
+            /* KEY_LEFT/RIGHT include digital Circle Pad events. Counting
+               those too would force full lock halfway through pad travel. */
+            float steering=drive_pad_axis(pad.dx,held&KEY_DLEFT,held&KEY_DRIGHT);
             DriveInput input={.throttle=!!(held&KEY_A)-!!(held&KEY_Y),.brake=!!(held&KEY_B),.steering=-steering,.handbrake=held&KEY_R};
 #ifndef NFS_STREAMED_WORLD
             if(story_engine.blown)input.throttle=0;
@@ -3282,9 +3289,7 @@ int main(void)
         if (screen==GARAGE && before==GARAGE) {
             if (down&KEY_Y) orbit=!orbit;
             circlePosition pad;hidCircleRead(&pad);
-            garage_steering=-.55f*((abs(pad.dx)>15?pad.dx/156.0f:0)+!!(held&KEY_RIGHT)-!!(held&KEY_LEFT));
-            if (garage_steering>.55f) garage_steering=.55f;
-            if (garage_steering<-.55f) garage_steering=-.55f;
+            garage_steering=-.55f*drive_pad_axis(pad.dx,held&KEY_DLEFT,held&KEY_DRIGHT);
             if (held&KEY_A) {
                 DriveState a={0},b={.z=dt*.75f};
                 if (!wheel_motion_update(&wheel_rig,&garage_motion,&a,&b)) wheel_motion_reset(&garage_motion);
@@ -3320,7 +3325,8 @@ int main(void)
                 else snprintf(error,sizeof(error),"Map load (%d): %.110s",(int)result,stats.detail);
                 svcOutputDebugString(error,(s32)strlen(error));
                 car=saved_car;height=saved_height;motion=saved_motion;pose=saved_pose;
-                chase=saved_chase;memcpy(camera_up,saved_camera_up,sizeof(camera_up));stream_blocked=true;ui_changed=true;
+                chase=saved_chase;if(chase.source_bound)driving_view=chase.source.mode;
+                memcpy(camera_up,saved_camera_up,sizeof(camera_up));stream_blocked=true;ui_changed=true;
             }
         }
 #endif

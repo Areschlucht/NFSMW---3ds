@@ -1,6 +1,8 @@
 #ifndef DRIVING_CONTROLLER_H
 #define DRIVING_CONTROLLER_H
 #include <stdbool.h>
+/* Shared raw axis adapter. Pass physical D-pad states only. */
+float drive_pad_axis(int dx,bool left,bool right);
 /* New arcade handling controller, not recovered NFS physics. Coordinates are meters
    in a caller-provided map. This module creates no roads or terrain. */
 typedef struct { float x,z,heading,speed,steering,lateral_speed,yaw_rate,drift; } DriveState;
