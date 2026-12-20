@@ -37,6 +37,9 @@ def package(a):
         for name in ('world.mwp','world.nwc','world-streaming.bin','frontend-original/card-english.loc','cars/catalog.nvc'):
             if not (root/name).is_file():
                 raise ValueError(name)
+        if getattr(a,'rev_archive',None):
+            from nis_revs import stage
+            stage(a.rev_archive,root/'audio/revs')
         if getattr(a,'minimap',None):
             shutil.copyfile(a.minimap,root/'minimap.nmm')
         component=a.opendsp/'opendsp.cdc'
@@ -69,5 +72,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('assets','opendsp','logo','audio','rsf','elf','output'):
         parser.add_argument('--'+name,required=True,type=Path)
+    parser.add_argument('--rev-archive',type=Path)
     parser.add_argument('--minimap',type=Path)
     package(parser.parse_args())

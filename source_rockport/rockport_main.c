@@ -58,6 +58,7 @@
 #include "mw_race_frame.h"
 #include "mw_story_audio.h"
 #include "mw_beginning_audio.h"
+#include "mw_nis_rev.h"
 #include "mw_game_audio.h"
 #include "mw_music_playlist.h"
 #include "mw_story_services.h"
@@ -204,6 +205,7 @@ static unsigned char *career_pack_bytes,*race_state_bytes,*camera_asset_bytes;
 static MwChaseAsset camera_asset;
 static MwCinema cinema;
 static MwOpeningCinema opening_cinema;
+static MwRevCurve *nis_rev;
 static float nis_player_source[16];
 static float camera_up[3]={0,1,0};
 static bool nis_camera_ready,nis_vehicles_admitted;
@@ -1139,12 +1141,14 @@ static void update_music(Screen screen,u32 down)
     }
 #ifdef NFS_STREAMED_WORLD
     bool engine_enabled=screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending&&!stream_blocked;
+    float rpm=source_player_view.rpm, load=source_player_view.engine_throttle;
+    if(screen==NIS&&nis_vehicles_admitted&&!stream_blocked&&stream_has_frame&&opening_cinema.playing)
+        engine_enabled=mw_rev_sample(nis_rev,opening_cinema.elapsed,&rpm,&load);
     if(engine_enabled&&game_audio.active&&!mw_game_audio_muted(&game_audio)&&engine_audio_attempted_key!=source_player_key){
         engine_audio_attempted_key=source_player_key;
         (void)mw_beginning_audio_bind(&beginning_audio,&game_audio,ROOT "audio/ginsu",source_player_key);
     }
-    if(beginning_audio.active)(void)mw_beginning_audio_input(&beginning_audio,source_player_view.rpm,
-        source_player_view.engine_throttle,engine_enabled);
+    if(beginning_audio.active)(void)mw_beginning_audio_input(&beginning_audio,rpm,load,engine_enabled);
 #endif
 }
 static bool scripted_opening(void)
@@ -2412,6 +2416,7 @@ static bool nis_ground(void *context,const float source[3],float *height)
 static struct {bool ready;float base,offset;} nis_elevation[MW_OPENING_NIS_ACTORS];
 static void close_nis_vehicles(void)
 {
+    free(nis_rev);nis_rev=NULL;
     memset(nis_elevation,0,sizeof nis_elevation);
     for(unsigned i=0;i<8;i++)free_actor_visual(nis_special_visuals+i);
     nis_special_count=nis_special_visual_count=nis_racer_count=nis_body_profile_count=0;
@@ -2538,6 +2543,13 @@ static bool admit_pending_nis(DriveState *car,float height)
     if(nis_ground(NULL,origin,&ground))origin[2]=ground;
     if(!mw_opening_cinema_begin(&opening_cinema,name,nis_player_source,origin,source_heading(car->heading),nis_ground,NULL,NULL,NULL)||
        !mw_opening_cinema_bind_vehicles(&opening_cinema,nis_racer_bindings,nis_racer_count,nis_police_bindings,nis_special_count,(uintptr_t)car))return false;
+    char path[128];size_t bytes=0;
+    if(strspn(name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")==strlen(name)&&
+       snprintf(path,sizeof path,ROOT "audio/revs/%s.rev",name)<(int)sizeof path){
+        MwRevCurve *curve=(MwRevCurve *)read_file(path,&bytes);
+        if(mw_rev_valid(curve,bytes))nis_rev=curve;
+        else free(curve);
+    }
     nis_pending_scene=NULL;return true;
 }
 static bool nis_local_player(void *context,uintptr_t actor,float source[16])

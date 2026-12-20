@@ -59,3 +59,39 @@ bank-streams.csv joins the existing decoded sound bank inventory by source
 hash and ZDIR offset, and checks each decoded WAV hash. Its checksums refer
 to decoded WAVs. Runtime files are a separate inventory. No runtime or
 hardware behavior is verified by this scan.
+
+## Follow-up audit and runtime boundaries
+
+After the nested scan, run
+
+```sh
+python3 tools/audit_opaque.py ../port-research/original-archives ../attachments /tmp/disc-index
+python3 tools/check_map_coverage.py dist/career-integration-install/3ds/nfsmw-rockport /tmp/disc-index/sections.csv
+```
+
+Start with archive.csv for disc locations and deep-review.csv for the 140
+previously opaque records. Evidence varies from a recognizable header to
+parsed records. Two possible icon records (ZDIR offsets 1344 and 1368)
+are tentative. Offset 9168 is still unknown. A classification does not
+resolve every original filename or every field in a binary.
+
+* deep-streams.csv indexes 140 cinematic and 13,562 police speech streams.
+  These counts say nothing about which music should be playing. Race music
+  also depends on the active event, playlist eligibility and interactive
+  music state.
+* deep-subtitles.csv records 287 cues. The reference Frontend/SubTitle.cpp
+  uses deciseconds, localized keys, tutorial variants and a clear code.
+* deep-interfaces.csv and deep-memory.csv trace interface labels and
+  embedded file matches respectively. A prefix match may be partial.
+* deep-revs.csv traces 29 cinematic engine files. The reference
+  SFXCTL_NISReving.cpp reads 16 slots and interpolates time, RPM and torque.
+  See rev_tail_bytes for bytes outside that layout. The CIA stages slot zero
+  for GenericStart and IntroNis04/05/10. The port assumes the local engine
+  owns that slot. Other actors and the countdown handoff remain unverified.
+
+The coverage tool compares 997 section IDs, offsets and lengths with WST1,
+checks shared source identifiers, checks the MWP1 index and all 17,260
+payload checksums, and reads all 390 NWC1 collision package checksums.
+Runtime admission, collision geometry and traversability need separate tests.
+The main integration point is source_rockport/rockport_main.c. Runtime
+subsystems also live in source_bmw despite the historical directory name.
