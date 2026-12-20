@@ -59,6 +59,7 @@
 #include "mw_story_audio.h"
 #include "mw_beginning_audio.h"
 #include "mw_game_audio.h"
+#include "mw_music_playlist.h"
 #include "mw_story_services.h"
 #include "mw_ui_texture.h"
 #include "mw_color_grade.h"
@@ -1104,11 +1105,24 @@ static void update_music(Screen screen,u32 down)
 {
     bool allowed=screen!=MOVIE&&screen!=QUIT;
     if(!allowed){if(game_audio.active)stop_game_audio();return;}
-    /* A phone queue borrows the device. Defer track changes until it closes. */
-    if(!story_audio.active&&((screen==DRIVE&&(down&KEY_DDOWN))||(screen!=DRIVE&&(down&KEY_L)))){music_segment=(music_segment+1)%53;music_failed=false;stop_game_audio();}
+    /* Preserve separate menu and driving cursors across visits. A phone
+       queue borrows NDSP, so defer ownership changes until it closes. */
+    static unsigned cursor[2];
+    static bool driving;
+    bool wanted=screen==DRIVE||(screen==NIS&&driving);
+    bool skip=screen==DRIVE?(down&KEY_DDOWN)!=0:(down&KEY_L)!=0;
+    if(!story_audio.active&&(wanted!=driving||skip)){
+        driving=wanted;
+        music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
+        music_failed=false;
+        if(game_audio.active)stop_game_audio();
+    }
     if(game_audio.active){
         if(!mw_game_audio_update(&game_audio)){stop_game_audio();music_failed=true;}
-        else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){stop_game_audio();music_segment=(music_segment+1)%53;}
+        else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){
+            stop_game_audio();
+            music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
+        }
     }
     if(!game_audio.active&&!music_failed){
         char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",music_segment);
@@ -1185,6 +1199,9 @@ static void draw_start_cue(C3D_RenderTarget *display)
     C2D_Prepare();C2D_SceneBegin(display);
     C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
+    C2D_ImageTint shadow;
+    C2D_PlainImageTint(&shadow,C2D_Color32(0,0,0,210),1.f);
+    C2D_DrawImageAt(image,203-64*scale,68-32*scale,0,&shadow,scale,scale);
     C2D_DrawImageAt(image,200-64*scale,65-32*scale,0,NULL,scale,scale);C2D_Flush();
 }
 static bool initialize(void)
@@ -1962,6 +1979,14 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
         int number=playable_race.countdown.value;
         snprintf(career_status,sizeof(career_status),"%d",number==4?3:number);ui.interaction_prompt=career_status;
     }else if(screen==DRIVE&&playable_race.phase==MW_PLAYABLE_RUNNING){
+        ui.race_running=true;
+        ui.race_elapsed_us=race_session.progress.elapsed_us;
+        float source[3]={car->x+road.origin[0],-(car->z+road.origin[2]),height+road.origin[1]};
+        if(mw_opening_actors_rank(&opening_actors,&race_session.progress,source,&ui.race_position)){
+            ui.race_field=1;
+            for(unsigned i=0;i<opening_actors.race.count;i++)
+                if(!opening_actors.race.actors[i].knocked_out)ui.race_field++;
+        }
         if(playable_race.source_countdown&&playable_race.countdown.value==0&&(uint32_t)(race_clock_us/250)-playable_race.countdown.second_tick<3200)ui.interaction_prompt="GO!";
         else {snprintf(career_status,sizeof(career_status),"CHECKPOINT %u/%u  LAP %u/%u",(unsigned)race_session.progress.next,(unsigned)race_session.route.count,race_session.progress.lap,race_session.route.laps);ui.interaction_prompt=career_status;}
     }else if(screen==NIS)ui.interaction_prompt=nis_camera_ready?"START: SKIP CINEMATIC":"CINEMATIC BINDING UNAVAILABLE - START: SKIP";

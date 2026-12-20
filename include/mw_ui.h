@@ -49,6 +49,9 @@ typedef struct {
     const char *car_name;
     bool movie_muted;
     bool destination_can_enter;
+    bool race_running;
+    unsigned race_position,race_field;
+    uint64_t race_elapsed_us;
 } MwUiModel;
 
 /* Optional map is tightly packed RGB8 at exactly MAP_WIDTH x MAP_HEIGHT.

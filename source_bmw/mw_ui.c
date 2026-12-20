@@ -441,8 +441,18 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*3.6f:0;
         unsigned kmh=speed>=999?999:(unsigned)speed;char s[40];snprintf(s,sizeof(s),"%03u",kmh);
         text(c,14,56,s,3,TEXT);text(c,14,84,"KM/H",1,MUTED);
-        text(c,14,106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
-        text(c,14,125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
+        if(m->race_running&&m->road_status==MW_UI_ROAD_LOADED){
+            unsigned cs=(unsigned)(m->race_elapsed_us/10000%6000000);
+            snprintf(s,sizeof(s),"%02u:%02u.%02u",cs/6000,cs/100%60,cs%100);
+            text(c,14,106,s,1,TEXT);
+            if(m->race_position&&m->race_position<=m->race_field){
+                snprintf(s,sizeof(s),"POS %u/%u",m->race_position,m->race_field);
+                text(c,14,125,s,1,ACCENT);
+            }
+        }else{
+            text(c,14,106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
+            text(c,14,125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
+        }
         snprintf(s,sizeof(s),"FPS %u",m->fps>999?999:m->fps);text(c,14,151,s,1,MUTED);
         if(m->road_status==MW_UI_MAP_PAUSED&&m->map_failure_reason){
             text(c,118,39,"LOAD ERROR",1,ALERT);
