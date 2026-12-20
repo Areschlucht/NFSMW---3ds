@@ -56,11 +56,8 @@
 #include "mw_patrol_cars.h"
 #include "mw_ai_race_potentials.h"
 #include "mw_race_frame.h"
-#include "mw_story_audio.h"
-#include "mw_beginning_audio.h"
-#include "mw_nis_rev.h"
-#include "mw_game_audio.h"
-#include "mw_music_playlist.h"
+#include "rockport_assets.h"
+#include "rockport_audio.h"
 #include "mw_story_services.h"
 #include "mw_ui_texture.h"
 #include "mw_color_grade.h"
@@ -101,13 +98,6 @@ unsigned mw_shadow_diagnostic_mode;
 #include "rockport_vshader_shbin.h"
 #include "world_vshader_shbin.h"
 #define SAVE_ROOT "sdmc:/3ds/nfsmw-rockport/"
-#ifdef NFS_ROMFS
-#define ASSET_BASE "romfs:"
-#define ROOT ASSET_BASE "/"
-#else
-#define ASSET_BASE "sdmc:/3ds/nfsmw-rockport"
-#define ROOT ASSET_BASE "/"
-#endif
 #define BUILD_VERSION "0.18"
 #ifdef NFS_STREAMED_WORLD_PROBE
 #ifndef NFS_STREAMED_WORLD
@@ -205,7 +195,6 @@ static unsigned char *career_pack_bytes,*race_state_bytes,*camera_asset_bytes;
 static MwChaseAsset camera_asset;
 static MwCinema cinema;
 static MwOpeningCinema opening_cinema;
-static MwRevCurve *nis_rev;
 static float nis_player_source[16];
 static float camera_up[3]={0,1,0};
 static bool nis_camera_ready,nis_vehicles_admitted;
@@ -220,12 +209,6 @@ static MwOriginalRigidBody nis_bodies[MW_OPENING_NIS_ACTORS];
 static MwVehicleBodyInitialization nis_body_initialization[MW_OPENING_NIS_ACTORS];
 static MwOpeningNisVehicleBinding nis_racer_bindings[8],nis_police_bindings[8];
 static unsigned nis_racer_count;
-static MwStoryAudio story_audio;
-static MwBeginningAudio beginning_audio;
-static uint32_t engine_audio_attempted_key;
-static MwGameAudio game_audio;
-static unsigned music_segment;
-static bool music_failed;
 static MwStoryEngine story_engine;
 static float story_simulation_clock;
 static MwOpeningActors opening_actors;
@@ -312,9 +295,9 @@ static bool *original_menu_availability(FrontendPage page){return page==FE_ALIAS
 static void play_original_menu_sounds(void){
     uint32_t sound;
     while(mw_frontend_original_take_sound(original_menu,&sound)){
-        if(sound==0x7b6b89d7)(void)mw_game_audio_effect(&game_audio,0,.8f);
-        else if(sound==0x48122792)(void)mw_game_audio_effect(&game_audio,4,.7f);
-        else if(sound==0x480c9a58)(void)mw_game_audio_effect(&game_audio,1,.8f);
+        if(sound==0x7b6b89d7)rockport_audio_effect(0,.8f);
+        else if(sound==0x48122792)rockport_audio_effect(4,.7f);
+        else if(sound==0x480c9a58)rockport_audio_effect(1,.8f);
         /* Unbound original selectors remain silent; never substitute clips. */
     }
 }
@@ -423,18 +406,6 @@ static int projection_loc,model_loc,lighting_loc,world_projection_loc,world_mode
 static C3D_Mtx world_projection;
 static float car_ground_offset;
 static char error[160];
-static uint8_t *read_file(const char *path,size_t *size)
-{
-    FILE *f=fopen(path,"rb");if (!f) return NULL;
-    if (fseek(f,0,SEEK_END)) { fclose(f);return NULL; }
-    long n=ftell(f);
-    if (n<1 || n>8*1024*1024 || fseek(f,0,SEEK_SET)) { fclose(f);return NULL; }
-    uint8_t *data=malloc((size_t)n);
-    if (!data) { fclose(f);return NULL; }
-    bool ok=fread(data,1,(size_t)n,f)==(size_t)n && !ferror(f);fclose(f);
-    if (!ok) { free(data);return NULL; }
-    *size=(size_t)n;return data;
-}
 static void load_aliases(void)
 {
     MwAliasFilesResult result=mw_alias_files_load(SAVE_ROOT,&aliases);
@@ -1094,62 +1065,23 @@ static int opening_actor_drive(void *context,DriveState *car,float *height,Drive
     return streamed_patrol_step(context,car,height,input,dt);
 }
 #endif
-static void stop_game_audio(void)
+static RockportCall update_audio(Screen screen, u32 down)
 {
-    /* Borrowed speech/engine queues must release channels and join their
-       workers before the music owner releases NDSP. */
-    mw_story_audio_stop(&story_audio);
-    mw_beginning_audio_close(&beginning_audio);
-    mw_game_audio_stop(&game_audio);
-    engine_audio_attempted_key=0;
-}
-static void update_music(Screen screen,u32 down)
-{
-    bool allowed=screen!=MOVIE&&screen!=QUIT;
-    if(!allowed){if(game_audio.active)stop_game_audio();return;}
-    /* Preserve separate menu and driving cursors across visits. A phone
-       queue borrows NDSP, so defer ownership changes until it closes. */
-    static unsigned cursor[2];
-    static bool driving;
-    bool wanted=screen==DRIVE||(screen==NIS&&driving);
-    bool skip=screen==DRIVE?(down&KEY_DDOWN)!=0:(down&KEY_L)!=0;
-    if(!story_audio.active&&(wanted!=driving||skip)){
-        driving=wanted;
-        music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
-        music_failed=false;
-        if(game_audio.active)stop_game_audio();
-    }
-    if(game_audio.active){
-        if(!mw_game_audio_update(&game_audio)){stop_game_audio();music_failed=true;}
-        else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){
-            stop_game_audio();
-            music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
-        }
-    }
-    if(!game_audio.active&&!music_failed){
-        char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",music_segment);
-        if(!mw_game_audio_start(&game_audio,path)){music_failed=true;return;}
-        /* Cached once per stream admission. Source bank/event bindings must
-           validate at conversion; no disk reads happen on button presses. */
-        if(!mw_game_audio_muted(&game_audio)){
-            (void)mw_game_audio_load_effect(&game_audio,0,ROOT "audio/ui_accept.nag");
-            (void)mw_game_audio_load_effect(&game_audio,1,ROOT "audio/ui_back.nag");
-            (void)mw_game_audio_load_effect(&game_audio,2,ROOT "audio/ui_up.nag");
-            (void)mw_game_audio_load_effect(&game_audio,3,ROOT "audio/ui_wrong.nag");
-            (void)mw_game_audio_load_effect(&game_audio,4,ROOT "audio/ui_left.nag");
-        }
-    }
+    RockportAudioFrame frame = {
+        .silent = screen == MOVIE || screen == QUIT,
+        .driving = screen == DRIVE,
+        .cinematic = screen == NIS,
+        .skip = (down & (screen == DRIVE ? KEY_DDOWN : KEY_L)) != 0,
 #ifdef NFS_STREAMED_WORLD
-    bool engine_enabled=screen==DRIVE&&source_player_pose_ready&&!source_player_spawn_pending&&!stream_blocked;
-    float rpm=source_player_view.rpm, load=source_player_view.engine_throttle;
-    if(screen==NIS&&nis_vehicles_admitted&&!stream_blocked&&stream_has_frame&&opening_cinema.playing)
-        engine_enabled=mw_rev_sample(nis_rev,opening_cinema.elapsed,&rpm,&load);
-    if(engine_enabled&&game_audio.active&&!mw_game_audio_muted(&game_audio)&&engine_audio_attempted_key!=source_player_key){
-        engine_audio_attempted_key=source_player_key;
-        (void)mw_beginning_audio_bind(&beginning_audio,&game_audio,ROOT "audio/ginsu",source_player_key);
-    }
-    if(beginning_audio.active)(void)mw_beginning_audio_input(&beginning_audio,rpm,load,engine_enabled);
+        .player_ready = source_player_pose_ready && !source_player_spawn_pending && !stream_blocked,
+        .scene_ready = nis_vehicles_admitted && !stream_blocked && stream_has_frame && opening_cinema.playing,
+        .vehicle = source_player_key,
+        .rpm = source_player_view.rpm,
+        .throttle = source_player_view.engine_throttle,
+        .scene_time = opening_cinema.elapsed,
 #endif
+    };
+    return rockport_audio_update(frame);
 }
 static bool scripted_opening(void)
 {
@@ -1974,7 +1906,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
 #endif
     ui.car_name=active_car_name;ui.map_mask=live_map.mask;ui.heat_icon=live_map.flame;ui.heat=patrol_active()?patrol.heat:pursuit_heat;
     if(screen==MENU)frontend_model(&ui);
-    if(screen==DRIVE)ui.audio_status=story_audio.active?"PHONE CALL":music_failed||mw_game_audio_muted(&game_audio)?"AUDIO UNAVAILABLE":mw_game_audio_issued(&game_audio)?"DOWN: NEXT MUSIC TRACK":NULL;
+    if(screen==DRIVE)ui.audio_status=rockport_audio_status();
     if(screen==MOVIE)ui.movie_muted=cinema.audio.muted_fallback;
     ui.destination_can_enter=screen==DRIVE&&has_near_destination&&!race_active()&&!patrol_active();
     if(screen==DRIVE&&patrol.message[0])ui.interaction_prompt=patrol.message;
@@ -2363,7 +2295,7 @@ static bool start_native_race(uint32_t event,bool opening,uintptr_t actor)
         if(!opening_actors.prepared||opening_actors.race.count!=race_session.knockout.opponent_count){(void)mw_playable_race_cancel(&playable_race);return false;}
         opening_actors.race.external_progress=true;
     }
-    mw_story_audio_stop(&story_audio);mw_story_engine_reset(&story_engine);story_simulation_clock=0;
+    rockport_call_stop();mw_story_engine_reset(&story_engine);story_simulation_clock=0;
     frontend_event_key=event;race_spawn_pending=true;race_finish_position=0;race_clock_us=250;return true;
 }
 static bool place_race_player(DriveState *car,float *height,RoadPose *pose,WheelMotion *motion,bool recover)
@@ -2416,7 +2348,7 @@ static bool nis_ground(void *context,const float source[3],float *height)
 static struct {bool ready;float base,offset;} nis_elevation[MW_OPENING_NIS_ACTORS];
 static void close_nis_vehicles(void)
 {
-    free(nis_rev);nis_rev=NULL;
+    rockport_scene_audio_close();
     memset(nis_elevation,0,sizeof nis_elevation);
     for(unsigned i=0;i<8;i++)free_actor_visual(nis_special_visuals+i);
     nis_special_count=nis_special_visual_count=nis_racer_count=nis_body_profile_count=0;
@@ -2543,13 +2475,7 @@ static bool admit_pending_nis(DriveState *car,float height)
     if(nis_ground(NULL,origin,&ground))origin[2]=ground;
     if(!mw_opening_cinema_begin(&opening_cinema,name,nis_player_source,origin,source_heading(car->heading),nis_ground,NULL,NULL,NULL)||
        !mw_opening_cinema_bind_vehicles(&opening_cinema,nis_racer_bindings,nis_racer_count,nis_police_bindings,nis_special_count,(uintptr_t)car))return false;
-    char path[128];size_t bytes=0;
-    if(strspn(name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")==strlen(name)&&
-       snprintf(path,sizeof path,ROOT "audio/revs/%s.rev",name)<(int)sizeof path){
-        MwRevCurve *curve=(MwRevCurve *)read_file(path,&bytes);
-        if(mw_rev_valid(curve,bytes))nis_rev=curve;
-        else free(curve);
-    }
+    rockport_scene_audio_load(name);
     nis_pending_scene=NULL;return true;
 }
 static bool nis_local_player(void *context,uintptr_t actor,float source[16])
@@ -2574,7 +2500,7 @@ static bool career_dispatch_pending(Screen *screen,DriveState *car)
        plan.commands[1].action!=MW_SERIES_DISABLE_RACE_BARRIERS||plan.commands[2].action!=MW_SERIES_ENABLE_BIN_BARRIERS)return false;
     if(!switch_career_world(career_current_bin()))return false;
     (void)mw_playable_race_cancel(&playable_race);(void)mw_race_session_cancel(&race_session);
-    C3D_FrameSync();reset_opening_actors();mw_story_audio_stop(&story_audio);mw_story_engine_reset(&story_engine);
+    C3D_FrameSync();reset_opening_actors();rockport_call_stop();mw_story_engine_reset(&story_engine);
     race_base_bin=career_current_bin();race_results_showing=false;profile_racing=false;profile_run=0;profile_result_recorded=false;
     if(plan.commands[3].action==MW_SERIES_RUN_ACTIVITY){
         /* start_native_race rejects unowned original modes/missing original
@@ -2659,7 +2585,7 @@ static bool present_career_phase(Screen *screen,DriveState *car,float *height,Ro
         const char *name=mw_career_media(&career,&career_pack);if(!name||!*name)return false;
         for(const char *s=name;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='0'&&*s<='9')||*s=='_'))return false;
         char path[192];snprintf(path,sizeof(path),ROOT "movies/%s.nvm",name);
-        stop_game_audio();mw_cinema_stop(&cinema);
+        rockport_audio_stop();mw_cinema_stop(&cinema);
         if(!mw_cinema_start(&cinema,path))return false;
         *screen=MOVIE;return true;
     }
@@ -2787,7 +2713,7 @@ static bool cancel_race(void)
         if(!mw_career_profile_pending_transition(&career_profile,&career_sources,&plan)||!mw_event_catalog_find(&event_catalog,plan.commands[0].argument,&original))return false;
     }
     (void)mw_playable_race_cancel(&playable_race);(void)mw_race_session_cancel(&race_session);
-    mw_story_audio_stop(&story_audio);mw_story_engine_reset(&story_engine);
+    rockport_call_stop();mw_story_engine_reset(&story_engine);
     C3D_FrameSync();reset_opening_actors();
     if(!(pending?switch_career_world(career_current_bin()):restore_race_base()))return false;
     if(pending&&!career_profile.pending_activity){
@@ -2879,8 +2805,8 @@ int main(void)
                 }
             }
             if(!original_menu_input){
-                if(down&(KEY_UP|KEY_CPAD_UP))(void)mw_game_audio_effect(&game_audio,2,.7f);
-                else if(down&(KEY_LEFT|KEY_CPAD_LEFT))(void)mw_game_audio_effect(&game_audio,4,.7f);
+                if(down&(KEY_UP|KEY_CPAD_UP))rockport_audio_effect(2,.7f);
+                else if(down&(KEY_LEFT|KEY_CPAD_LEFT))rockport_audio_effect(4,.7f);
             }
             unsigned rows=frontend_rows();
             if(frontend_notice==release_prompt&&(down&~KEY_A))frontend_notice=NULL;
@@ -2926,7 +2852,7 @@ int main(void)
             else if(frontend_page==FE_ALIASES&&alias_picker==ALIAS_PICK_NORMAL&&(down&KEY_Y)&&frontend_selected){alias_delete_id=aliases.aliases[frontend_selected-1].id;frontend_page=FE_DELETE;frontend_selected=1;}
             else if((down&KEY_B)&&!(frontend_page==FE_TITLE&&original_title_enabled)&&!original_menu_input){
                 FrontendPage back_page=frontend_page;
-                (void)mw_game_audio_effect(&game_audio,1,.8f);
+                rockport_audio_effect(1,.8f);
                 if(frontend_page==FE_RACE_SETUP){
                     (void)mw_race_session_cancel(&race_session);
                     if(race_from_drive){screen=DRIVE;resume_drive=true;}else frontend_page=FE_QUICK;
@@ -2958,7 +2884,7 @@ int main(void)
                 else if(back_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL)frontend_selected=alias_manager_selected;
             }
             else if(accept){
-                if(!original_menu_input)(void)mw_game_audio_effect(&game_audio,0,.8f);
+                if(!original_menu_input)rockport_audio_effect(0,.8f);
                 if(frontend_page==FE_ALIAS_MANAGER){
                     unsigned action=frontend_selected;alias_manager_selected=action;
                     /* Immediate original actions may invoke the keyboard or
@@ -3475,13 +3401,9 @@ int main(void)
             for(unsigned i=0;i<MW_PURSUIT_COPS;i++)if(opening_actors.pursuit.actors[i].active)(void)wheel_motion_update(&police_visual.rig,police_wheels+i,old_police+i,&opening_actors.pursuit.actors[i].motion);
         }
 #endif
-        update_music(screen,down);
-        mw_story_audio_pause(&story_audio,screen!=DRIVE);
-        if(story_audio.active&&screen==DRIVE){
-            if(!mw_story_audio_update(&story_audio)){frontend_notice="PHONE AUDIO COULD NOT BE PLAYED";mw_story_audio_stop(&story_audio);}
-            else if(mw_story_audio_issued_playback(&story_audio)) (void)mw_career_call_started(&career);
-            if(mw_story_audio_finished(&story_audio))mw_story_audio_stop(&story_audio);
-        }
+        RockportCall call = update_audio(screen, down);
+        if (call == AUDIO_CALL_FAILED) frontend_notice = "PHONE AUDIO COULD NOT BE PLAYED";
+        if (call == AUDIO_CALL_PLAYING) (void)mw_career_call_started(&career);
 #ifndef NFS_STREAMED_WORLD
         if(advance_drive){
             story_simulation_clock+=dt;
@@ -3636,7 +3558,7 @@ int main(void)
                         mw_playable_race_width_sweep(&node,trigger.width,source_player_position,p,1,&entry):mw_playable_race_sweep(&node,source_player_position,p,1,&entry);
                     if(entered&&mw_career_trigger_enter(&career,&career_pack,trigger.key)){
                         if(career.flags&MW_CAREER_CALL_REQUEST){
-                            if(!mw_story_audio_start_shared(&story_audio,ROOT "speech/cellcall10.nvs",10,&game_audio.stream))frontend_notice="PHONE AUDIO COULD NOT BE OPENED";
+                            if(!rockport_call_begin())frontend_notice="PHONE AUDIO COULD NOT BE OPENED";
                         }
                         if(career.flags&MW_CAREER_SABOTAGE){
 #ifdef NFS_STREAMED_WORLD
@@ -3852,7 +3774,7 @@ int main(void)
 #endif
     mw_visual_reference_close(&visual_reference);
 #endif
-    stop_game_audio();mw_cinema_stop(&cinema);
+    rockport_audio_stop();mw_cinema_stop(&cinema);
     if(gpu_ready)C3D_FrameSync();
     mw_frontend_original_close(original_title);
     mw_frontend_original_close(original_menu);

@@ -1,0 +1,86 @@
+/* Host test of device ownership and game state transitions. */
+#include "rockport_audio.h"
+#include "mw_story_audio.h"
+#include "mw_beginning_audio.h"
+#include <assert.h>
+#include <string.h>
+
+static int starts, effects, binds;
+static bool speech, engine, paused, fail_call, enabled;
+static const MwMovieAudio *device;
+
+bool mw_game_audio_start(MwGameAudio *a, const char *path)
+{
+    assert(!device && strstr(path,"music/mw_music_"));
+    device = &a->stream;
+    starts++;
+    return a->active = true;
+}
+void mw_game_audio_stop(MwGameAudio *a)
+{
+    assert(!speech && !engine);
+    device = NULL;
+    a->active = false;
+}
+bool mw_game_audio_finished(MwGameAudio *a) { return false; }
+bool mw_game_audio_update(MwGameAudio *a) { return a->active; }
+bool mw_game_audio_muted(const MwGameAudio *a) { return false; }
+bool mw_game_audio_issued(const MwGameAudio *a) { return a->active; }
+bool mw_game_audio_load_effect(MwGameAudio *a,unsigned slot,const char *path)
+{
+    assert(a->active && slot < 5 && path);
+    effects++;
+    return true;
+}
+bool mw_game_audio_effect(MwGameAudio *a,unsigned slot,float gain) { return a->active; }
+
+bool mw_beginning_audio_bind(MwBeginningAudio *a,MwGameAudio *owner,const char *dir,uint32_t key)
+{
+    assert(device == &owner->stream && key == 11);
+    binds++;
+    return engine = a->active = true;
+}
+bool mw_beginning_audio_input(MwBeginningAudio *a,float rpm,float load,bool active)
+{
+    enabled = active;
+    return a->active;
+}
+void mw_beginning_audio_close(MwBeginningAudio *a)
+{
+    assert(!speech);
+    engine = a->active = false;
+}
+
+bool mw_story_audio_start_shared(MwStoryAudio *a,const char *path,int id,const MwMovieAudio *owner)
+{
+    assert(device && device == owner && id == 10);
+    return speech = a->active = true;
+}
+void mw_story_audio_stop(MwStoryAudio *a) { speech = a->active = false; }
+bool mw_story_audio_update(MwStoryAudio *a) { return !fail_call; }
+bool mw_story_audio_finished(MwStoryAudio *a) { return false; }
+bool mw_story_audio_issued_playback(const MwStoryAudio *a) { return a->active; }
+void mw_story_audio_pause(MwStoryAudio *a,bool pause) { paused = pause; }
+
+int main(void)
+{
+    RockportAudioFrame drive = {.driving=true, .player_ready=true, .vehicle=11};
+    RockportAudioFrame menu = {0};
+    rockport_audio_update(menu);
+    rockport_audio_update(drive);
+    rockport_audio_update(drive);
+    assert(starts == 2 && effects == 10 && binds == 1 && enabled);
+    assert(rockport_call_begin());
+    rockport_audio_update(menu);
+    assert(paused && speech && starts == 2 && !enabled);
+    assert(rockport_audio_update(drive) == AUDIO_CALL_PLAYING && !paused);
+    fail_call = true;
+    assert(rockport_audio_update(drive) == AUDIO_CALL_FAILED && !speech);
+    assert(rockport_call_begin());
+    rockport_audio_update((RockportAudioFrame){.silent=true});
+    assert(!speech && !device && !engine);
+    rockport_audio_update(drive);
+    assert(binds == 2);
+    rockport_audio_stop();
+    return 0;
+}

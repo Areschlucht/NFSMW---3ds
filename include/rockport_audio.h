@@ -1,0 +1,23 @@
+#ifndef ROCKPORT_AUDIO_H
+#define ROCKPORT_AUDIO_H
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum { AUDIO_CALL_IDLE, AUDIO_CALL_PLAYING, AUDIO_CALL_FAILED } RockportCall;
+typedef struct {
+    bool silent, driving, cinematic, skip;
+    bool player_ready, scene_ready;
+    uint32_t vehicle;
+    float rpm, throttle, scene_time;
+} RockportAudioFrame;
+
+/* One shared sound device. Only the main thread calls this interface. */
+void rockport_audio_stop(void);
+void rockport_audio_effect(unsigned slot, float gain);
+const char *rockport_audio_status(void);
+bool rockport_call_begin(void);
+void rockport_call_stop(void);
+void rockport_scene_audio_load(const char *scene);
+void rockport_scene_audio_close(void);
+RockportCall rockport_audio_update(RockportAudioFrame frame);
+#endif
