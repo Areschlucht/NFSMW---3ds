@@ -5,6 +5,12 @@
 #include <assert.h>
 #include <string.h>
 
+static float levels[2];
+void ndspChnSetMix(int channel, const float *mix)
+{
+    assert(channel >= 0 && channel < 2 && mix[0] == mix[1]);
+    levels[channel] = mix[0];
+}
 static int starts, effects, binds;
 static bool speech, engine, paused, fail_call, enabled;
 static const MwMovieAudio *device;
@@ -12,9 +18,18 @@ static const MwMovieAudio *device;
 bool mw_game_audio_start(MwGameAudio *a, const char *path)
 {
     assert(!device && strstr(path,"music/mw_music_"));
+    a->stream.ndsp_ready = true;
     device = &a->stream;
     starts++;
     return a->active = true;
+}
+static unsigned changes;
+bool mw_game_audio_change_music(MwGameAudio *a, const char *path)
+{
+    assert(a->active && !speech && device == &a->stream);
+    if (!changes) assert(strstr(path, "mw_music_002.nag"));
+    ++changes;
+    return true;
 }
 void mw_game_audio_stop(MwGameAudio *a)
 {
@@ -66,18 +81,26 @@ int main(void)
 {
     RockportAudioFrame drive = {.driving=true, .player_ready=true, .vehicle=11};
     RockportAudioFrame menu = {0};
+    rockport_audio_levels(5, 0);
     rockport_audio_update(menu);
     rockport_audio_update((RockportAudioFrame){.cinematic=true});
-    assert(starts == 2 && !enabled);
+    assert(starts == 1 && changes == 1 && !enabled);
     rockport_audio_update(drive);
     rockport_audio_update(drive);
-    assert(starts == 2 && effects == 10 && binds == 1 && enabled);
+    assert(starts == 1 && changes == 1 && effects == 5 && binds == 1 && enabled);
+    assert(levels[0] == .5f && levels[1] == 0);
+    rockport_audio_levels(0, 10);
+    assert(levels[0] == 0 && levels[1] == 1);
     assert(rockport_call_begin());
     rockport_audio_update(menu);
-    assert(paused && speech && starts == 2 && !enabled);
+    assert(paused && speech && starts == 1 && changes == 1 && !enabled);
     assert(rockport_audio_update(drive) == AUDIO_CALL_PLAYING && !paused);
     fail_call = true;
     assert(rockport_audio_update(drive) == AUDIO_CALL_FAILED && !speech);
+    drive.skip = true;
+    rockport_audio_update(drive);
+    assert(starts == 1 && changes == 2 && effects == 5 && binds == 1 && enabled);
+    drive.skip = false;
     assert(rockport_call_begin());
     rockport_audio_update((RockportAudioFrame){.silent=true});
     assert(!speech && !device && !engine);

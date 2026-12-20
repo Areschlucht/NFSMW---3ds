@@ -15,6 +15,25 @@ static unsigned music_segment;
 static bool music_failed;
 static MwRevCurve *nis_rev;
 
+static unsigned music_level = 10, engine_level = 10;
+
+static void apply_levels(void)
+{
+    if (!game_audio.active || !game_audio.stream.ndsp_ready) return;
+    float music = music_level * .1f, engine = engine_level * .1f;
+    float music_mix[12] = {music, music}, engine_mix[12] = {engine, engine};
+    ndspChnSetMix(0, music_mix);
+    if (beginning_audio.active) ndspChnSetMix(1, engine_mix);
+}
+
+void rockport_audio_levels(unsigned music, unsigned engine)
+{
+    if (music > 10 || engine > 10) return;
+    music_level = music;
+    engine_level = engine;
+    apply_levels();
+}
+
 void rockport_audio_stop(void)
 {
     /* Borrowed speech/engine queues must release channels and join their
@@ -34,22 +53,29 @@ static void update_mix(RockportAudioFrame frame)
     /* Opening scenes can follow the menu directly, before the first drive. */
     bool wanted = frame.driving || frame.cinematic;
 
-    if(!story_audio.active&&(wanted!=driving||frame.skip)){
-        driving=wanted;
-        music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
-        music_failed=false;
-        if(game_audio.active)rockport_audio_stop();
-    }
-    if(game_audio.active){
-        if(!mw_game_audio_update(&game_audio)){rockport_audio_stop();music_failed=true;}
-        else if(!story_audio.active&&mw_game_audio_finished(&game_audio)){
+    bool change = !story_audio.active && (wanted != driving || frame.skip);
+    if (game_audio.active && !change) {
+        if (!mw_game_audio_update(&game_audio)) {
             rockport_audio_stop();
-            music_segment=cursor[driving]=mw_music_next(cursor[driving],driving);
+            music_failed = true;
+        } else if (!story_audio.active && mw_game_audio_finished(&game_audio)) {
+            change = true;
+        }
+    }
+    if (change) {
+        driving = wanted;
+        music_segment = cursor[driving] = mw_music_next(cursor[driving], driving);
+        music_failed = false;
+        if (game_audio.active) {
+            char path[160];
+            snprintf(path, sizeof(path), ROOT "music/mw_music_%03u.nag", music_segment);
+            if (!mw_game_audio_change_music(&game_audio, path)) rockport_audio_stop();
         }
     }
     if(!game_audio.active&&!music_failed){
         char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",music_segment);
         if(!mw_game_audio_start(&game_audio,path)){music_failed=true;return;}
+        apply_levels();
         /* Cached once per stream admission. Source bank/event bindings must
            validate at conversion; no disk reads happen on button presses. */
         if(!mw_game_audio_muted(&game_audio)){
@@ -69,6 +95,7 @@ static void update_mix(RockportAudioFrame frame)
         engine_audio_attempted_key = frame.vehicle;
         (void)mw_beginning_audio_bind(&beginning_audio, &game_audio,
                                       ROOT "audio/ginsu", frame.vehicle);
+        apply_levels();
     }
     if (beginning_audio.active)
         (void)mw_beginning_audio_input(&beginning_audio, rpm, load, enabled);

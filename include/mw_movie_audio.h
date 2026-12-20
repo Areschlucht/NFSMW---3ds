@@ -28,6 +28,9 @@ typedef struct {
    explicit muted_fallback state; video can still use the wall clock. Fallback
    must not be reported as successful original audio playback. */
 bool mw_movie_audio_start(MwMovieAudio *,MwMovie *);
+/* Swap an audio-only owner with a validated replacement. The caller must
+   close the returned movie in next, even on failure. Stop on worker failure. */
+bool mw_movie_audio_swap_music(MwMovieAudio *, MwMovie *next);
 /* A distinct channel on an already-live owner's device. The owner must outlive
  * this queue; stop borrowed queues before stopping the owner. Reserved channel
  * 10 is speech; 0..9 belong to movie/music/engine/effects. No ndspInit/Exit. */

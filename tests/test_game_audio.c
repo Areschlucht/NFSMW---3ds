@@ -33,6 +33,12 @@ int main(int argc,char**argv){
  assert(mw_game_audio_load_loop(&a,6,argv[3])&&mw_game_audio_effect(&a,6,.5f));assert(mock_game_audio_queued(8)==1);mw_game_audio_stop_effect(&a,6);assert(!mock_game_audio_queued(8));
  assert(mw_game_audio_load_effect(&a,7,argv[2])&&mw_game_audio_effect(&a,7,.5f));assert(mock_game_audio_queued(9)==1);mw_game_audio_stop_effect(&a,7);assert(!mock_game_audio_queued(9));
  assert(mw_game_audio_load_engine(&a,argv[3]));assert(!mw_game_audio_engine(&a,NAN,.5f,true));assert(mw_game_audio_engine(&a,3000,.7f,true));assert(mock_game_audio_queued(1)==1&&mock_game_audio_rate(1)==(float)a.engine.rate*2);
+ unsigned char *pcm = a.stream.pcm;
+ assert(!mw_game_audio_change_music(&a,argv[3]) && mock_game_audio_queued(0));
+ assert(mw_game_audio_change_music(&a,argv[1]) && !mw_game_audio_issued(&a));
+ assert(pcm == a.stream.pcm && mock_game_audio_owners()==1);
+ assert(mock_game_audio_queued(1)==1 && mock_game_audio_queued(2)==1);
+ issue(&a);
  mw_game_audio_pause(&a,true);assert(!mw_game_audio_effect(&a,0,.5f));uint64_t played=mw_movie_audio_played_samples(&a.stream);mock_movie_audio_advance(4096);assert(mw_movie_audio_played_samples(&a.stream)==played);mock_game_audio_advance(2,4096);assert(mock_game_audio_queued(2)==1);
  mw_game_audio_pause(&a,false);mock_game_audio_advance(2,0x100000);assert(!mock_game_audio_queued(2));assert(mw_game_audio_effect(&a,0,1));assert(mw_game_audio_engine(&a,0,0,false)&&!mock_game_audio_queued(1));
  for(unsigned i=0;i<5000&&!mw_game_audio_finished(&a);i++){mock_movie_audio_advance(4096);assert(mw_game_audio_update(&a));mock_movie_audio_yield();}assert(mw_game_audio_finished(&a)&&mw_movie_audio_played_samples(&a.stream)==720384);

@@ -18,6 +18,13 @@ int main(int argc,char **argv)
         assert(!mw_beginning_audio_input(&a,NAN,.75f,true)&&!mock_game_audio_queued(1));
         assert(mw_beginning_audio_input(&a,3500,.75f,true));
         for(unsigned i=0;i<5000&&!mock_game_audio_queued(1);i++){assert(mw_game_audio_update(&game));mock_movie_audio_yield();}
+        Thread engine_worker = game.engine_stream.worker;
+        assert(mw_game_audio_change_music(&game, argv[1]));
+        assert(game.engine_stream.worker == engine_worker && mock_game_audio_queued(1));
+        for(unsigned i=0;i<5000&&!mock_game_audio_queued(0);i++){
+            assert(mw_game_audio_update(&game));mock_movie_audio_yield();
+        }
+        assert(mock_game_audio_queued(0) && mock_game_audio_owners()==1);
         if(!car){
             MwStoryAudio speech={0};assert(mw_story_audio_start_shared(&speech,argv[3],10,&game.stream));
             for(unsigned i=0;i<5000&&!mw_story_audio_issued_playback(&speech);i++){

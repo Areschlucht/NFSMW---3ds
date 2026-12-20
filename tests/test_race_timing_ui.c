@@ -24,6 +24,10 @@ int main(void)
     MwUiModel m={.mode=MW_UI_DRIVE,.road_status=MW_UI_ROAD_LOADED,
         .race_running=true,.race_elapsed_us=59990000,.race_position=2,.race_field=4};
     assert(mw_ui_render(before,sizeof before,&m,NULL));
+    m.speed_mps=30;
+    assert(mw_ui_render(before,sizeof before,&m,NULL));
+    m.imperial=true;
+    check_change(&m,56,106);
     m.race_elapsed_us=60000000;
     check_change(&m,106,125);
     m.race_position=1;

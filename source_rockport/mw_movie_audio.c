@@ -135,13 +135,42 @@ void mw_movie_audio_pause(MwMovieAudio *a,bool paused)
     }
     a->paused=paused;if(a->ndsp_ready)ndspChnSetPaused(a->channel,paused);
 }
+static void join_worker(MwMovieAudio *a)
+{
+    if(a->worker){
+        LightLock_Lock(&a->lock);a->worker_stop=true;LightLock_Unlock(&a->lock);LightEvent_Signal(&a->wake);
+        threadJoin(a->worker,UINT64_MAX);threadFree(a->worker);a->worker=NULL;
+    }
+}
+
+bool mw_movie_audio_swap_music(MwMovieAudio *a, MwMovie *next)
+{
+    if (!a || !a->active || !a->owns_ndsp || !a->ndsp_ready || a->channel ||
+        a->failed || a->paused || a->movie->video || !next || !next->audio ||
+        next->video || !next->audio_blocks || !next->sample_rate || next == a->movie)
+        return false;
+
+    /* Only the file worker touches the borrowed FILE. Join before swapping
+       it and remove queued buffers before reusing the channel's PCM. */
+    join_worker(a);
+    ndspChnWaveBufClear(0);
+    ndspChnSetRate(0, (float)next->sample_rate);
+    MwMovie old = *a->movie;
+    *a->movie = *next;
+    *next = old;
+    memset(a->slots, 0, sizeof(a->slots));
+    a->next_read_block = a->next_queue_block = a->completed_samples = a->last_played = 0;
+    a->worker_stop = a->worker_failed = a->started = a->audio_done = false;
+    a->wall_start_ms = a->pause_start_ms = a->paused_ms = a->tail_start_ms = 0;
+    a->worker = threadCreate(fill_worker, a, 16*1024, 0x38, -2, false);
+    a->failed = !a->worker;
+    return !a->failed;
+}
+
 void mw_movie_audio_stop(MwMovieAudio *a)
 {
     if(!a||!a->active)return;
-    if(a->worker){
-        LightLock_Lock(&a->lock);a->worker_stop=true;LightLock_Unlock(&a->lock);LightEvent_Signal(&a->wake);
-        threadJoin(a->worker,UINT64_MAX);threadFree(a->worker);
-    }
+    join_worker(a);
     if(a->ndsp_ready){ndspChnWaveBufClear(a->channel);ndspChnReset(a->channel);if(a->owns_ndsp)ndspExit();}
     if(a->pcm)linearFree(a->pcm);
     memset(a,0,sizeof(*a));

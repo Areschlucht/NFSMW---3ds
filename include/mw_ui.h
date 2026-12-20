@@ -30,7 +30,7 @@ typedef struct {
     MwUiRoadStatus road_status;
     unsigned selected, fps, triangles, draw_calls;
     float speed_mps, slip_degrees, gpu_ms, draw_ms, logic_ms;
-    bool handbrake, piss_filter, streamed_map,exploration;
+    bool classic_controls, imperial, handbrake, piss_filter, streamed_map,exploration;
     const MwUiAssets *assets;
     const char *frontend_title,*alias_name,*frontend_hint;
     const char *frontend_rows[6];

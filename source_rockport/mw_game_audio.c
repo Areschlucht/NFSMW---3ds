@@ -37,6 +37,17 @@ bool mw_game_audio_start(MwGameAudio*a,const char*path){
  if(!mw_movie_audio_start(&a->stream,&a->music)){mw_movie_close(&a->music);memset(a,0,sizeof(*a));return false;}
  a->active=true;return true;
 }
+bool mw_game_audio_change_music(MwGameAudio *a, const char *path)
+{
+    if (!a || !a->active || !path) return false;
+    MwMovie next = {0};
+    MwAudioStreamInfo info;
+    if (!mw_audio_stream_open(&next, &info, path)) return false;
+    bool ok = !info.flags && mw_movie_audio_swap_music(&a->stream, &next);
+    mw_movie_close(&next);
+    if (ok) a->music_info = info;
+    return ok;
+}
 bool mw_game_audio_update(MwGameAudio*a){return a&&a->active&&mw_movie_audio_update(&a->stream)&&engine_stream_update(a);}
 bool mw_game_audio_muted(const MwGameAudio*a){return a&&a->active&&a->stream.muted_fallback;}
 bool mw_game_audio_issued(const MwGameAudio*a){return a&&a->active&&a->stream.started&&!a->stream.muted_fallback&&!a->stream.failed;}

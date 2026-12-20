@@ -12,6 +12,7 @@ typedef struct {
 } RockportAudioFrame;
 
 /* One shared sound device. Only the main thread calls this interface. */
+void rockport_audio_levels(unsigned music, unsigned engine);
 void rockport_audio_stop(void);
 void rockport_audio_effect(unsigned slot, float gain);
 const char *rockport_audio_status(void);

@@ -211,17 +211,20 @@ static void button(UiCanvas *c,int x,int width,const char *label,bool active)
 }
 static void binding(UiCanvas *c,int x,int y,const char *key,const char *label)
 {
-    text(c,x,y,key,1,ACCENT);text(c,x+24,y,label,1,TEXT);
+    text(c,x,y,key,1,ACCENT);text(c,x+30,y,label,1,TEXT);
 }
-static void help(UiCanvas *c,int x,int y)
+static void help(UiCanvas *c,int x,int y,bool classic)
 {
-    binding(c,x,y,"A","ACCELERATE");binding(c,x,y+16,"B","BRAKE");
-    binding(c,x,y+32,"Y","REVERSE");binding(c,x,y+48,"R","HANDBRAKE");
-    binding(c,x,y+64,"PAD","STEER");binding(c,x,y+80,"X","RESET CAR");
+    binding(c,x,y,classic?"A":"R","ACCELERATE");
+    binding(c,x,y+16,classic?"B":"L",classic?"BRAKE":"BRAKE / REVERSE");
+    binding(c,x,y+32,"Y",classic?"REVERSE":"LOOK BACK");
+    binding(c,x,y+48,classic?"R":"A","HANDBRAKE");
+    binding(c,x,y+64,"PAD","STEER");
+    binding(c,x,y+80,"X","RESET CAR");
     binding(c,x,y+96,"UP","ENTER LOCATION");
-    binding(c,x,y+112,"L","NITROUS");
-    binding(c,x,y+128,"DOWN","NEXT MUSIC TRACK");
-    binding(c,x,y+144,"SEL","LOOK BACK (HOLD)");
+    binding(c,x,y+112,classic?"L":"B","NITROUS");
+    binding(c,x,y+128,"DN","NEXT TRACK");
+    binding(c,x,y+144,"ZR","CAMERA / TAP SPEED");
 }
 static void stat(UiCanvas *c,int y,const char *label,float number)
 {
@@ -366,7 +369,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
     UiCanvas canvas={.fb=fb,.assets=m->assets};UiCanvas *c=&canvas;
-    if(m->assets&&((m->mode==MW_UI_FRONTEND&&!m->rival_dossier)||m->mode==MW_UI_DRIVE))memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
+    if(m->assets&&((m->mode==MW_UI_FRONTEND&&!m->rival_dossier)||m->mode==MW_UI_DRIVE||m->mode==MW_UI_CONTROLS))memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
     else if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
@@ -381,6 +384,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         if (m->assets) logo(c,6,0,96);
         else text(c,8,8,"NFS MOST WANTED",1,TEXT);
         if(m->mode==MW_UI_DRIVE)text(c,226,8,"ROCKPORT",1,TEXT);
+        else if(m->mode==MW_UI_CONTROLS)text(c,214,8,m->classic_controls?"3DS":"GAMECUBE",1,TEXT);
         else if(m->mode!=MW_UI_FRONTEND)text(c,206,8,"3DS PROTOTYPE",1,MUTED);
     }
     if (m->mode==MW_UI_TITLE) {
@@ -438,9 +442,9 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         if(!map||m->panel!=MW_UI_NAVIGATION||m->road_status==MW_UI_MAP_PAUSED)
             rect(fb,108,30,206,140,PANEL);
         text(c,14,38,"SPEED",1,MUTED);
-        float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*3.6f:0;
+        float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*(m->imperial ? 2.2369363f : 3.6f):0;
         unsigned kmh=speed>=999?999:(unsigned)speed;char s[40];snprintf(s,sizeof(s),"%03u",kmh);
-        text(c,14,56,s,3,TEXT);text(c,14,84,"KM/H",1,MUTED);
+        text(c,14,56,s,3,TEXT);text(c,14,84,m->imperial?"MPH":"KM/H",1,MUTED);
         if(m->race_running&&m->road_status==MW_UI_ROAD_LOADED){
             unsigned cs=(unsigned)(m->race_elapsed_us/10000%6000000);
             snprintf(s,sizeof(s),"%02u:%02u.%02u",cs/6000,cs/100%60,cs%100);
@@ -463,7 +467,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
                 line[count]=0;text(c,118,57+(int)row*16,line,1,TEXT);
             }
         }
-        else if (m->panel==MW_UI_HELP) help(c,118,39);
+        else if (m->panel==MW_UI_HELP) help(c,118,39,m->classic_controls);
         else if (m->panel==MW_UI_DIAGNOSTICS) {
             text(c,118,39,"PERFORMANCE",1,ACCENT);
             stat(c,59,"GPU",m->gpu_ms);stat(c,75,"DRAW",m->draw_ms);stat(c,91,"LOGIC",m->logic_ms);
@@ -515,7 +519,13 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         text(c,12,194,m->streamed_map?"STREAMED MAP / PROTOTYPE PHYSICS":"PARTIAL MAP / PROTOTYPE PHYSICS",1,MUTED);
         text(c,12,218,"TOUCH OR PAD + A TO SELECT",1,TEXT);
     } else if (m->mode==MW_UI_CONTROLS) {
-        title_text(c,12,36,"DRIVING CONTROLS",2,TEXT);help(c,16,62);
+        text(c,12,29,"DRIVING CONTROLS",2,TEXT);help(c,12,53,m->classic_controls);
+        binding(c,176,53,"SEL","LOOK BACK");
+        binding(c,176,69,"LT","MAP ZOOM");
+        binding(c,176,85,"RT","MESSAGES");
+        binding(c,176,101,"A","SKIP SCENE");
+        angled(fb,170,130,138,26,ACCENT);
+        text(c,182,139,"SWITCH LAYOUT",1,BG);
         button(c,6,308,"BACK TO MENU",false);
     } else if (m->mode==MW_UI_DISPLAY) {
         title_text(c,12,36,"DISPLAY",2,TEXT);
