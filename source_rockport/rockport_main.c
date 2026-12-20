@@ -17,7 +17,7 @@
 #include "chase_camera.h"
 #include "world_vertex.h"
 #include "world_index.h"
-#include "mw_ui.h"
+#include "rockport_bottom.h"
 #include "mw_alias.h"
 #include "mw_alias_files.h"
 #include "mw_race_session.h"
@@ -337,6 +337,7 @@ static WorldCollisionRuntime collision_world;
 static unsigned char collision_arena[1024*1024];
 static uint16_t collision_sections[147];
 static size_t collision_section_count;
+static bool collision_sections_valid;
 static int stream_collision_error;
 #endif
 static RoadWorld road;
@@ -387,8 +388,7 @@ static const bool piss_filter=false;
 static unsigned char map_rgb[152*128*3];
 /* Rasterize off-screen. The displayed bottom buffer must never be cleared or
    repainted during LCD scanout, even when HUD updates are throttled. */
-static unsigned char ui_pixels[MW_UI_BYTES];
-static bool ui_pending,ui_gpu_ready;
+static bool ui_gpu_ready;
 static C3D_Tex frontend_texture;
 static C3D_Tex frontend_logo_texture;
 static bool frontend_logo_ready;
@@ -1093,6 +1093,7 @@ static bool cues_ready;
 static bool prepare_start_cues(void)
 {
     if(!C3D_TexInit(&start_cues,128,256,GPU_RGBA8))return false;
+    unsigned char *ui_pixels = rockport_bottom_scratch();
     cues_ready=true;
     unsigned char *dst=start_cues.data;
     static const unsigned m[8]={0,1,4,5,16,17,20,21};
@@ -1864,8 +1865,11 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
     uint16_t sections[147];size_t count=0;
     result=streamed_world_sections(stream_world,sections,147,&count);
     if (result!=STREAMED_WORLD_OK) { stream_has_frame=false;return result; }
-    if (collision_world.ready && count==collision_section_count &&
+    if (collision_sections_valid && collision_world.ready && count==collision_section_count &&
         !memcmp(sections,collision_sections,count*sizeof(*sections))) return STREAMED_WORLD_OK;
+    /* Activation may replace the old collision set before physics refresh
+       fails. Never reuse that old cache key on a reset or menu retry. */
+    collision_sections_valid = false;
     WorldCollisionAdmission admission;
     stream_collision_error=world_collision_runtime_activate(&collision_world,sections,count,&admission);
     if (stream_collision_error) {
@@ -1874,8 +1878,12 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
         stream_has_frame=false;return STREAMED_WORLD_IO;
     }
     mw_opening_cinema_invalidate_ground(&opening_cinema);
-    if(source_player&&(!source_player_spawn_pending||opening_cinema.vehicles_bound)&&!mw_driving_app_refresh_world(source_player))return STREAMED_WORLD_IO;
+    if(source_player&&(!source_player_spawn_pending||opening_cinema.vehicles_bound)&&!mw_driving_app_refresh_world(source_player)){
+        stream_has_frame = false;
+        return STREAMED_WORLD_IO;
+    }
     memcpy(collision_sections,sections,count*sizeof(*sections));collision_section_count=count;
+    collision_sections_valid = true;
     return STREAMED_WORLD_OK;
 }
 #endif
@@ -2003,14 +2011,7 @@ static void draw_ui(const MwUiModel *ui,const DriveState *car)
         }else (void)road_map_player_overlay(car,map_rgb,152,128);
         map=map_rgb;
     }
-    if (mw_ui_render(ui_pixels,sizeof(ui_pixels),ui,map)) ui_pending=true;
-#ifdef NFS_CAPTURE_UI
-    static bool captured;
-    if(!captured&&ui->mode==MW_UI_DRIVE&&ui->road_status==MW_UI_ROAD_LOADED){
-        FILE *capture=fopen(SAVE_ROOT "ui-diagnostic.rgb565","wb");
-        if(capture){(void)fwrite(ui_pixels,1,sizeof(ui_pixels),capture);fclose(capture);captured=true;}
-    }
-#endif
+    rockport_bottom_render(ui, map);
     if(ui->mode!=MW_UI_DRIVE&&ui->mode!=MW_UI_MOVIE&&!frontend_platform.loaded&&frontend_art.data){
         const char *selection=ui->mode==MW_UI_GARAGE?active_car_name:ui->mode==MW_UI_TITLE?"PRESS START":ui->selected<ui->frontend_count?ui->frontend_rows[ui->selected]:"";
         MwFrontendTopModel top={.page=ui->mode==MW_UI_GARAGE?"MY CARS":ui->frontend_title,.alias=mw_alias_selected_name(&aliases),.selection=selection,.detail=ui->frontend_hint};
@@ -2044,22 +2045,12 @@ static bool cinematic_fullscreen(Screen screen)
 }
 static void present_ui(Screen screen)
 {
-    /* mw_ui_render already produces column-major RGB565. Only swap the
-       lower LCD after writing a complete frame. Citro3D owns only the top. */
-    static bool blank,initialized;
     bool hide=false;
     if(cinematic_fullscreen(screen)||(screen==MENU&&
        ((frontend_page==FE_TITLE&&original_title_enabled)||(frontend_page!=FE_MAIN&&original_menu_active(screen))))){
         hide=true;
     }
-    if(initialized&&hide==blank&&(hide||!ui_pending))return;
-    u8 *back=gfxGetFramebuffer(GFX_BOTTOM,GFX_LEFT,NULL,NULL);
-    if(!back)return;
-    if(hide)memset(back,0,MW_UI_BYTES);
-    else memcpy(back,ui_pixels,MW_UI_BYTES);
-    GSPGPU_FlushDataCache(back,MW_UI_BYTES);
-    gfxScreenSwapBuffers(GFX_BOTTOM,false);
-    initialized=true;blank=hide;ui_pending=false;
+    rockport_bottom_present(hide);
 }
 static void reset_player_camera(const DriveState *car,float height)
 {

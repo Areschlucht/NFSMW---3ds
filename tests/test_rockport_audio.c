@@ -67,6 +67,8 @@ int main(void)
     RockportAudioFrame drive = {.driving=true, .player_ready=true, .vehicle=11};
     RockportAudioFrame menu = {0};
     rockport_audio_update(menu);
+    rockport_audio_update((RockportAudioFrame){.cinematic=true});
+    assert(starts == 2 && !enabled);
     rockport_audio_update(drive);
     rockport_audio_update(drive);
     assert(starts == 2 && effects == 10 && binds == 1 && enabled);

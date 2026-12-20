@@ -31,7 +31,8 @@ static void update_mix(RockportAudioFrame frame)
        queue borrows NDSP, so defer ownership changes until it closes. */
     static unsigned cursor[2];
     static bool driving;
-    bool wanted=frame.driving||(frame.cinematic&&driving);
+    /* Opening scenes can follow the menu directly, before the first drive. */
+    bool wanted = frame.driving || frame.cinematic;
 
     if(!story_audio.active&&(wanted!=driving||frame.skip)){
         driving=wanted;
