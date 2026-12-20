@@ -55,7 +55,7 @@
 #include "mw_patrol_state.h"
 #include "mw_patrol_cars.h"
 #include "mw_ai_race_potentials.h"
-#include "mw_race_frame.h"
+#include "rockport_race.h"
 #include "rockport_assets.h"
 #include "rockport_audio.h"
 #include "mw_story_services.h"
@@ -91,7 +91,7 @@ unsigned mw_shadow_diagnostic_mode;
 #endif
 #endif
 #ifdef NFS_STREAMED_WORLD
-#include "streamed_world.h"
+#include "rockport_stream.h"
 #include "streamed_drive.h"
 #include "streamed_world_pack.h"
 #endif
@@ -219,18 +219,9 @@ static MwAIRacePotentialPack ai_potential_pack;
 static MwRaceKnockoutPack race_knockout_pack;
 static unsigned char *opponent_pool_bytes,*ai_potential_bytes,*race_knockout_bytes;
 static uint32_t opponent_seed;
-static bool opponent_seed_initialized,player_knocked_out;
+static bool opponent_seed_initialized;
 static MwAIRacePotentials opponent_potentials[MW_RACE_AI_ACTORS];
-static MwRaceKnockoutParticipant knockout_roster[MW_RACE_FRAME_MAX_RACERS];
-static MwRaceFrameMotion knockout_motion[MW_RACE_FRAME_MAX_RACERS];
-static size_t knockout_count;
-static unsigned knockout_effects;
-static bool knockout_effects_active;
-static bool knockout_begin(void *context){(void)context;if(knockout_effects_active)return false;knockout_effects_active=true;knockout_effects=0;return true;}
-static bool knockout_apply(void *context,uint32_t index,uintptr_t actor){(void)context;if(!knockout_effects_active||index>=knockout_count||knockout_roster[index].actor!=actor)return false;knockout_effects|=1u<<index;return true;}
-static void knockout_commit(void *context){(void)context;knockout_effects_active=false;}
-static void knockout_abort(void *context){(void)context;knockout_effects_active=false;knockout_effects=0;}
-static const MwRaceKnockoutHooks knockout_hooks={knockout_begin,knockout_apply,knockout_commit,knockout_abort,NULL};
+
 static MwPursuitPack pursuit_pack;
 static unsigned char *opponent_pack_bytes,*pursuit_pack_bytes;
 typedef struct { Mesh mesh;WheelRig rig;WheelMotion wheels;float extent,ground; } ActorVisual;
@@ -335,10 +326,7 @@ static bool stream_blocked;
 static bool stream_load_announced;
 static WorldCollisionRuntime collision_world;
 static unsigned char collision_arena[1024*1024];
-static uint16_t collision_sections[147];
-static size_t collision_section_count;
-static bool collision_sections_valid;
-static int stream_collision_error;
+static RockportStreamCache stream_cache;
 #endif
 static RoadWorld road;
 static WheelRig wheel_rig;
@@ -942,7 +930,7 @@ static void reset_opening_actors(void)
     memset(&patrol,0,sizeof(patrol));
     mw_opening_actors_reset(&opening_actors);
     (void)mw_race_ai_bind_selection(&opponent_pack,NULL);
-    memset(opponent_potentials,0,sizeof(opponent_potentials));player_knocked_out=false;
+    memset(opponent_potentials,0,sizeof(opponent_potentials));rockport_race_reset();
     for(unsigned i=0;i<MW_RACE_AI_ACTORS;i++)free_actor_visual(opponent_visuals+i);
     free_actor_visual(&police_visual);memset(police_wheels,0,sizeof(police_wheels));
 }
@@ -1833,6 +1821,13 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
     }
 }
 #ifdef NFS_STREAMED_WORLD
+static bool refresh_world_consumers(void)
+{
+    mw_opening_cinema_invalidate_ground(&opening_cinema);
+    if (!source_player || (source_player_spawn_pending && !opening_cinema.vehicles_bound))
+        return true;
+    return mw_driving_app_refresh_world(source_player);
+}
 static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cinematic)
 {
     StreamedWorldView view={.up_viewer={camera_up[0],camera_up[1],camera_up[2]},
@@ -1849,42 +1844,18 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
     }
     length=sqrtf(length);if (!(length>0)) return STREAMED_WORLD_INVALID;
     for (unsigned a=0;a<3;++a) view.forward_viewer[a]/=length;
-    /* Ordinary main driving view uses source normal-context LOD components.
-       Special race/replay view-state producers remain outside this prototype. */
-    stream_collision_error=0;
 #ifdef NFS_STREAMED_WORLD_PROBE
-    (void)car;(void)cinematic;StreamedWorldResult result=streamed_world_prepare(stream_world,360,2410,&view);
+    (void)car;
+    float focus_x = 360, focus_y = 2410;
 #else
-    /* Authored cinematic shots can be far from the playable race start.
-       Stream the region being filmed, rather than the parked player region. */
-    double focus_x=cinematic?view.camera_viewer[0]:car->x+road.origin[0];
-    double focus_y=cinematic?-view.camera_viewer[2]:-(car->z+road.origin[2]);
-    StreamedWorldResult result=streamed_world_prepare(stream_world,focus_x,focus_y,&view);
+    /* Authored cinematic shots can be far from the playable race start. */
+    float focus_x = cinematic ? view.camera_viewer[0] : car->x + road.origin[0];
+    float focus_y = cinematic ? -view.camera_viewer[2] : -(car->z + road.origin[2]);
 #endif
-    if (result!=STREAMED_WORLD_OK) return result;
-    uint16_t sections[147];size_t count=0;
-    result=streamed_world_sections(stream_world,sections,147,&count);
-    if (result!=STREAMED_WORLD_OK) { stream_has_frame=false;return result; }
-    if (collision_sections_valid && collision_world.ready && count==collision_section_count &&
-        !memcmp(sections,collision_sections,count*sizeof(*sections))) return STREAMED_WORLD_OK;
-    /* Activation may replace the old collision set before physics refresh
-       fails. Never reuse that old cache key on a reset or menu retry. */
-    collision_sections_valid = false;
-    WorldCollisionAdmission admission;
-    stream_collision_error=world_collision_runtime_activate(&collision_world,sections,count,&admission);
-    if (stream_collision_error) {
-        /* Renderer has staged its new view, but collision is not ready. Do not
-           present either consumer as playable; reset/menu remains available. */
-        stream_has_frame=false;return STREAMED_WORLD_IO;
-    }
-    mw_opening_cinema_invalidate_ground(&opening_cinema);
-    if(source_player&&(!source_player_spawn_pending||opening_cinema.vehicles_bound)&&!mw_driving_app_refresh_world(source_player)){
-        stream_has_frame = false;
-        return STREAMED_WORLD_IO;
-    }
-    memcpy(collision_sections,sections,count*sizeof(*sections));collision_section_count=count;
-    collision_sections_valid = true;
-    return STREAMED_WORLD_OK;
+    StreamedWorldResult result = rockport_stream_prepare(&stream_cache, stream_world,
+        &collision_world, focus_x, focus_y, &view, refresh_world_consumers);
+    if (result != STREAMED_WORLD_OK) stream_has_frame = false;
+    return result;
 }
 #endif
 static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
@@ -2213,7 +2184,7 @@ static bool switch_world_snapshot(const char *path,uint32_t event,unsigned bin)
        !mw_world_state_source_matches(&next,collision_world.source_sha256)||
        memcmp(next.data+96,world_state.data+96,32)){free(raw);return false;}
     world_state=next;free(race_state_bytes);race_state_bytes=raw;
-    streamed_world_invalidate_instances(stream_world);stream_has_frame=false;stream_blocked=false;stream_load_announced=false;return true;
+    rockport_stream_changed(&stream_cache,stream_world);stream_has_frame=false;stream_blocked=false;stream_load_announced=false;return true;
 #else
     (void)path;(void)event;(void)bin;return false;
 #endif
@@ -2228,7 +2199,7 @@ static bool restore_exploration(void)
 {
 #ifdef NFS_STREAMED_WORLD
     if(!mw_world_state_open(&world_state,world_state_bytes,world_state_bytes_size))return false;
-    streamed_world_invalidate_instances(stream_world);stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
+    rockport_stream_changed(&stream_cache,stream_world);stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
     free(race_state_bytes);race_state_bytes=NULL;return true;
 #else
     return false;
@@ -2260,7 +2231,7 @@ static bool start_native_race(uint32_t event,bool opening,uintptr_t actor)
         if(!mw_race_knockout_parameters(&race_knockout_pack,event,&params)||
            !mw_playable_race_prepare_knockout(&playable_race,&race_session,&event_catalog,&params,&aliases,actor,1))return false;
     }else if(!mw_playable_race_prepare(&playable_race,&race_session,&event_catalog,event,&aliases,actor,1))return false;
-    knockout_count=0;knockout_effects=0;knockout_effects_active=false;
+    rockport_race_reset();
     /* Every race uses its open-city event layout. Keep race_base_bin
        for Career progression and restoring free roam after the event. */
     char path[192];
@@ -3368,26 +3339,12 @@ int main(void)
 #ifdef NFS_STREAMED_WORLD
         if(advance_drive&&opening_actors.running){
             StreamedDriveSurface surface={&collision_world,&road};
-            float source[3]={car.x+road.origin[0],-(car.z+road.origin[2]),height+road.origin[1]};
             DriveState old_racers[MW_RACE_AI_ACTORS],old_police[MW_PURSUIT_COPS];
             for(unsigned i=0;i<opening_actors.race.count;i++)old_racers[i]=opening_actors.race.actors[i].motion;
             for(unsigned i=0;i<MW_PURSUIT_COPS;i++)old_police[i]=opening_actors.pursuit.actors[i].motion;
-            MwOpeningActorsWork work={0};
-            (void)mw_opening_actors_pause(&opening_actors,false);
-            if(opening_actors.race.external_progress){
-                knockout_motion[0]=(MwRaceFrameMotion){.actor=(uintptr_t)&car,.from_source={saved_car.x+road.origin[0],-(saved_car.z+road.origin[2]),saved_height+road.origin[1]},.radius=1};
-                memcpy(knockout_motion[0].to_source,source,sizeof(source));
-                for(unsigned i=0;i<opening_actors.race.count;i++){
-                    MwRaceAIActor *a=opening_actors.race.actors+i;
-                    knockout_motion[i+1]=(MwRaceFrameMotion){.actor=(uintptr_t)a,.from_source={a->motion.x+road.origin[0],-(a->motion.z+road.origin[2]),a->height+road.origin[1]},.radius=1};
-                }
-                knockout_motion_ready=mw_opening_actors_update_frame(&opening_actors,&car,height,source,1,(uint64_t)lroundf(dt*1000000),opening_actor_drive,&surface,&work);
-                for(unsigned i=0;i<opening_actors.race.count;i++){
-                    MwRaceAIActor *a=opening_actors.race.actors+i;
-                    float endpoint[3]={a->motion.x+road.origin[0],-(a->motion.z+road.origin[2]),a->height+road.origin[1]};
-                    memcpy(knockout_motion[i+1].to_source,endpoint,sizeof(endpoint));
-                }
-            }else (void)mw_opening_actors_update(&opening_actors,&car,height,source,1,(uint64_t)lroundf(dt*1000000),opening_actor_drive,&surface,&work);
+            knockout_motion_ready = rockport_race_motion(&opening_actors, &car, height,
+                &saved_car, saved_height, road.origin, (uint64_t)lroundf(dt*1000000),
+                opening_actor_drive, &surface);
             for(unsigned i=0;i<opening_actors.race.count;i++)(void)wheel_motion_update(&opponent_visuals[i].rig,&opponent_visuals[i].wheels,old_racers+i,&opening_actors.race.actors[i].motion);
             for(unsigned i=0;i<MW_PURSUIT_COPS;i++)if(opening_actors.pursuit.actors[i].active)(void)wheel_motion_update(&police_visual.rig,police_wheels+i,old_police+i,&opening_actors.pursuit.actors[i].motion);
         }
@@ -3436,7 +3393,7 @@ int main(void)
             }
             else if (result!=STREAMED_WORLD_OK) {
                 StreamedWorldStats stats={0};streamed_world_stats(stream_world,&stats);
-                if (stream_collision_error) snprintf(error,sizeof(error),"Collision load (%d)",stream_collision_error);
+                if (stream_cache.collision_error) snprintf(error,sizeof(error),"Collision load (%d)",stream_cache.collision_error);
                 else snprintf(error,sizeof(error),"Map load (%d): %.110s",(int)result,stats.detail);
                 svcOutputDebugString(error,(s32)strlen(error));
                 car=saved_car;height=saved_height;motion=saved_motion;pose=saved_pose;
@@ -3452,13 +3409,7 @@ int main(void)
                 for(unsigned i=0;i<opening_actors.race.count;i++)(void)mw_opening_actors_admit_racer(&opening_actors,i,opponent_visuals[i].mesh.loaded!=0);
                 (void)mw_opening_actors_admit_police(&opening_actors,!opening_actors.pursuit.has_event||police_visual.mesh.loaded!=0);
                 if(race_session.original_type==3){
-                    knockout_count=opening_actors.race.count+1;
-                    knockout_roster[0]=(MwRaceKnockoutParticipant){(uintptr_t)&car,0,&race_session.progress,&player_knocked_out,true};
-                    for(unsigned i=0;i<opening_actors.race.count;i++){
-                        MwRaceAIActor *a=opening_actors.race.actors+i;
-                        knockout_roster[i+1]=(MwRaceKnockoutParticipant){(uintptr_t)a,a->spec.key,&a->progress,&a->knocked_out,a->admitted};
-                    }
-                    admitted=mw_race_session_knockout_admit(&race_session,knockout_roster,knockout_count);
+                    admitted = rockport_race_admit(&race_session, &opening_actors, &car);
                 }
             }
             if(admitted){
@@ -3509,21 +3460,16 @@ int main(void)
             bool progressed=false,knocked_out=false;
             if(race_session.original_type==3&&playable_race.phase==MW_PLAYABLE_RUNNING){
                 MwRaceFrameResult result={0};
-                if(knockout_motion_ready)progressed=mw_race_frame_step(&playable_race,(uintptr_t)&car,knockout_motion,knockout_count,elapsed,knockout_roster,&knockout_hooks,&result);
+                if (knockout_motion_ready)
+                    progressed = rockport_knockout_step(&playable_race, &opening_actors, &car, elapsed, &result);
                 if(progressed){
-                    for(unsigned i=1;i<knockout_count;i++)if(knockout_effects&(1u<<i)){
-                        MwRaceAIActor *a=opening_actors.race.actors+i-1;
-                        a->motion.speed=a->motion.lateral_speed=a->motion.yaw_rate=0;
-                    }
                     update.finished=result.player_finished;knocked_out=result.player_knocked_out;
                 }else if(advance_drive){frontend_notice="RACE PROGRESS COULD NOT BE ADMITTED";snprintf(error,sizeof(error),"%s",frontend_notice);stream_blocked=true;ui_changed=true;}
             }else progressed=mw_playable_race_source_update(&playable_race,(uintptr_t)&car,p,elapsed,(uint32_t)(race_clock_us/250),true,&update);
             if(progressed&&(update.started||update.countdown.number_present))ui_changed=true;
             if(progressed&&(update.finished||knocked_out)&&!scripted_opening()){
-                race_finish_position=0;
                 frontend_notice=NULL;
-                if(opening_actors.running)(void)mw_opening_actors_rank(&opening_actors,&race_session.progress,p,&race_finish_position);
-                if(knocked_out){race_finish_position=1;for(unsigned i=0;i<opening_actors.race.count;i++)if(!opening_actors.race.actors[i].knocked_out)race_finish_position++;}
+                race_finish_position = rockport_finish_rank(&opening_actors, &race_session.progress, p, knocked_out);
                 if(profile_racing){
                     if(!career_record_profile_result())frontend_notice="CAREER RESULT COULD NOT BE SAVED";
                 }else if(career_playing&&race_finish_position==1){
@@ -3636,7 +3582,7 @@ int main(void)
                     (int)stats.result,stats.detail,(unsigned long)stats.normal_used,(unsigned long)stats.normal_budget,
                     (unsigned long)stats.linear_used,(unsigned long)stats.linear_budget,(unsigned long)linearSpaceFree(),
                     (unsigned long)stats.source_sections,(unsigned long)stats.resident_models,
-                    (unsigned long)stats.resident_textures,stream_collision_error);
+                    (unsigned long)stats.resident_textures,stream_cache.collision_error);
                 if(source_player)fprintf(log,"physics=%s\n",mw_driving_app_error(source_player));
                 fclose(log);
             }
