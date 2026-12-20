@@ -33,6 +33,11 @@ bool mw_destination_icon_find(const MwDestinationIcons *icons,unsigned kind,int3
 }
 bool mw_destination_icon_blit(const MwDestinationIcons *icons,unsigned kind,int32_t type,unsigned char *rgb,size_t bytes,unsigned width,unsigned height,int x,int y)
 {
+    return mw_destination_icon_fade(icons,kind,type,rgb,bytes,width,height,x,y,255);
+}
+bool mw_destination_icon_fade(const MwDestinationIcons *icons,unsigned kind,int32_t type,unsigned char *rgb,size_t bytes,unsigned width,unsigned height,int x,int y,unsigned opacity)
+{
+    if(opacity>255)return false;
     MwDestinationIcon icon;
     if(!rgb||!width||!height||width>4096||height>4096||(uint64_t)width*height*3>bytes||!mw_destination_icon_find(icons,kind,type,&icon))return false;
     int64_t left=(int64_t)x-icon.width/2,top=(int64_t)y-icon.height/2;
@@ -40,7 +45,7 @@ bool mw_destination_icon_blit(const MwDestinationIcons *icons,unsigned kind,int3
         int64_t px=left+i,py=top+j;
         if(px<0||py<0||(uint64_t)px>=width||(uint64_t)py>=height)continue;
         const unsigned char *source=icon.rgba+((size_t)j*icon.width+i)*4;
-        unsigned char *target=rgb+((size_t)py*width+(size_t)px)*3;unsigned alpha=source[3];
+        unsigned char *target=rgb+((size_t)py*width+(size_t)px)*3;unsigned alpha=(source[3]*opacity+127)/255;
         for(unsigned c=0;c<3;c++)target[c]=(unsigned char)((source[c]*alpha+target[c]*(255-alpha)+127)/255);
     }
     return true;

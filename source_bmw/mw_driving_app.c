@@ -383,3 +383,23 @@ bool mw_driving_app_story_command(MwDrivingApp *a,const MwDrivingStoryCommand *c
     a->backend.state.engine.mechanical.rev_modulation_deadline=trial.deadline;
     *receipt=(MwDrivingStoryReceipt){a->committed_time,trial.deadline,changed!=0};return true;
 }
+
+/* A patrol car is a moving obstacle outside the static collision grid. Apply
+   an impulse only along the approach normal. Keep suspension, vertical speed
+   and wheel state intact and never move the player to unchecked geometry. */
+bool mw_driving_app_patrol_contact(MwDrivingApp *a,float dx,float dz,float obstacle_x,
+                                   float obstacle_z,bool yielded)
+{
+    if(!a||!a->session||a->in_advance||a->batch_bound||a->session->trial_active||
+       !isfinite(obstacle_x)||!isfinite(obstacle_z))return false;
+    float length=hypotf(dx,dz);
+    if(!isfinite(length)||length<.001f)return false;
+    dx/=length;dz/=length;
+    float *v=a->backend.state.body.velocity;
+    float approach=(v[2]-obstacle_x)*dx+(v[0]-obstacle_z)*dz;
+    if(!isfinite(approach)||approach<=0)return false;
+    float impulse=approach*(yielded?.28f:1.04f);
+    float x=v[2]-dx*impulse,z=v[0]-dz*impulse;
+    if(!isfinite(x)||!isfinite(z))return false;
+    v[2]=x;v[0]=z;return true;
+}

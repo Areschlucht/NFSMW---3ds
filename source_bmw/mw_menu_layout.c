@@ -33,8 +33,8 @@ bool mw_menu_layout_button(const MwMenuLayout *m,unsigned slot,MwMenuButton *out
 {
     if(!out||slot>=mw_menu_layout_visible(m))return false;
     unsigned index=mw_menu_layout_first(m)+slot;
-    /* Stable hit areas do not move when the selected panel is raised. */
-    *out=(MwMenuButton){.x=8+(int)slot*78,.y=68,.width=70,.height=98,
+    /* Center short rows and keep the hit area stable during focus changes. */
+    *out=(MwMenuButton){.x=8+(4-(int)mw_menu_layout_visible(m))*39+(int)slot*78,.y=68,.width=70,.height=98,
         .index=index,.action=m->actions[index],.selected=index==m->selected};return true;
 }
 MwMenuTouch mw_menu_layout_touch(MwMenuLayout *m,unsigned x,unsigned y,MwMenuAction *out)
@@ -46,7 +46,7 @@ MwMenuTouch mw_menu_layout_touch(MwMenuLayout *m,unsigned x,unsigned y,MwMenuAct
             m->selected=b.index;*out=b.action;return MW_MENU_TOUCH_ACTIVATE;
         }
     }
-    if(y>=177&&y<207&&(x<32||x>=288)){
+    if(m->count>1&&y>=170&&y<207&&(x<32||x>=288)){
         mw_menu_layout_move(m,x<32?-1:1);*out=m->actions[m->selected];return MW_MENU_TOUCH_SELECT;
     }
     return MW_MENU_TOUCH_NONE;

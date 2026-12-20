@@ -34,6 +34,8 @@ typedef struct {
     bool present;
     uintptr_t actor;
     float model_source[16],body_source[16];
+    bool ground_hit;
+    float ground_height;
 } MwOpeningNisVehiclePose;
 typedef struct {
     MwNisVehicleConsumer consumers[MW_OPENING_NIS_ACTORS];

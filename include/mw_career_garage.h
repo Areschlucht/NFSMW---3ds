@@ -17,8 +17,11 @@ typedef struct {
        and performance level and must not render/drive as an ordinary base car. */
     MwCareerRewardCar car;
 } MwCareerGarageCar;
+enum { MW_IMPOUND_LIMIT=3,MW_IMPOUND_WAIT=5 };
+typedef struct { uint8_t strikes,evades,wait; } MwImpound;
 typedef struct {
     uint32_t alias_id,count,selected,first_frontend_key;
+    MwImpound impound[MW_CAREER_GARAGE_CARS];
     MwCareerGarageCar cars[MW_CAREER_GARAGE_CARS];
 } MwCareerGarage;
 typedef struct {

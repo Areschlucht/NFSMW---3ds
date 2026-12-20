@@ -5,11 +5,17 @@
 #include <string.h>
 
 typedef struct { uint16_t x,y,advance;uint8_t w,h;int8_t left;uint8_t top; } UiGlyph;
+typedef struct { float turn;uint16_t color;int8_t x,y;uint8_t alpha; } RimPixel;
+static void build_rim(MwUiAssets *assets,unsigned char *fallback,float progress);
 struct MwUiAssets {
+    RimPixel rim[4096];
+    unsigned rim_count;
     const unsigned char *font,*title,*logo,*background;
+    unsigned char menu_bg[MW_UI_BYTES];
     UiGlyph ascii[128],title_ascii[128];
 };
 typedef struct { unsigned char *fb;const MwUiAssets *assets;bool title; } UiCanvas;
+static void menu_backdrop(unsigned char *fb,const unsigned char *art);
 static uint32_t little32(const unsigned char *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static unsigned little16(const unsigned char *p)
@@ -59,6 +65,8 @@ MwUiAssets *mw_ui_assets_decode(const void *data,size_t bytes)
         *out=(UiGlyph){.x=(uint16_t)little16(g+4),.y=(uint16_t)little16(g+6),
             .advance=(uint16_t)little16(g+10),.w=g[2],.h=g[3],.left=(int8_t)g[8],.top=g[9]};
     }
+    menu_backdrop(a->menu_bg,a->background);
+    build_rim(a,NULL,0);
     return a;
 }
 void mw_ui_assets_free(MwUiAssets *assets) { free(assets); }
@@ -255,21 +263,117 @@ static void rival_dossier(UiCanvas *c,const MwUiModel *m)
     if(m->frontend_hint)fitted_text(c,12,231,m->frontend_hint,296,ALERT);
     else if(m->rival_can_back)text(c,12,231,"B  BACK",1,MUTED);
 }
+/* Five-pixel box filter. Copy each line before writing so the blur
+   stays symmetric, including at the clamped edges of the rotated LCD. */
+static void soften_line(unsigned char *start,int length,int stride)
+{
+    uint16_t line[MW_UI_WIDTH];
+    for(int i=0;i<length;i++)line[i]=little16(start+i*stride);
+    for(int i=0;i<length;i++){
+        unsigned r=2,g=2,b=2;
+        for(int j=i-2;j<=i+2;j++){
+            unsigned c=line[j<0?0:j>=length?length-1:j];
+            r+=c>>11;g+=(c>>5)&63;b+=c&31;
+        }
+        unsigned color=(r/5<<11)|(g/5<<5)|(b/5);
+        start[i*stride]=(unsigned char)color;
+        start[i*stride+1]=(unsigned char)(color>>8);
+    }
+}
+/* Threshold the supplied splash into a two-tone print. Keep the gold
+   ink at the edges so it cannot compete with the focus brackets. */
+static void menu_backdrop(unsigned char *fb,const unsigned char *art)
+{
+    for(int x=0;x<320;x++){
+        for(int y=0;y<240;y++){
+            unsigned src=little16(art+2*(240*x+239-y));
+            unsigned light=(src>>11)+((src>>5)&63)+(src&31);
+            int edge=x+y/2;
+            unsigned color=light<16?0x0841:light<28?0x10a3:0x2125;
+            if(edge<88||edge>388){
+                bool dim=y<26||y>164||edge>55;
+                color=light<13?0x0841:light<22?0x39a2:dim?0x6243:0xbca7;
+            }
+            pixel(fb,x,y,color);
+        }
+    }
+    /* Cache once at asset load. Animated menus only copy the finished art. */
+    for(int x=0;x<320;x++)soften_line(fb+x*480,240,2);
+    for(int y=0;y<240;y++)soften_line(fb+y*2,320,480);
+    /* Broad overhead light behind the buttons, falling off at the edges. */
+    for(int x=0;x<320;x++)for(int y=0;y<240;y++){
+        int dx=x-150,dy=y-92;
+        int radius=dx*dx+2*dy*dy;
+        unsigned shade=radius>40000?128:256-radius/313;
+        unsigned falloff=radius<36000?(36000-radius)/140:0;
+        unsigned light=falloff*falloff/86;
+        /* Stable ordered dithering prevents RGB565 contour bands. */
+        static const unsigned char bayer[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
+        unsigned bias=bayer[(y%4)*4+x%4]*16+8;
+        unsigned color=little16(fb+2*(240*x+239-y));
+        unsigned r=((color>>11)*shade+bias+light)/256;
+        unsigned g=(((color>>5)&63)*shade+bias+light*2)/256;
+        unsigned b=((color&31)*shade+bias+light*4/5)/256;
+        pixel(fb,x,y,(r<<11)|(g<<5)|b);
+    }
+}
+/* Fit the reference HUD's dark bezel and ten translucent sectors to
+   the 128px map. Fold each quadrant to measure the two interior seams
+   against rays at 36 and 72 degrees, without per-pixel trigonometry. */
+/* Geometry, antialias coverage and heat angles are independent of the car.
+   Store the annulus once with the UI assets instead of computing atan2 per
+   covered pixel during each navigation refresh. */
+static void build_rim(MwUiAssets *assets,unsigned char *fallback,float progress)
+{
+    for(int x=-68;x<68;x++)for(int y=-68;y<68;y++){
+        int u=abs(2*x+1),v=abs(2*y+1),r2=u*u+v*v;
+        if(r2<116*116||r2>=136*136)continue;
+        float radius=.5f*sqrtf((float)r2);
+        unsigned coverage=(unsigned)(255*fminf(1,fminf(radius-58,68-radius)));
+        bool gap=v<=2||abs(588*u-809*v)<1800||abs(951*u-309*v)<1800;
+        unsigned gray=gap?0:(unsigned)(90*fminf(1,fmaxf(0,radius-63)));
+        unsigned color=((gray>>3)<<11)|((gray>>2)<<5)|(gray>>3);
+        float turn=7;
+        if(!gap&&radius>=64){
+            turn=atan2f(y+.5f,x+.5f)+2.35619449f;
+            if(turn<0)turn+=6.28318531f;
+        }
+        unsigned alpha=coverage*(radius<63?248:195)/255;
+        if(assets){
+            if(assets->rim_count>=sizeof(assets->rim)/sizeof(*assets->rim)){assets->rim_count=0;return;}
+            assets->rim[assets->rim_count++]=(RimPixel){turn,color,x,y,alpha};
+        }else blend(fallback,211+x,100+y,turn<progress?0xfdcb:color,alpha);
+    }
+}
+static void minimap_rim(unsigned char *fb,const MwUiAssets *assets,float progress)
+{
+    float angle=progress*6.28318531f;
+    if(!assets||!assets->rim_count){build_rim(NULL,fb,angle);return;}
+    for(unsigned i=0;i<assets->rim_count;i++){
+        const RimPixel *p=assets->rim+i;
+        blend(fb,211+p->x,100+p->y,p->turn<angle?0xfdcb:p->color,p->alpha);
+    }
+}
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
     UiCanvas canvas={.fb=fb,.assets=m->assets};UiCanvas *c=&canvas;
-    if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
+    if(m->assets&&((m->mode==MW_UI_FRONTEND&&!m->rival_dossier)||m->mode==MW_UI_DRIVE))memcpy(fb,m->assets->menu_bg,MW_UI_BYTES);
+    else if (m->assets) memcpy(fb,m->assets->background,MW_UI_BYTES);
     else rect(fb,0,0,320,240,BG);
     if(m->mode==MW_UI_TITLE) {
         /* Press Start uses its full-screen artwork, without a duplicate header. */
+    } else if(m->mode==MW_UI_FRONTEND&&!m->rival_dossier){
+        if(m->assets)logo(c,180,4,132);
+        fitted_text(c,12,12,m->alias_name?m->alias_name:"NO ALIAS",160,TEXT);
     } else if (m->assets && m->mode==MW_UI_MENU) {
         logo(c,12,0,192);text(c,224,12,"3DS",1,TEXT);text(c,224,25,"PROTOTYPE",1,MUTED);
     } else {
         rect(fb,0,0,320,24,PANEL);rect(fb,0,23,320,1,ACCENT);
         if (m->assets) logo(c,6,0,96);
         else text(c,8,8,"NFS MOST WANTED",1,TEXT);
-        if(m->mode!=MW_UI_FRONTEND)text(c,206,8,"3DS PROTOTYPE",1,MUTED);
+        if(m->mode==MW_UI_DRIVE)text(c,226,8,"ROCKPORT",1,TEXT);
+        else if(m->mode!=MW_UI_FRONTEND)text(c,206,8,"3DS PROTOTYPE",1,MUTED);
     }
     if (m->mode==MW_UI_TITLE) {
         if(m->assets) logo(c,24,48,272);
@@ -283,21 +387,48 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
     } else if (m->mode==MW_UI_FRONTEND) {
         if(m->rival_dossier){rival_dossier(c,m);return true;}
         const char *heading=m->frontend_title?m->frontend_title:"MAIN MENU";
-        if(m->frontend_title_body)text(c,12,36,heading,1,TEXT);
-        else title_text(c,12,33,heading,2,TEXT);
-        text(c,12,56,m->alias_name?m->alias_name:"NO ALIAS",1,MUTED);
-        if(m->icon_menu&&m->menu_icons){
-            (void)mw_menu_icons_render(m->menu_icons,m->icon_menu,fb,bytes);
-            text(c,36,181,mw_menu_action_label(m->icon_menu->actions[m->icon_menu->selected]),1,TEXT);
-            text(c,12,201,m->car_name?m->car_name:"",1,MUTED);
-        }else for(unsigned i=0;i<m->frontend_count;i++) {
-            bool active=i==m->selected;
-            angled(fb,12,73+(int)i*22,296,20,active?ACCENT:PANEL);
-            text(c,24,76+(int)i*22,m->frontend_rows[i]?m->frontend_rows[i]:"",1,active?BG:TEXT);
+        if(m->frontend_title_body)fitted_text(c,12,44,heading,296,TEXT);
+        else {
+            if(text_width(c,heading,2)<=296){
+                int x=m->icon_menu?308-text_width(c,heading,2):12;
+                text(c,x+1,43,heading,2,0);
+                text(c,x,41,heading,2,TEXT);
+            }else{
+                fitted_text(c,13,47,heading,296,0);
+                fitted_text(c,12,45,heading,296,TEXT);
+            }
         }
-        text(c,12,218,m->frontend_hint?m->frontend_hint:"A: SELECT  B: BACK",1,TEXT);
+        if(m->icon_menu&&m->menu_icons){
+            const MwMenuLayout *menu=m->icon_menu;
+            if(!mw_menu_icons_render(m->menu_icons,menu,fb,bytes))return false;
+            const char *label=mw_menu_action_label(menu->actions[menu->selected]);
+            unsigned scale=text_width(c,label,2)<=252?2:1;
+            int x=(320-text_width(c,label,scale))/2;
+            int lift=menu->entrance<=100?(int)menu->entrance*6/100:0;
+            text(c,x+1,174+lift,label,scale,0);
+            text(c,x,172+lift,label,scale,TEXT);
+            const char *car=m->car_name?m->car_name:"";
+            int car_x=(320-text_width(c,car,1))/2;
+            fitted_text(c,car_x<34?34:car_x,197,car,252,MUTED);
+        }else for(unsigned i=0;i<m->frontend_count;i++){
+            int y=73+(int)i*22;
+            bool active=i==m->selected;
+            if(active)angled(fb,10,y,300,20,ACCENT);
+            else for(int j=16;j<304;j++)blend(fb,j,y+20,TEXT,64);
+            int x=active?32:20;
+            const char *row=m->frontend_rows[i]?m->frontend_rows[i]:"";
+            if(!active)fitted_text(c,x+1,y+4,row,280,0);
+            fitted_text(c,x,y+3,row,300-x,active?BG:TEXT);
+        }
+        rect(fb,12,215,296,1,LINE);
+        if(!m->frontend_hint||!strcmp(m->frontend_hint,"A: SELECT  B: BACK")){
+            text(c,12,220,"B: BACK",1,TEXT);
+            text(c,308-text_width(c,"A: SELECT",1),220,"A: SELECT",1,TEXT);
+        }else fitted_text(c,12,220,m->frontend_hint,296,TEXT);
     } else if (m->mode==MW_UI_DRIVE) {
-        rect(fb,6,30,96,140,PANEL);rect(fb,108,30,206,140,PANEL);
+        rect(fb,6,30,96,140,PANEL);
+        if(!map||m->panel!=MW_UI_NAVIGATION||m->road_status==MW_UI_MAP_PAUSED)
+            rect(fb,108,30,206,140,PANEL);
         text(c,14,38,"SPEED",1,MUTED);
         float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*3.6f:0;
         unsigned kmh=speed>=999?999:(unsigned)speed;char s[40];snprintf(s,sizeof(s),"%03u",kmh);
@@ -323,10 +454,26 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
             int slip=isfinite(m->slip_degrees)?(int)fminf(180,fmaxf(-180,m->slip_degrees)):0;
             snprintf(s,sizeof(s),"SLIP %+d DEG",slip);text(c,118,147,s,1,MUTED);
         } else if (map) {
-            for (unsigned y=0;y<MW_UI_MAP_HEIGHT;++y) for (unsigned x=0;x<MW_UI_MAP_WIDTH;++x) {
+            for (unsigned y=0;y<MW_UI_MAP_HEIGHT;++y) for (unsigned x=12;x<140;++x) {
+                int dx=(int)x-76,dy=(int)y-64;
+                unsigned alpha=m->map_mask?m->map_mask[y*128+x-12]:(dx*dx+dy*dy<63*63?255:0);
+                if(!alpha)continue;
                 const unsigned char *p=map+(y*MW_UI_MAP_WIDTH+x)*3;
                 unsigned c=((unsigned)(p[0]>>3)<<11)|((unsigned)(p[1]>>2)<<5)|(p[2]>>3);
-                pixel(fb,(int)x+135,(int)y+36,c);
+                if(alpha==255)pixel(fb,(int)x+135,(int)y+36,c);
+                else blend(fb,(int)x+135,(int)y+36,c,alpha);
+            }
+            float heat=isfinite(m->heat)?fminf(10,fmaxf(1,m->heat)):1;
+            minimap_rim(fb,m->assets,heat-floorf(heat));
+            if(m->heat_icon){
+                for(int y=0;y<16;y++)for(int x=0;x<16;x++){
+                    const unsigned char *src=m->heat_icon+4*(y*16+x);
+                    unsigned v=src[0];
+                    unsigned color=((v>>3)<<11)|(((v*186/255)>>2)<<5)|((v*94/255)>>3);
+                    blend(fb,139+x,31+y,color,src[3]);
+                }
+                char multiplier[8];snprintf(multiplier,sizeof(multiplier),"x%u",(unsigned)heat);
+                text(c,156,32,multiplier,1,0);text(c,155,31,multiplier,1,0xfdcb);
             }
         } else text(c,140,94,"MAP UNAVAILABLE",1,MUTED);
         static const char *messages[]={"COLONIAL - LOADED ROAD","ROAD EDGE AHEAD","ROAD EDGE BEHIND","EDGE REACHED - REVERSE OR RESET","MAP LOAD FAILED - X RESET","LOADING ORIGINAL ROCKPORT"};
@@ -335,7 +482,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         if(m->destination_can_enter&&m->road_status==MW_UI_ROAD_LOADED)
             rect(fb,6,171,308,20,PANEL);
         text(c,8,179,status,1,m->destination_can_enter?ACCENT:m->road_status?ALERT:TEXT);
-        text(c,8,194,m->audio_status?m->audio_status:"PARTIAL MINIMAP / PROTOTYPE PHYSICS",1,MUTED);
+        text(c,8,194,m->audio_status?m->audio_status:"D-PAD LEFT: MAP ZOOM",1,MUTED);
         button(c,6,96,"MENU",false);button(c,108,100,"HELP",m->panel==MW_UI_HELP);
         button(c,214,100,"STATS",m->panel==MW_UI_DIAGNOSTICS);
     } else if (m->mode==MW_UI_MENU) {

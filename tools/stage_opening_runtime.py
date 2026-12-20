@@ -142,6 +142,32 @@ def stage(base, research, destination, attributes=None):
         for p in files:
             add(p, target + '/' + p.name)
 
+    # Original FEng packages and converted original art/metrics. These are
+    # private game assets, never part of a source-only Git checkpoint.
+    frontend_inventory = json.loads((research/'frontend-flow/inventory.json').read_text())
+    for package in frontend_inventory['packages']:
+        source = research/'frontend-flow'/package['name']
+        if source.name != package['name'] or digest(source) != package['decoded_sha256']:
+            raise ValueError('Original frontend package differs: ' + package['name'])
+        add(source, 'frontend-original/packages/' + package['name'])
+    tree(research/'feng-resources-20261212/all-original/resources',
+         'frontend-original/resources', '*.nfr')
+    # Original default-alpha, scroller bookends and Alias Manager icons.
+    # The supplemental conversion also shares several existing resources;
+    # accept duplicates only when their complete native files agree.
+    for bank in ('default-original', 'menu-original'):
+        for source in sorted((research/'feng-resources-20261212'/bank/'resources').glob('*.nfr')):
+            name = 'frontend-original/resources/' + source.name
+            if name in planned:
+                if digest(source) != digest(planned[name]):
+                    raise ValueError('Different supplemental frontend resource: ' + name)
+            else:
+                add(source, name)
+    tree(research/'feng-fonts-20261212/fonts', 'frontend-original/fonts', '*.nff')
+    add(research/'menu-reference/native-feng-math.nmt', 'frontend-original/math.nmt')
+    add(research/'feng-resources-20261212/english.nll', 'frontend-original/english.nll')
+    add(research/'frontend-fng-layout-20261212/LOCALE_ENGLISH.loc', 'frontend-original/card-english.loc')
+
     for name in ('body.nfm', 'wheels.nwa', 'road.nrd', 'ui.nui',
                  'world-streaming.bin', 'world.mwp', 'world.nwc'):
         add(base/name, name)

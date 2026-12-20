@@ -69,6 +69,22 @@ int main(int argc,char **argv)
     MwDriveCamera old_driver=camera.source_driver;
     assert(chase_bind_source(&camera,&a,cars[0],2,0));
     assert(!memcmp(&old_driver,&camera.source_driver,sizeof old_driver));
+    for(unsigned vehicle=0;vehicle<a.vehicles;vehicle++){
+        uint32_t key=word(data+128+vehicle*48);
+        assert(chase_reset(&camera,&car,0)&&chase_bind_source(&camera,&a,key,CHASE_FAR,0));
+        native[14]=0;
+        for(unsigned switch_index=0;switch_index<4;switch_index++){
+            unsigned next=(camera.source.mode+1)%4;
+            assert(chase_cycle_view(&camera,&a)&&camera.source.mode==next);
+            for(unsigned frame=0;frame<60;frame++){
+                providers.world_timer+=67;native[14]+=10.f/60;
+                providers.look_back=frame>=20&&frame<40;
+                assert(chase_step_source_body_live(&camera,native,moving,still,1.f/60,&providers));
+                assert(isfinite(camera.fov)&&camera.fov>0&&camera.fov<180);
+                assert(camera.source_driver.look_back==providers.look_back);
+            }
+        }
+    }
     saved=camera;providers.dutch[1]=NAN;
     assert(!chase_step_source_body_live(&camera,native,moving,still,1.f/60,&providers)&&!memcmp(&camera,&saved,sizeof saved));
     ChaseCamera before=camera;assert(!chase_bind_source(&camera,&a,0xdeadbeef,3,0));assert(!chase_bind_source(&camera,&a,cars[0],7,0));assert(!memcmp(&camera,&before,sizeof camera));

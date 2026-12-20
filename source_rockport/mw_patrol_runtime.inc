@@ -1,0 +1,148 @@
+/* Included after the streamed-world, career and pursuit progress adapters.
+   Do not serialize a live chase without its world. Commit the scored copy
+   only at an admitted terminal transition. */
+static MwPursuitProgress patrol_score;
+static bool patrol_scoring;
+static uint64_t patrol_run;
+
+static bool patrol_observe(const DriveState *player,float height,const MwPursuitOwnerLevel *level,
+                           float *nearest,float *arrest,bool *seen)
+{
+    *nearest=*arrest=100000;*seen=false;
+    for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
+        const MwPursuitCar *cop=patrol.cars.actors+i;
+        if(!cop->active)continue;
+        float dx=cop->motion.x-player->x,dz=cop->motion.z-player->z,dy=cop->height-height;
+        float horizontal=hypotf(dx,dz),distance=hypotf(horizontal,dy);
+        *nearest=fminf(*nearest,distance);
+        if(distance>fmaxf(level->outer_distance,150))continue;
+        if(patrol.sample<=0||!patrol.sampled[i]){
+            MwPursuitSightObservation observation={
+                .target_exists=true,.target_active=true,.has_perp=true,.has_level=true,
+                .attached_pursuit=patrol_active(),.pursuit_meter_can_show_busted=true,
+                .source_vision_near=level->vision_near,.source_vision_far=level->outer_distance,
+                .actual_cop_position={cop->motion.z+road.origin[2],cop->height+road.origin[1],cop->motion.x+road.origin[0]},
+                .actual_cop_forward={cosf(cop->motion.heading),0,sinf(cop->motion.heading)},
+                .actual_target_position={player->z+road.origin[2],height+road.origin[1],player->x+road.origin[0]}
+            };
+            if(!mw_pursuit_sight_can_see(&patrol.sight[i],&observation,mw_driving_app_pursuit_ray,
+                                         source_player,&patrol.visible[i]))return false;
+            patrol.sampled[i]=true;
+        }
+        if(patrol.visible[i]){
+            *seen=true;
+            if(fabsf(dy)<1.5f)*arrest=fminf(*arrest,horizontal);
+        }
+    }
+    if(patrol.sample<=0)patrol.sample=.25f;
+    return true;
+}
+
+static void patrol_finish(Screen *screen,bool escaped)
+{
+    bool saved=true;
+    if(patrol_scoring){
+        MwPursuitProgressChange change;
+        saved=mw_pursuit_progress_end(&patrol_score,&pursuit_progress_pack,patrol_run,
+            patrol_score.last_event+1,escaped,patrol_score.duration,true,&change)&&pursuit_commit_runtime(&patrol_score);
+    }
+    patrol_scoring=false;
+    if(!saved)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT SAVE FAILED");
+    else if(escaped)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT EVADED");
+    else snprintf(patrol.message,sizeof(patrol.message),"BUSTED");
+    patrol.grace=8;
+    if(!escaped){
+        bool locked=career_playing&&career_profile_loaded&&mw_impound_locked(&career_profile,career_profile.garage.selected);
+        frontend_notice=!saved?"BUSTED - SAVE FAILED":locked?"BUSTED - CAR IMPOUNDED":"BUSTED";
+        frontend_page=locked?FE_OWNED_CARS:career_playing?FE_SAFEHOUSE:FE_PAUSE;
+        frontend_selected=0;*screen=MENU;
+        source_player_spawn_pending=true;source_player_pose_ready=false;
+    }
+    memset(&patrol.cars,0,sizeof(patrol.cars));
+    mw_patrol_reset(&patrol.state);
+    patrol.heat=1;patrol.elapsed=0;patrol.sample=0;
+}
+
+static void patrol_update(Screen *screen,const DriveState *before,DriveState *car,float *height,
+                          RoadPose *pose,float dt)
+{
+    if(*screen!=DRIVE||race_active()||profile_racing||opening_actors.running||
+       !source_player||!traffic_world.data||!heat_profiles.data)return;
+    if(patrol.grace>0){
+        patrol.grace=fmaxf(0,patrol.grace-dt);
+        if(!patrol.grace)patrol.message[0]=0;
+        return;
+    }
+    if(!police_visual.mesh.loaded){
+        if(patrol.load_failed)return;
+        C3D_FrameSync();
+        if(!load_actor_visual(&police_visual,"COPMIDSIZE")){
+            patrol.load_failed=true;
+            snprintf(patrol.message,sizeof(patrol.message),"PATROL CAR LOAD FAILED");return;
+        }
+    }
+    if(patrol.heat<1)patrol.heat=1;
+    MwPursuitOwnerLevel level;unsigned index;
+    if(!mw_pursuit_owner_select(&heat_profiles,heat_profiles.escalation_key,patrol.heat,false,false,&level,&index))return;
+    bool chasing=patrol.state.phase==MW_PATROL_CHASE;
+    StreamedDriveSurface surface={&collision_world,&road};
+    MwPursuitCar previous[MW_PATROL_TOTAL];memcpy(previous,patrol.cars.actors,sizeof(previous));
+    if(!mw_patrol_cars_step(&patrol.cars,&traffic_world,road.origin,car,*height,dt,chasing,
+         chasing&&(index>=2||patrol.elapsed>=30),streamed_patrol_step,&surface))return;
+    for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
+        const MwPursuitCar *cop=patrol.cars.actors+i;
+        if(!cop->active||!previous[i].active){
+            mw_pursuit_sight_start(patrol.sight+i);patrol.sampled[i]=false;wheel_motion_reset(patrol.wheels+i);
+        }else if(i<MW_PATROL_UNITS)
+            (void)wheel_motion_update(&police_visual.rig,patrol.wheels+i,&previous[i].motion,&cop->motion);
+    }
+    patrol.sample-=dt;
+    float nearest,arrest;bool seen;
+    if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
+    float speed=hypotf(car->speed,car->lateral_speed);
+    int hit=mw_patrol_cars_hit(&patrol.cars,before,car,*height);
+    if(hit>=0){
+        DriveState cop=patrol.cars.actors[hit].motion;
+        bool cleared=mw_patrol_cars_impact(&patrol.cars,hit,speed);
+        if(mw_driving_app_patrol_contact(source_player,cop.x-before->x,cop.z-before->z,
+            cop.speed*sinf(cop.heading),cop.speed*cosf(cop.heading),cleared))
+            (void)source_player_sync(car,height,pose);
+    }
+    if(!patrol_active()){
+        bool start=false;
+        MwPursuitStartObservation trigger={.has_perp=true,.actual_target_visible=seen,
+            .actual_heat=patrol.heat,.actual_speed_mps=speed};
+        if(!mw_pursuit_check_start(&trigger,&start)||(!start&&hit<0))return;
+        if(!mw_patrol_begin(&patrol.state,&level))return;
+        patrol_scoring=false;
+        if(career_playing&&career_profile_loaded&&career_profile.ledger.alias_id==aliases.selected&&
+           world_state.bin==career_current_bin()&&pursuit_prepare_runtime()){
+            patrol_score=pursuit_progress;
+            patrol_scoring=mw_pursuit_progress_begin(&patrol_score,&patrol_run);
+        }
+    }
+    if(!mw_patrol_step(&patrol.state,&level,dt,speed,nearest,arrest,seen,false))return;
+    patrol.elapsed+=dt;
+    if(patrol_scoring){
+        MwPursuitProgressChange change;
+        if(!mw_pursuit_progress_tick(&patrol_score,&pursuit_progress_pack,patrol_run,
+           patrol_score.last_event+1,dt,level.key,patrol.state.owner.status,true,true,0,&change))
+            patrol_scoring=false;
+    }
+    if(patrol.state.phase==MW_PATROL_ESCAPED||patrol.state.phase==MW_PATROL_BUSTED){
+        patrol_finish(screen,patrol.state.phase==MW_PATROL_ESCAPED);return;
+    }
+    if(patrol.state.phase==MW_PATROL_COOLDOWN){
+        snprintf(patrol.message,sizeof(patrol.message),"COOLDOWN  %u SEC",(unsigned)ceilf(fmaxf(0,patrol.state.owner.cooldown_remaining)));
+    }else{
+        unsigned bin=career_playing?career_current_bin():1;
+        float cap=bin>=14?2:bin>=10?3:bin>=6?4:5;
+        (void)mw_pursuit_owner_heat(patrol.heat,dt,level.heat_divisor,
+            level.source_heat_time[bin&&bin<=15?bin-1:14],1,cap,&patrol.heat);
+        bool block=false;
+        for(unsigned i=MW_PATROL_UNITS;i<MW_PATROL_TOTAL;i++)block|=patrol.cars.actors[i].active;
+        if(patrol.state.busted_timer>0)
+            snprintf(patrol.message,sizeof(patrol.message),"BUSTED  %u / 100",(unsigned)(patrol.state.busted_timer*20));
+        else snprintf(patrol.message,sizeof(patrol.message),"%s",block?"POLICE ROADBLOCK":seen?"POLICE PURSUIT":"EVADING POLICE");
+    }
+}

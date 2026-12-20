@@ -3,6 +3,11 @@
 #include <stddef.h>
 
 static float clamp(float x,float low,float high) { return x<low?low:x>high?high:x; }
+float drive_pad_axis(int dx)
+{
+    float analog=dx>15||dx< -15?dx/156.0f:0;
+    return clamp(analog,-1,1);
+}
 void drive_reset(DriveState *state,float x,float z,float heading)
 {
     if (!state) return;

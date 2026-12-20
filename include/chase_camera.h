@@ -32,6 +32,8 @@ bool chase_step(ChaseCamera *camera,const DriveState *car,float height,float sec
    This activates source Anchor/acceleration, direction, authored tuning,
    eye/look/up/FOV channels, speed hugging, timer/impact/gear placement and lens.
    Live owner/world query inputs, transitions, collision and noise remain gates. */
+enum { CHASE_BUMPER, CHASE_HOOD, CHASE_CLOSE, CHASE_FAR };
+bool chase_cycle_view(ChaseCamera *,const MwChaseAsset *);
 bool chase_bind_source(ChaseCamera *,const MwChaseAsset *,uint32_t ecar,unsigned mode,int original_view_state);
 /* Explicit original WorldConn frame: matrix basis is forward/left/up/position,
    each four floats; world axes are X/Y horizontal,Z up. Velocity uses those

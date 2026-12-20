@@ -53,23 +53,46 @@ bool mw_menu_icons_render(const MwMenuIcons *icons,const MwMenuLayout *m,unsigne
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
         MwMenuButton b;if(!mw_menu_layout_button(m,i,&b)||b.action<MW_MENU_CAREER||b.action>MW_MENU_JUMP_SAFEHOUSE)return false;
     }
+    unsigned phase=m->entrance>100?100:m->entrance;
+    const unsigned gold=0xe569;
     for(unsigned i=0;i<mw_menu_layout_visible(m);i++){
-        MwMenuButton b;mw_menu_layout_button(m,i,&b);int y=b.selected?70:78,height=b.selected?92:84;
-        rectangle(p,b.x,y,b.width,height,b.selected?0xe71a:0x738e);
-        rectangle(p,b.x+2,y+2,b.width-4,height-4,b.selected?0x2123:0x1082);
-        /* The slanted lower edge is ordinary port UI geometry, not invented art. */
-        for(int edge=0;edge<7;edge++)rectangle(p,b.x+edge,y+height-edge-1,b.width-edge,1,0x0000);
+        MwMenuButton b;mw_menu_layout_button(m,i,&b);
+        int center=b.x+b.width/2;
         MwMenuIcon icon;
-        if(mw_menu_icon_find(icons,b.action,&icon)){
-            unsigned side=b.selected?56:48;int left=b.x+(b.width-(int)side)/2,top=y+(height-(int)side)/2-1;
+        MwMenuAction art=b.action;
+        if(art==MW_MENU_BACK||art==MW_MENU_EXIT)art=MW_MENU_MAIN_MENU;
+        if(art==MW_MENU_JUMP_SAFEHOUSE)art=MW_MENU_RESUME_CAREER;
+        if(mw_menu_icon_find(icons,art,&icon)){
+            unsigned side=b.selected?64:44;
+            if(icon.width==16)side=b.selected?32:24;
+            if(b.selected)side-=side*phase/400;
+            int left=center-(int)side/2,top=112-(int)side/2;
             for(unsigned py=0;py<side;py++)for(unsigned px=0;px<side;px++){
                 unsigned sx=px*icon.width/side,sy=py*icon.height/side;
-                blend(p,left+(int)px,top+(int)py,icon.rgba+((size_t)sy*icon.width+sx)*4);
+                const unsigned char *src=icon.rgba+((size_t)sy*icon.width+sx)*4;
+                unsigned char tint[]={src[0],src[1],src[2],b.selected?src[3]:src[3]*3/5};
+                blend(p,left+(int)px,top+(int)py,tint);
+            }
+        }
+        if(b.selected){
+            /* Keep the selector within the 70px touch target. */
+            for(int dx=-1;dx<=1;dx+=2)for(int dy=-1;dy<=1;dy+=2){
+                int inset=(int)(phase*8/100);
+                int x=center+(dx<0?-34:32)-dx*inset,y=112+(dy<0?-32:30)-dy*inset;
+                rectangle(p,x-(dx>0?12:0),y,14,2,gold);
+                rectangle(p,x,y-(dy>0?10:0),2,12,gold);
             }
         }
     }
-    rectangle(p,4,177,25,30,0x1082);rectangle(p,291,177,25,30,0x1082);
-    arrow(p,13,192,false,0xe71a);arrow(p,306,192,true,0xe71a);
-    for(unsigned i=0;i<m->count;i++)rectangle(p,160-(int)m->count*4+(int)i*8,211,5,2,i==m->selected?0xe71a:0x738e);
+    if(m->count>1){
+        arrow(p,10,183,false,gold);arrow(p,18,183,false,0xef5b);
+        arrow(p,307,183,true,gold);arrow(p,299,183,true,0xef5b);
+        for(unsigned i=0;i<m->count;i++){
+            int x=160+(int)i*10-(int)m->count*5;
+            unsigned color=i==m->selected?gold:0x8410;
+            rectangle(p,x+2,155,5,5,color);
+            rectangle(p,x+1,156,7,3,color);
+        }
+    }
     return true;
 }

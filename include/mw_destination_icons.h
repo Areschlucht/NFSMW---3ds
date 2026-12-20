@@ -15,4 +15,6 @@ bool mw_destination_icon_find(const MwDestinationIcons *,unsigned kind,int32_t o
    Unknown kinds/types and invalid buffers fail without writes. */
 bool mw_destination_icon_blit(const MwDestinationIcons *,unsigned kind,int32_t original_event_type,
     unsigned char *rgb,size_t bytes,unsigned width,unsigned height,int x,int y);
+bool mw_destination_icon_fade(const MwDestinationIcons *,unsigned,int32_t,unsigned char *,size_t,
+    unsigned,unsigned,int,int,unsigned);
 #endif

@@ -129,6 +129,7 @@ bool mw_opening_cinema_apply_vehicles(MwOpeningCinema *c,float dt,MwOpeningNisVe
         c->vehicle_failure_stage=2;if(!mw_nis_pose_ground_height(bond,hit,height))return false;
         c->vehicle_failure_stage=3;if(!mw_nis_vehicle_consume(consumers+i,bodies+i,init+i,bond,!consumers[i].has_position,dt,&binding->reset))return false;
         c->vehicle_failure_stage=4;if(!mw_nis_vehicle_render(bodies+i,binding->model_offset,out[i].model_source,out[i].body_source))return false;
+        out[i].ground_hit=hit;out[i].ground_height=height;
         out[i].present=true;out[i].actor=binding->actor;
     }
     for(unsigned i=0;i<MW_OPENING_NIS_ACTORS;i++)if(out[i].present){

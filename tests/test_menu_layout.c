@@ -20,6 +20,16 @@ int main(int argc,char **argv)
     assert(argc==2);
     const MwMenuAction actions[]={MW_MENU_CAREER,MW_MENU_CHALLENGE,MW_MENU_QUICK_RACE,MW_MENU_MY_CARS,MW_MENU_ALIAS,MW_MENU_OPTIONS};
     MwMenuLayout m;assert(mw_menu_layout_init(&m,actions,6,0));
+    for(unsigned count=2;count<=3;count++){
+        MwMenuLayout short_row;MwMenuButton first,last;MwMenuAction chosen;
+        assert(mw_menu_layout_init(&short_row,actions,count,0));
+        assert(mw_menu_layout_button(&short_row,0,&first));
+        assert(mw_menu_layout_button(&short_row,count-1,&last));
+        assert(first.x==320-last.x-last.width);
+        assert(mw_menu_layout_touch(&short_row,first.x-1,110,&chosen)==MW_MENU_TOUCH_NONE);
+        assert(mw_menu_layout_touch(&short_row,last.x+last.width-1,110,&chosen)==MW_MENU_TOUCH_ACTIVATE);
+        assert(chosen==actions[count-1]);
+    }
     unsigned total=0;
     for(unsigned selection=0;selection<6;selection++){
         assert(mw_menu_layout_select(&m,selection));unsigned first=mw_menu_layout_first(&m);
@@ -34,6 +44,8 @@ int main(int argc,char **argv)
     assert(!mw_menu_layout_button(&m,4,&(MwMenuButton){0}));
     assert(mw_menu_layout_select(&m,0));assert(mw_menu_layout_move(&m,-1)&&m.selected==5);assert(mw_menu_layout_move(&m,1)&&m.selected==0);
     MwMenuAction out=MW_MENU_EXIT;assert(mw_menu_layout_touch(&m,13,190,&out)==MW_MENU_TOUCH_SELECT&&m.selected==5);assert(mw_menu_layout_touch(&m,306,190,&out)==MW_MENU_TOUCH_SELECT&&m.selected==0);
+    assert(mw_menu_layout_touch(&m,18,177,&out)==MW_MENU_TOUCH_SELECT&&m.selected==5);
+    assert(mw_menu_layout_touch(&m,299,183,&out)==MW_MENU_TOUCH_SELECT&&m.selected==0);
     out=MW_MENU_EXIT;MwMenuLayout unchanged=m;
     assert(mw_menu_layout_touch(&m,80,100,&out)==MW_MENU_TOUCH_NONE&&out==MW_MENU_EXIT);
     assert(mw_menu_layout_touch(&m,320,0,&out)==MW_MENU_TOUCH_NONE);assert(mw_menu_layout_touch(&m,100,220,&out)==MW_MENU_TOUCH_NONE);
@@ -59,7 +71,8 @@ int main(int argc,char **argv)
     assert(fread(data,1,ICON_BYTES,f)==ICON_BYTES&&fgetc(f)==EOF);assert(!fclose(f));MwMenuIcons icons;assert(mw_menu_icons_open(&icons,data,ICON_BYTES));
     for(unsigned i=1;i<=13;i++){MwMenuIcon icon;assert(mw_menu_icon_find(&icons,(MwMenuAction)i,&icon));assert(icon.width==(i==13?16u:64u)&&icon.height==icon.width&&icon.source_hash);}
     assert(!mw_menu_icon_find(&icons,MW_MENU_EXIT,&(MwMenuIcon){0}));
-    for(unsigned selection=0;selection<6;selection++){
+    for(unsigned selection=0;selection<6;selection++)for(int phase=100;phase>=0;phase-=25){
+        m.entrance=(unsigned)phase;
         assert(mw_menu_layout_select(&m,selection));memset(canvas,0x5a,CANVAS+GUARD*2);assert(mw_menu_icons_render(&icons,&m,canvas+GUARD,CANVAS));
         for(unsigned i=0;i<GUARD;i++)assert(canvas[i]==0x5a&&canvas[GUARD+CANVAS+i]==0x5a);
     }

@@ -156,7 +156,7 @@ bool mw_career_profile_enter_initial_bin(const MwCareerProfile *s,const MwCareer
     *out=*s;out->unlocks=bank;out->unlock_entered_mask=1u<<14;out->unlock_initial_pending=false;out->generation++;return true;
 }
 bool mw_career_profile_begin_race(const MwCareerProfile *s,const MwCareerProfileSources *p,uint32_t event,MwCareerProfile *out,uint64_t *run){
-    if(!run||!trial_ready(s,p,out)||s->unlock_initial_pending)return false;
+    if(!run||!trial_ready(s,p,out)||s->unlock_initial_pending||mw_impound_locked(s,s->garage.selected))return false;
     MwCareerLedger ledger=s->ledger;uint64_t serial;
     if(s->pending_event){
         if(!s->pending_activity||event!=s->pending_activity||!mw_career_ledger_cancel_race(&ledger))return false;
@@ -214,6 +214,65 @@ bool mw_career_profile_accept_rival_done(const MwCareerProfile *s,const MwCareer
     if(s->unlocks_present){out->unlocks=bank;out->unlock_entered_mask|=1u<<(ledger.current_bin-1);}
     return true;
 }
+unsigned mw_impound_strikes(const MwCareerProfile *s,uint32_t handle){
+    return s&&handle<MW_CAREER_GARAGE_CARS?s->garage.impound[handle].strikes:0;
+}
+bool mw_impound_locked(const MwCareerProfile *s,uint32_t handle){
+    return mw_impound_strikes(s,handle)>=MW_IMPOUND_LIMIT;
+}
+/* VehicleDB::AdjustStableImpound and FEImpoundData::NotifyWin/NotifyEvade
+   apply to the entire stable. Only a bust affects just the current car. */
+static void impound_credit(MwCareerGarage *g,bool escaped){
+    for(unsigned i=0;i<MW_CAREER_GARAGE_CARS;i++){
+        if(g->cars[i].kind==MW_GARAGE_EMPTY)continue;
+        MwImpound *p=g->impound+i;
+        if(p->strikes==MW_IMPOUND_LIMIT){
+            if(p->wait)p->wait--;
+        }else if(escaped&&++p->evades==3){
+            p->evades=0;
+            if(p->strikes)p->strikes--;
+        }
+    }
+}
+bool mw_impound_event(MwCareerProfile *s,int event){
+    if(!s)return false;
+    if(event==MW_IMPOUND_NONE)return true;
+    unsigned h=s->garage.selected;
+    if(h>=MW_CAREER_GARAGE_CARS||s->garage.cars[h].kind==MW_GARAGE_EMPTY||
+       mw_impound_locked(s,h)||s->ledger.phase!=MW_LEDGER_ROAM||s->ledger.active_run)return false;
+    if(event==MW_IMPOUND_BUST){
+        MwImpound *p=s->garage.impound+h;
+        p->evades=0;
+        if(++p->strikes==MW_IMPOUND_LIMIT)p->wait=MW_IMPOUND_WAIT;
+    }else if(event==MW_IMPOUND_ESCAPE)impound_credit(&s->garage,true);
+    else return false;
+    return true;
+}
+bool mw_impound_quote(const MwCareerProfile *s,uint32_t h,MwReleaseQuote *out){
+    if(!out||!mw_impound_locked(s,h)||s->ledger.phase!=MW_LEDGER_ROAM||s->ledger.active_run)return false;
+    /* FECarRecord uses cost times g_fImpoundPercentageOfOriginalCost.
+       10% is provisional. Rival presets are not yet driveable in this build,
+       so permit an affordable early release when no other factory car runs. */
+    uint32_t fee=s->garage.cars[h].purchase_cost/10;
+    bool last=true;
+    for(unsigned i=0;i<MW_CAREER_GARAGE_CARS;i++)
+        if(s->garage.cars[i].kind==MW_GARAGE_FACTORY&&!mw_impound_locked(s,i))last=false;
+    if(!s->garage.impound[h].wait&&s->ledger.cash>=fee)*out=(MwReleaseQuote){fee,false};
+    else if(s->rewards_present&&mw_career_rewards_inventory_count(&s->rewards,21,0))*out=(MwReleaseQuote){0,true};
+    else if(last)*out=(MwReleaseQuote){fee<s->ledger.cash?fee:s->ledger.cash,false};
+    else return false;
+    return true;
+}
+bool mw_impound_release(const MwCareerProfile *s,const MwCareerProfileSources *p,uint32_t h,MwCareerProfile *out){
+    MwReleaseQuote quote;
+    if(!trial_ready(s,p,out)||!mw_impound_quote(s,h,&quote))return false;
+    *out=*s;
+    if(quote.marker)mw_career_rewards_inventory_use(&out->rewards,21,0);
+    out->ledger.cash-=quote.fee;
+    out->garage.impound[h]=(MwImpound){0};
+    out->generation++;
+    return true;
+}
 bool mw_career_profile_finish_race(const MwCareerProfile *s,const MwCareerProfileSources *p,uint64_t run,uint32_t event,unsigned placing,unsigned controller,unsigned mode,MwCareerProfile *out,MwCareerLedgerResult *result){
     if(!out||out==s||!result||!mw_career_profile_valid(s,p)||s->generation==UINT64_MAX)return false;
     MwCareerLedger next=s->ledger;MwCareerLedgerResult r;
@@ -226,6 +285,7 @@ bool mw_career_profile_finish_race(const MwCareerProfile *s,const MwCareerProfil
         offer_present=true;
     }
     *out=*s;out->ledger=next;out->finished_placing=placing;out->generation++;
+    if(placing==1)impound_credit(&out->garage,false);
     if(offer_present){out->rewards=offer;out->rewards_present=true;out->source_prng=offer.prng_after;}
     *result=r;return true;
 }
@@ -254,7 +314,7 @@ bool mw_career_profile_flow_finished(const MwCareerProfile *s,const MwCareerProf
     *out=*s;out->ledger=ledger;out->generation++;return true;
 }
 bool mw_career_profile_select_car(const MwCareerProfile *s,const MwCareerProfileSources *p,uint32_t handle,MwCareerProfile *out){
-    if(!trial_ready(s,p,out)||s->ledger.phase!=MW_LEDGER_ROAM||s->ledger.active_run||handle>=25||s->garage.cars[handle].kind==MW_GARAGE_EMPTY||!(s->garage.cars[handle].filter_bits&2))return false;
+    if(!trial_ready(s,p,out)||s->ledger.phase!=MW_LEDGER_ROAM||s->ledger.active_run||handle>=25||mw_impound_locked(s,handle)||s->garage.cars[handle].kind==MW_GARAGE_EMPTY||!(s->garage.cars[handle].filter_bits&2))return false;
     *out=*s;out->garage.selected=handle;out->generation++;return true;
 }
 bool mw_career_profile_save(const MwCareerProfile *s,const MwCareerProfileSources *p,void *data,size_t bytes){

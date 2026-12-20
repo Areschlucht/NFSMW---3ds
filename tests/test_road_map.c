@@ -17,6 +17,11 @@ int main(int argc,char **argv)
     RoadTriangle triangles[2];square(triangles);RoadWorld world={.count=2,.triangles=triangles};RoadMap map;
     assert(road_map_init(&world,&map));assert(map.pixels[256*512+256]);
     unsigned char image[152*128*3];DriveState car={0};assert(road_map_render(&map,&world,&car,image,152,128));
+    unsigned char wide[sizeof image];
+    assert(!road_map_render_scaled(&map,&world,&car,wide,152,128,0));
+    assert(road_map_render_scaled(&map,&world,&car,wide,152,128,ROAD_MAP_WIDE));
+    assert(image[(64*152+5)*3]==205&&wide[(64*152+5)*3]==18);
+    assert(wide[(56*152+76)*3]==255);
     unsigned char *tip=image+(56*152+76)*3;assert(tip[0]==255 && tip[1]==205 && tip[2]==55);
     car.heading=-1.5707963f;assert(road_map_render(&map,&world,&car,image,152,128));
     tip=image+(64*152+84)*3;assert(tip[0]==255 && tip[1]==205);

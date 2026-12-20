@@ -37,10 +37,13 @@ absent from all the files supplied by the user. Original PC-only widgets also
 remain in the manifest and are not given replacement art.
 
 `--extra-texture ORIGINAL_NAME` converts original textures that menu controller
-code assigns at runtime. The three-menu conversion below includes the six
-original `UIMain::Setup` icons: Career, Challenge Series, Quick Race, Customize,
-Profile Manager and Options. The converter does not assign these to dynamic
-widgets or claim to implement that controller.
+code assigns at runtime. The initial three-menu conversion below includes six
+requested original frontend textures. A later original Setup check found that
+its CAR_SELECT request is OPTION_MASTER artwork, not the actual My Cars option:
+that option uses **MAIN_ICON_CUSTOMIZE_CAR**, key `b0c46023`, which needs an
+additional conversion. See `frontend-menu-controller.md` for the verified
+controller bindings. The converter itself does not assign menu roles or claim
+to implement a controller.
 
 ## NFR1 file contract
 
@@ -83,7 +86,7 @@ retains request bindings and explicit unresolved reasons for conversion callers.
 | Conversion | Original FNGs | NFR files | NFR bytes | Compared source texels |
 | --- | ---: | ---: | ---: | ---: |
 | All inventory packages | 99 | 121 | 4,530,304 | 1,128,704 |
-| MainMenu, MainMenu_Sub, MW_LS_Splash plus six original menu icons | 3 | 29 | 2,948,224 | 736,128 |
+| MainMenu, MainMenu_Sub, MW_LS_Splash plus six requested frontend textures | 3 | 29 | 2,948,224 | 736,128 |
 
 All converted texels compare exactly, including all RGBA channels. There are
 zero resized textures and zero generated replacement assets. The independent
@@ -95,8 +98,9 @@ to converted textures. The unresolved requests are 92 dynamic placeholders,
 296 absent from the three-source lookup, and 11 non-image/font requests. These
 are request counts across packages, not counts of unique missing textures.
 The three-menu manifest has 54 original requests, 42 converted bindings, three
-dynamic placeholders and nine unresolved requests; all six extra original menu
-icon textures resolve.
+dynamic placeholders and nine unresolved requests; all six explicitly requested
+extra original textures resolve. This does not establish that all dynamic
+controller texture dependencies were requested or assigned their correct roles.
 
 Private directories:
 

@@ -46,6 +46,7 @@ typedef struct {
     uint16_t original_fov_turn;
     int32_t original_view_state;
     uint32_t original_context_flags;
+    bool handheld_lod; /* Match scenery detail to the 240-line driving view. */
 } StreamedWorldView;
 typedef struct {
     uint32_t region,source_sections,visible_instances,draw_runs,triangles;

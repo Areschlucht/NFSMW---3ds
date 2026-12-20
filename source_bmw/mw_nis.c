@@ -115,6 +115,9 @@ static bool sample(const MwNisPack *p,const MwNisTrack *t,float seconds,bool nor
     if(!(last>first))return false;
     float u=(time-first)/(last-first);if(u<0)u=0;if(u>1)u=1;
     float eye[3],target[3];MwNisCamera sample={.key_index=index,.eye_mode=r[4],.target_mode=r[5],.finished=normalized?seconds>=1:seconds>=t->duration};
+    sample.constrain_world=r[7]!=0;
+    sample.near_clip=fmaf(real(r+96),u,real(r+92)*(1-u));
+    if(!isfinite(sample.near_clip)||sample.near_clip<=0)return false;
     memcpy(sample.flags,r,4);
     memcpy(sample.reference_flags,r+8,4);
     if(providers){

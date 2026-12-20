@@ -12,6 +12,13 @@ static void duration(DriveState *car,DriveInput input,float seconds,float fps)
 
 int main(void)
 {
+    for(int dx=0;dx<=200;dx++){
+        float axis=drive_pad_axis(dx);
+        assert(axis==-drive_pad_axis(-dx));
+        assert(axis==(dx<=15?0:dx>=156?1:dx/156.f));
+    }
+    assert(drive_pad_axis(78)==.5f);
+    assert(drive_pad_axis(0)==0);
     DriveState car;drive_reset(&car,0,0,0);
     for (unsigned i=0;i<120;++i) assert(drive_step(&car,(DriveInput){0},1.0f/120));
     assert(car.speed==0 && car.x==0 && car.z==0);
