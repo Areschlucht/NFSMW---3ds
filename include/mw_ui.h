@@ -22,6 +22,7 @@ typedef struct MwUiAssets MwUiAssets;
 /* NUI2 converted-art pack; malformed input returns NULL. Source may be freed
    after decode. Assets own one bounded allocation; NULL uses built-in fallback. */
 MwUiAssets *mw_ui_assets_decode(const void *data,size_t bytes);
+void mw_ui_start_cue(const MwUiAssets *assets,unsigned value,unsigned char *canvas);
 void mw_ui_assets_free(MwUiAssets *assets);
 typedef struct {
     MwUiMode mode;

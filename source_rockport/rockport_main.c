@@ -1138,6 +1138,55 @@ static bool scripted_opening(void)
     MwCareerStage stage;
     return career_playing&&career.phase==MW_CAREER_RACING&&mw_career_stage(&career_pack,career.step,&stage)&&stage.flags!=0;
 }
+static C3D_Tex start_cues;
+static bool cues_ready;
+static bool prepare_start_cues(void)
+{
+    if(!C3D_TexInit(&start_cues,128,256,GPU_RGBA8))return false;
+    cues_ready=true;
+    unsigned char *dst=start_cues.data;
+    static const unsigned m[8]={0,1,4,5,16,17,20,21};
+    memset(dst,0,start_cues.size);
+    for(unsigned n=0;n<4;n++){
+        mw_ui_start_cue(ui_assets,n,ui_pixels);
+        int l=320,r=-1,t=240,b=-1;
+        for(int x=0;x<320;x++)for(int y=0;y<240;y++){
+            if(!ui_pixels[2*(x*240+239-y)])continue;
+            if(x<l)l=x;
+            if(x>r)r=x;
+            if(y<t)t=y;
+            if(y>b)b=y;
+        }
+        if(r<l||r-l>=126||b-t>=62)return false;
+        for(int x=l;x<=r;x++)for(int y=t;y<=b;y++){
+            unsigned u=x-l+(127-r+l)/2,v=n*64+y-t+(63-b+t)/2;
+            unsigned i=(((v/8)*16+u/8)*64+m[u&7]+2*m[v&7])*4;
+            dst[i]=(ui_pixels[2*(x*240+239-y)]&31)*255/31;
+            dst[i+1]=80;dst[i+2]=185;dst[i+3]=255;
+        }
+    }
+    C3D_TexFlush(&start_cues);
+    C3D_TexSetFilter(&start_cues,GPU_LINEAR,GPU_LINEAR);
+    return true;
+}
+static void draw_start_cue(C3D_RenderTarget *display)
+{
+    int n=playable_race.countdown.value;
+#ifdef NFS_STREAMED_WORLD
+    if(stream_blocked||!stream_has_frame)return;
+#endif
+    if(!cues_ready||!playable_race.source_countdown||n<0||n>3)return;
+    unsigned age=(uint32_t)(race_clock_us/250)-playable_race.countdown.second_tick;
+    if(n==0?(playable_race.phase!=MW_PLAYABLE_RUNNING||age>=3200):playable_race.phase!=MW_PLAYABLE_COUNTDOWN)return;
+    float scale=1.f+.35f*fmaxf(0,1-age/850.f);
+    Tex3DS_SubTexture sub={.width=128,.height=64,.left=0,.right=1,.top=1-n*.25f,.bottom=1-(n+1)*.25f};
+    C2D_Image image={.tex=&start_cues,.subtex=&sub};
+    C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
+    C2D_Prepare();C2D_SceneBegin(display);
+    C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
+    C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
+    C2D_DrawImageAt(image,200-64*scale,65-32*scale,0,NULL,scale,scale);C2D_Flush();
+}
 static bool initialize(void)
 {
     snprintf(error,sizeof(error),"GPU initialization failed");
@@ -1352,6 +1401,7 @@ static bool initialize(void)
     snprintf(error,sizeof(error),"Cannot initialize bottom-screen presentation");
     if (!C2D_Init(16)) return false;
     ui_gpu_ready=true;
+    if(!prepare_start_cues()&&cues_ready){C3D_TexDelete(&start_cues);cues_ready=false;}
 
     snprintf(error,sizeof(error),"Cannot load frontend-top.nut");
     frontend_art_bytes=read_file(ROOT "frontend-top.nut",&size);
@@ -1912,7 +1962,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
         int number=playable_race.countdown.value;
         snprintf(career_status,sizeof(career_status),"%d",number==4?3:number);ui.interaction_prompt=career_status;
     }else if(screen==DRIVE&&playable_race.phase==MW_PLAYABLE_RUNNING){
-        if(playable_race.source_countdown&&playable_race.countdown.value==0)ui.interaction_prompt="GO!";
+        if(playable_race.source_countdown&&playable_race.countdown.value==0&&(uint32_t)(race_clock_us/250)-playable_race.countdown.second_tick<3200)ui.interaction_prompt="GO!";
         else {snprintf(career_status,sizeof(career_status),"CHECKPOINT %u/%u  LAP %u/%u",(unsigned)race_session.progress.next,(unsigned)race_session.route.count,race_session.progress.lap,race_session.route.laps);ui.interaction_prompt=career_status;}
     }else if(screen==NIS)ui.interaction_prompt=nis_camera_ready?"START: SKIP CINEMATIC":"CINEMATIC BINDING UNAVAILABLE - START: SKIP";
     return ui;
@@ -2259,7 +2309,10 @@ static bool start_native_race(uint32_t event,bool opening,uintptr_t actor)
            !mw_playable_race_prepare_knockout(&playable_race,&race_session,&event_catalog,&params,&aliases,actor,1))return false;
     }else if(!mw_playable_race_prepare(&playable_race,&race_session,&event_catalog,event,&aliases,actor,1))return false;
     knockout_count=0;knockout_effects=0;knockout_effects_active=false;
-    char path[192];unsigned base=opening?16:race_base_bin;
+    /* The prologue crosses closed districts. Use the event-specific
+       open-city snapshot for scenery AND collision. Leave the saved
+       Career bin intact for restore_race_base and free roam. */
+    char path[192];unsigned base=opening?1:race_base_bin;
     if(base<1||base>16){(void)mw_playable_race_cancel(&playable_race);return false;}
     snprintf(path,sizeof(path),ROOT "race-state/bin%u/%08lx.nws",base,(unsigned long)event);
     if(!switch_world_snapshot(path,event,base)){(void)mw_playable_race_cancel(&playable_race);return false;}
@@ -3517,6 +3570,7 @@ int main(void)
                     update.finished=result.player_finished;knocked_out=result.player_knocked_out;
                 }else if(advance_drive){frontend_notice="RACE PROGRESS COULD NOT BE ADMITTED";snprintf(error,sizeof(error),"%s",frontend_notice);stream_blocked=true;ui_changed=true;}
             }else progressed=mw_playable_race_source_update(&playable_race,(uintptr_t)&car,p,elapsed,(uint32_t)(race_clock_us/250),true,&update);
+            if(progressed&&(update.started||update.countdown.number_present))ui_changed=true;
             if(progressed&&(update.finished||knocked_out)&&!scripted_opening()){
                 race_finish_position=0;
                 frontend_notice=NULL;
@@ -3692,6 +3746,7 @@ int main(void)
                 render(render_screen,&car,height,rotation,display_motion,0,&pose);target=display;
                 bool shown=mw_visual_treatment_apply(&visual_treatment,&visual_scene_texture,display);
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                if(shown&&render_screen==DRIVE)draw_start_cue(display);
                 present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
@@ -3728,6 +3783,7 @@ int main(void)
 #endif
                 }
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
+                if(shown&&render_screen==DRIVE)draw_start_cue(display);
                 present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
@@ -3773,6 +3829,7 @@ int main(void)
     if(gpu_ready){
 
         if(frontend_texture_ready)C3D_TexDelete(&frontend_texture);
+        if(cues_ready)C3D_TexDelete(&start_cues);
         if(frontend_logo_ready)C3D_TexDelete(&frontend_logo_texture);
         if(ui_gpu_ready)C2D_Fini();
         C3D_Fini();

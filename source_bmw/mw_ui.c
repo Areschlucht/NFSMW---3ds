@@ -185,6 +185,14 @@ static void text(UiCanvas *c,int x,int y,const char *s,unsigned scale,unsigned c
             if (columns[a]&(1u<<b)) rect(fb,x+(int)(a*scale),y+(int)(b*scale),(int)scale,(int)scale,color);
     }
 }
+/* White coverage mask from the same font as the driving HUD. */
+void mw_ui_start_cue(const MwUiAssets *assets,unsigned value,unsigned char *canvas)
+{
+    static const char *labels[]={"GO!","1","2","3"};
+    memset(canvas,0,MW_UI_BYTES);
+    UiCanvas c={canvas,assets,false};
+    if(value<4)text(&c,16,16,labels[value],4,0xffff);
+}
 static void title_text(UiCanvas *c,int x,int y,const char *s,unsigned scale,unsigned color)
 {
     c->title=c->assets!=NULL;text(c,x,y,s,scale,color);c->title=false;
