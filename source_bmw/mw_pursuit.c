@@ -1,3 +1,4 @@
+#include "mw_ai_pedals.h"
 #include "mw_pursuit.h"
 #include "mw_playable_race.h"
 #include <math.h>
@@ -132,7 +133,7 @@ bool mw_pursuit_step(MwPursuit *s,const DriveState *player,float player_height,f
    float wanted=fminf(next.tuning.top_speed,fmaxf(0,player->speed)+next.tuning.closing_speed);
    wanted*=fmaxf(.2f,1-fminf(fabsf(angle),1.3f)*.6f);
    if(c->trail_serial+1>=next.trail_total&&distance<next.tuning.follow_distance*2)wanted=fmaxf(0,player->speed-2);
-   input.throttle=c->motion.speed<wanted?1:0;input.brake=clamp((c->motion.speed-wanted)*.1f,0,1);
+   if(!mw_ai_forward_pedals(&input,wanted,c->motion.speed))return false;
   }
   DriveState previous=c->motion;float old_height=c->height;
   if(work)work->drive_calls++;

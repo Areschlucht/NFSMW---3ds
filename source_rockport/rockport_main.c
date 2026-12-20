@@ -402,8 +402,8 @@ static unsigned char map_rgb[152*128*3];
 /* Rasterize off-screen. The displayed bottom buffer must never be cleared or
    repainted during LCD scanout, even when HUD updates are throttled. */
 static unsigned char ui_pixels[MW_UI_BYTES];
-static bool ui_pending,ui_gpu_ready,ui_texture_ready;
-static C3D_Tex ui_texture,frontend_texture;
+static bool ui_pending,ui_gpu_ready;
+static C3D_Tex frontend_texture;
 static C3D_Tex frontend_logo_texture;
 static bool frontend_logo_ready;
 static MwFrontendTop frontend_art;
@@ -411,9 +411,6 @@ static unsigned char *frontend_art_bytes;
 static unsigned char frontend_pixels[MW_FRONTEND_TOP_BYTES];
 static bool frontend_pending,frontend_texture_ready;
 static Tex3DS_SubTexture frontend_subtexture={.width=400,.height=240,.left=0,.top=1,.right=400.f/512,.bottom=1-240.f/256};
-static Tex3DS_SubTexture ui_subtexture={.width=320,.height=240,
-    .left=0,.top=1,.right=320.f/512,.bottom=1-240.f/256};
-static C3D_RenderTarget *ui_target;
 static C3D_RenderTarget *target;
 static DVLB_s *shader,*world_shader;
 static shaderProgram_s program,world_program;
@@ -1091,7 +1088,7 @@ static int opening_actor_drive(void *context,DriveState *car,float *height,Drive
 {
     /* The same admitted world collision/ground service as the player. Never
        substitute unchecked kinematic motion when a source section is absent. */
-    return streamed_drive_step(context,car,height,input,dt);
+    return streamed_patrol_step(context,car,height,input,dt);
 }
 #endif
 static void stop_game_audio(void)
@@ -1354,11 +1351,8 @@ static bool initialize(void)
 #endif
     snprintf(error,sizeof(error),"Cannot initialize bottom-screen presentation");
     if (!C2D_Init(16)) return false;
-    ui_gpu_ready=true;ui_target=C2D_CreateScreenTarget(GFX_BOTTOM,GFX_LEFT);
-    if (!ui_target || !C3D_TexInit(&ui_texture,MW_UI_TEXTURE_WIDTH,MW_UI_TEXTURE_HEIGHT,GPU_RGBA8)) return false;
-    ui_texture_ready=true;
-    C3D_TexSetFilter(&ui_texture,GPU_NEAREST,GPU_NEAREST);
-    C3D_TexSetWrap(&ui_texture,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
+    ui_gpu_ready=true;
+
     snprintf(error,sizeof(error),"Cannot load frontend-top.nut");
     frontend_art_bytes=read_file(ROOT "frontend-top.nut",&size);
     if(!frontend_art_bytes||!mw_frontend_top_open(&frontend_art,frontend_art_bytes,size)||!C3D_TexInit(&frontend_texture,512,256,GPU_RGBA8))return false;
@@ -1840,7 +1834,7 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
     StreamedWorldView view={.up_viewer={camera_up[0],camera_up[1],camera_up[2]},
         .vertical_fov_radians=C3D_AngleFromDegrees(chase.fov),.aspect=C3D_AspectRatioTop,
         .near_world=cinematic&&nis_camera_ready?nis_near:.15f,
-        .far_world=cinematic?DRIVE_FAR_WORLD:250.f,.handheld_lod=!cinematic,
+        .far_world=cinematic?DRIVE_FAR_WORLD:205.f,.handheld_lod=!cinematic,
         .original_fov_turn=(uint16_t)lroundf(chase.fov*(65536.0f/360.0f)),
         .original_context_flags=world_state.context};
     float length=0;
@@ -2014,14 +2008,9 @@ static void draw_ui(const MwUiModel *ui,const DriveState *car)
 }
 static void upload_ui(void)
 {
-    if (!ui_pending&&!frontend_pending) return;
-    /* Called outside a frame: never modify the texture while a previous UI
-       draw reads it. Both LCD swaps now belong to the GPU completion queue. */
+    if (!frontend_pending) return;
     C3D_FrameSync();
     if(frontend_pending&&frontend_texture_ready&&mw_frontend_top_pack(frontend_texture.data,frontend_texture.size,frontend_pixels,sizeof(frontend_pixels))){C3D_TexFlush(&frontend_texture);frontend_pending=false;}
-    if (!ui_pending) return;
-    if (!mw_ui_texture_pack(ui_texture.data,ui_texture.size,ui_pixels,sizeof(ui_pixels))) return;
-    C3D_TexFlush(&ui_texture);ui_pending=false;
 }
 /* A pending scene needs a streamed world before it can bind its actors.
  * Keep actual loading failures visible and skippable. */
@@ -2044,30 +2033,22 @@ static bool cinematic_fullscreen(Screen screen)
 }
 static void present_ui(Screen screen)
 {
-    if (!ui_texture_ready||!ui_gpu_ready) return;
-    /* Present the cached HUD every frame so both LCD buffers receive the same
-       complete image. CPU rasterization and texture uploads remain throttled.
-       C2D screen targets include a depth buffer. Never let uninitialized or
-       previously written depth mask portions of the complete HUD image. */
-    C3D_RenderTargetClear(ui_target,C3D_CLEAR_ALL,0x000000ff,0);
-    /* Full-screen treatment uses all combiners and fragment lighting. The HUD
-       owns an independent neutral pipeline on the other LCD. */
-    C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
+    /* mw_ui_render already produces column-major RGB565. Only swap the
+       lower LCD after writing a complete frame. Citro3D owns only the top. */
+    static bool blank,initialized;
+    bool hide=false;
     if(cinematic_fullscreen(screen)||(screen==MENU&&
        ((frontend_page==FE_TITLE&&original_title_enabled)||(frontend_page!=FE_MAIN&&original_menu_active(screen))))){
-        /* These pages now have their original UI on the top display.
-         * Present black to both bottom buffers rather than a second menu.
-         * Keep the GPU-owned swap path used by every other page. */
-        C3D_FrameDrawOn(ui_target);return;
+        hide=true;
     }
-    C2D_Prepare();C2D_SceneBegin(ui_target);
-    /* This is one opaque full-screen image, with no depth layering or alpha
-       rejection. Do not inherit either test from the car/world passes. */
-    C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
-    C3D_AlphaTest(false,GPU_ALWAYS,0);
-    C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
-    C2D_Image image={.tex=&ui_texture,.subtex=&ui_subtexture};
-    C2D_DrawImageAt(image,0,0,0,NULL,1,1);C2D_Flush();
+    if(initialized&&hide==blank&&(hide||!ui_pending))return;
+    u8 *back=gfxGetFramebuffer(GFX_BOTTOM,GFX_LEFT,NULL,NULL);
+    if(!back)return;
+    if(hide)memset(back,0,MW_UI_BYTES);
+    else memcpy(back,ui_pixels,MW_UI_BYTES);
+    GSPGPU_FlushDataCache(back,MW_UI_BYTES);
+    gfxScreenSwapBuffers(GFX_BOTTOM,false);
+    initialized=true;blank=hide;ui_pending=false;
 }
 static void reset_player_camera(const DriveState *car,float height)
 {
@@ -2758,7 +2739,7 @@ int main(void)
     RoadPose pose={.height=height,.normal={0,1,0}};
     MwUiPanel panel=MW_UI_NAVIGATION;
     if (ok) {
-        gfxSetScreenFormat(GFX_BOTTOM,GSP_BGR8_OES);
+        gfxSetScreenFormat(GFX_BOTTOM,GSP_RGB565_OES);
         gfxSetDoubleBuffering(GFX_BOTTOM,true);
         MwUiModel ui=ui_model(screen,selected,&car,height,edge,panel,0);draw_ui(&ui,&car);
     }
@@ -3790,7 +3771,7 @@ int main(void)
     free_mesh(&pending_body);free_mesh(&world);free_mesh(&body);
     wheel_rig_free(&traffic_rig);wheel_rig_free(&wheel_rig);
     if(gpu_ready){
-        if(ui_texture_ready)C3D_TexDelete(&ui_texture);
+
         if(frontend_texture_ready)C3D_TexDelete(&frontend_texture);
         if(frontend_logo_ready)C3D_TexDelete(&frontend_logo_texture);
         if(ui_gpu_ready)C2D_Fini();

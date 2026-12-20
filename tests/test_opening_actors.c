@@ -175,8 +175,21 @@ int main(int argc,char **argv)
         assert(!actors.prepared&&!actors.running&&!actors.race.count);
         assert(!mw_opening_actors_rank(&actors,&progress,source,&rank));
     }
+    /* NRO3 includes later career races beyond the opening fixtures.
+       Account for their templates separately from simulated opening events. */
+    unsigned later=0;
+    for(unsigned i=0;i<pack.event_count;i++){
+        const unsigned char *r=pack.data+pack.events_at+i*16;
+        uint32_t key=r[0]|((uint32_t)r[1]<<8)|((uint32_t)r[2]<<16)|((uint32_t)r[3]<<24);
+        bool opening=false;
+        for(unsigned j=0;j<sizeof events/sizeof *events;j++)if(events[j]==key)opening=true;
+        if(opening)continue;
+        MwRaceAISpec spec;
+        assert(mw_race_ai_template_spec(&pack,key,0,&spec));
+        later++;
+    }
+    assert(event_count+later==pack.event_count);
     for(unsigned i=0;i<4;i++)free(data[i]);
-    assert(event_count==pack.event_count);
     printf("Source actors: %u events, %u first admitted ticks, source identities, model/trigger guards, bounded30Hz clocks, pause/relocation and failed-motion result rejection passed.\n",event_count,ticks);
     return 0;
 }

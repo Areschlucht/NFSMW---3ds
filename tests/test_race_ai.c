@@ -36,8 +36,8 @@ int main(int argc,char **argv){
  }
  assert(actual_count==7&&explicit_count==4);
  unsigned char *bad=malloc(a);assert(bad);memcpy(bad,pack_bytes,a);bad[a-1]^=1;MwRaceAIPack old=pack;assert(!mw_race_ai_pack_open(&pack,bad,a)&&!memcmp(&pack,&old,sizeof pack));
- const unsigned corrupt[]={16,20,24,28,32,64,96,128,132,136,140,220,228,248,656};
- for(unsigned i=0;i<sizeof corrupt/sizeof *corrupt;i++){memcpy(bad,pack_bytes,a);bad[corrupt[i]]^=1;put(bad+12,crc(bad+16,a-16));assert(!mw_race_ai_pack_open(&pack,bad,a));assert(!memcmp(&pack,&old,sizeof pack));}
+ const unsigned corrupt[]={16,20,24,28,32,64,96,132,136,140,pack.actors_at+40,pack.actors_at+63,pack.strings_at};
+ for(unsigned i=0;i<sizeof corrupt/sizeof *corrupt;i++){memcpy(bad,pack_bytes,a);if(corrupt[i]==136)memset(bad+136,0,4);else bad[corrupt[i]]^=1;put(bad+12,crc(bad+16,a-16));assert(!mw_race_ai_pack_open(&pack,bad,a));assert(!memcmp(&pack,&old,sizeof pack));}
  assert(!mw_race_ai_pack_open(&pack,pack_bytes,a-1));free(bad);
  free(pack_bytes);free(catalog_bytes);free(road_bytes);puts("Five source-event plans, seven actual models/spawns, bounded native steps, rollback/pause and honest ranking passed.");return 0;
 }

@@ -1,3 +1,4 @@
+#include "mw_ai_pedals.h"
 #include "mw_race_ai.h"
 #include "mw_playable_race.h"
 #include <math.h>
@@ -219,7 +220,19 @@ bool mw_race_ai_step(MwRaceAI *s,float seconds,MwRaceAIDrive drive,void *ctx,MwR
         while(a->path_cursor+1<a->path_count&&checked++<32){
             if(work)work->guide_checks++;
             float threshold=fminf(s->tuning.lookahead,s->tuning.arrival_radius+fabsf(a->motion.speed)*.15f);
-            if(distance2(current,s->paths[i][a->path_cursor].position)>threshold*threshold)break;
+            const float *point=s->paths[i][a->path_cursor].position;
+            if(distance2(current,point)>threshold*threshold){
+                /* A wide corner can miss the steering radius. Advance only
+                   along the outgoing segment, never across a nearby switchback.
+                   Race gates are still checked separately by progress_motion. */
+                const float *end=s->paths[i][a->path_cursor+1].position;
+                float ux=end[0]-point[0],uz=end[2]-point[2],len2=ux*ux+uz*uz;
+                float x=current[0]-point[0],z=current[2]-point[2];
+                float along=x*ux+z*uz,cross=x*uz-z*ux;
+                if(len2<.001f||along<=0||along>len2||
+                   cross*cross>len2*s->tuning.lookahead*s->tuning.lookahead||
+                   fabsf(current[1]-point[1])>5.f)break;
+            }
             a->path_cursor++;
         }
         const float *target=s->paths[i][a->path_cursor].position;float dx=target[0]-a->motion.x,dz=target[2]-a->motion.z;
@@ -228,7 +241,8 @@ bool mw_race_ai_step(MwRaceAI *s,float seconds,MwRaceAIDrive drive,void *ctx,MwR
         /* A native tight-turn recovery policy. The provisional physical
            controller cannot pivot at cruise speed around a missed point. */
         if(fabsf(error)>1)target_speed=fminf(target_speed,s->tuning.corner_speed*.3f);
-        DriveInput input={.throttle=a->motion.speed<target_speed?1.f:0.f,.brake=a->motion.speed>target_speed+1?1.f:0.f,.steering=clamp(error*s->tuning.steering_gain,-1,1)};
+        DriveInput input={.steering=clamp(error*s->tuning.steering_gain,-1,1)};
+        if(!mw_ai_forward_pedals(&input,target_speed,a->motion.speed))return false;
         float before[3]={a->motion.x+s->origin[0],-(a->motion.z+s->origin[2]),a->height+s->origin[1]};
         int result=drive(ctx,&a->motion,&a->height,input,seconds);if(work)work->drive_calls++;if(result<0||!finite3((float[3]){a->motion.x,a->height,a->motion.z}))return false;
         if(!result){a->blocked++;if(work)work->blocked_steps++;}else a->blocked=0;
