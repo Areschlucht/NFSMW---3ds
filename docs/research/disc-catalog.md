@@ -28,3 +28,34 @@ runtime.csv checks the 4,603 staged manifest files. Conversions can combine
 or split sources. This is not a one-to-one mapping or evidence that gameplay
 uses every staged asset. For each feature trace the source record through the
 converter to the runtime consumer and test it in-game.
+
+## Nested records
+
+After the first pass, run the following in the same workspace. The HUFF
+reference requires the pinned decoder and Unicorn in the toolchain directory.
+
+```sh
+PYTHONPATH=../toolchains/python-deps python3 tools/catalog_nested.py ../attachments ../port-research /tmp/disc-index
+```
+
+Join tables by zdir_offset (byte offset in ZDIR.BIN). In coverage.csv the
+container field includes three additional BUN/LZC counterpart path candidates.
+Names beginning with # are unresolved hashes. uploads.csv lists available
+uploads and the internal files in whole-game-metadata.zip. The five early
+Part01 through Part05 ZIPs were unavailable for inspection. All 47 later
+archive parts are present and match the original part manifests.
+
+In chunks.csv each @ offset is relative to the parent buffer. A decoded
+step changes the coordinate system. Chunk rows are structural records,
+not individual files. Leaf payloads are not necessarily decoded. Opaque means
+the reader could not classify the structure. Empty means the directory
+listed zero bytes. Specialized formats require their own reader.
+
+ui-packages.csv lists 291 occurrences of 155 distinct FEng packages.
+References are strings found in the package, not proof of active use.
+sections.csv covers 997 Rockport stream sections. music-segments.csv
+records segment boundaries for five MPF/MUS pairs. These are not song counts.
+bank-streams.csv joins the existing decoded sound bank inventory by source
+hash and ZDIR offset, and checks each decoded WAV hash. Its checksums refer
+to decoded WAVs. Runtime files are a separate inventory. No runtime or
+hardware behavior is verified by this scan.
