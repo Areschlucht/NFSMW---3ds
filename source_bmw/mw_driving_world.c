@@ -350,13 +350,14 @@ int mw_driving_world_open(MwDrivingWorld **out,const MwDrivingWorldConfig *confi
     if(mw_driving_world_surfaces_open(config->surfaces.data,config->surfaces.bytes,w->surfaces,
         MW_DRIVING_SESSION_SURFACES,&w->surface_count,&w->unknown_key)<0){result=MW_DRIVING_WORLD_INVALID;goto error;}
     for(size_t i=0;i<w->surface_count;i++)w->wheel_surfaces[i]=w->surfaces[i].wheel;
-    w->grid_bytes=malloc(config->grid.bytes);w->grid_offsets=malloc(65536*sizeof(w->grid_offsets[0]));
+    if(!config->borrow_grid)w->grid_bytes=malloc(config->grid.bytes);
+    w->grid_offsets=malloc(65536*sizeof(w->grid_offsets[0]));
     w->instances=calloc(config->limits.instances,sizeof(w->instances[0]));
     w->scratch=calloc(config->limits.instances,sizeof(w->scratch[0]));
     w->lookup_slots=calloc(config->limits.instances,sizeof(w->lookup_slots[0]));
-    if(!w->grid_bytes||!w->grid_offsets||!w->instances||!w->scratch||!w->lookup_slots)goto error;
-    memcpy(w->grid_bytes,config->grid.data,config->grid.bytes);
-    if(mw_world_grid_open(w->grid_bytes,config->grid.bytes,w->grid_offsets,65536,&w->grid)<0){result=MW_DRIVING_WORLD_INVALID;goto error;}
+    if((!config->borrow_grid&&!w->grid_bytes)||!w->grid_offsets||!w->instances||!w->scratch||!w->lookup_slots)goto error;
+    if(!config->borrow_grid)memcpy(w->grid_bytes,config->grid.data,config->grid.bytes);
+    if(mw_world_grid_open(config->borrow_grid?config->grid.data:w->grid_bytes,config->grid.bytes,w->grid_offsets,65536,&w->grid)<0){result=MW_DRIVING_WORLD_INVALID;goto error;}
     for(size_t i=0;i<(size_t)w->grid.rows*w->grid.columns;i++){
         uint32_t at=w->grid.node_offsets[i];
         if(at!=UINT32_MAX&&(be32(w->grid.data+at)||w->grid.data[at+10])){result=MW_DRIVING_WORLD_UNSUPPORTED;goto error;}

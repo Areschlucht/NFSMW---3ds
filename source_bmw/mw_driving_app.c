@@ -233,9 +233,14 @@ bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const f
     if(!a||a->in_advance||a->batch_bound||!position||!forward||!isfinite(time)||time<0)return false;
     MwDrivingWorld *world=NULL;
     MwDrivingWorldConfig config={.collision=a->config.collision,.activation=a->config.activation,
-        .grid=a->grid,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
+        .grid=a->grid,.borrow_grid=true,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
         .limits=a->config.limits,.entity_id=a->config.entity_id,.publish=publish,.publish_context=a};
-    if(mw_driving_world_open(&world,&config))return error(a,"Original static world admission refused");
+    int status=mw_driving_world_open(&world,&config);
+    if(status){
+        snprintf(a->error,sizeof(a->error),"Static world %d (%s)",status,
+            status==MW_DRIVING_WORLD_BUDGET?"memory budget":"setup failed");
+        return false;
+    }
     MwOriginalRigidBody body;MwVehicleBodyInitialization initialization;
     MwPhysicsTransmissionEngineStepState engine;
     if(!reset_body(a,world,position,forward,&body,&initialization)||!mw_driving_backend_engine_construct(&a->backend,&engine)){
@@ -323,7 +328,7 @@ bool mw_driving_app_clone_reset(void *context,const float position[3],const floa
     MwDrivingApp *a=context;if(!a||!body||!initialization||a->in_advance)return false;
     MwDrivingWorld *world=NULL;
     MwDrivingWorldConfig config={.collision=a->config.collision,.activation=a->config.activation,
-        .grid=a->grid,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
+        .grid=a->grid,.borrow_grid=true,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
         .limits=a->config.limits,.entity_id=a->config.entity_id,.publish=publish,.publish_context=a};
     if(mw_driving_world_open(&world,&config))return false;
     MwOriginalRigidBody b;MwVehicleBodyInitialization initial;
@@ -344,7 +349,7 @@ static bool ensure_world(MwDrivingApp *a){
     if(!a||a->in_advance)return false;
     if(!a->world){
         MwDrivingWorldConfig config={.collision=a->config.collision,.activation=a->config.activation,
-            .grid=a->grid,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
+            .grid=a->grid,.borrow_grid=true,.surfaces=a->surfaces,.backend=&a->backend,.spec=a->spec,
             .limits=a->config.limits,.entity_id=a->config.entity_id,.publish=publish,.publish_context=a};
         if(mw_driving_world_open(&a->world,&config))return false;
     }

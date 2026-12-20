@@ -41,6 +41,8 @@ typedef struct {
     void (*publish)(void *,const MwBodyWorldEvent *,size_t,
         const MwVehicleRuntimeState *,const MwVehicleRuntimeOutput *);
     void *publish_context;
+    /* Caller keeps the immutable grid alive until world_close. */
+    bool borrow_grid;
 } MwDrivingWorldConfig;
 typedef struct {
     MwDrivingWorldStatus status;
