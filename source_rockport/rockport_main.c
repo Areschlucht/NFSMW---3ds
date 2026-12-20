@@ -1838,7 +1838,8 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
 {
     StreamedWorldView view={.up_viewer={camera_up[0],camera_up[1],camera_up[2]},
         .vertical_fov_radians=C3D_AngleFromDegrees(chase.fov),.aspect=C3D_AspectRatioTop,
-        .near_world=cinematic&&nis_camera_ready?nis_near:.15f,.far_world=DRIVE_FAR_WORLD,
+        .near_world=cinematic&&nis_camera_ready?nis_near:.15f,
+        .far_world=cinematic?DRIVE_FAR_WORLD:250.f,.handheld_lod=!cinematic,
         .original_fov_turn=(uint16_t)lroundf(chase.fov*(65536.0f/360.0f)),
         .original_context_flags=world_state.context};
     float length=0;

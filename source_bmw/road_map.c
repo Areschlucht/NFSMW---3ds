@@ -171,10 +171,11 @@ bool live_map_render(const LiveMap *m,const RoadWorld *world,const DriveState *c
     memset(rgb,0,152*128*3);
     /* Each 128-unit square is stored as a 64 by 128 GameCube texture. */
     for(int y=-64;y<64;y++)for(int x=-64;x<64;x++){
-        int col=(int)floorf((cx+scale*(r*x-f*y))*.5f);
-        int row=(int)floorf(cy+scale*(f*x+r*y));
-        if((unsigned)col<512&&(unsigned)row<1024){
-            unsigned index=m->atlas[row*512+col];
+        /* Within the nonnegative atlas, truncation is floor. Check first
+           so a negative fractional coordinate never bleeds into row zero. */
+        float col=(cx+scale*(r*x-f*y))*.5f,row=cy+scale*(f*x+r*y);
+        if(col>=0&&col<512&&row>=0&&row<1024){
+            unsigned index=m->atlas[(unsigned)row*512+(unsigned)col];
             memcpy(rgb+((y+64)*152+x+76)*3,m->palette+3*index,3);
         }
     }

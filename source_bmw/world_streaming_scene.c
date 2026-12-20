@@ -8,9 +8,13 @@ static int16_t s16(const uint8_t *p){uint16_t value=u16(p);int16_t result;memcpy
 static uint32_t u32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static float f32(const uint8_t *p){uint32_t value=u32(p);float result;memcpy(&result,&value,4);return result;}
 static uint32_t align4(uint32_t value){return (value+3)&~3u;}
+#include "mw_scene_crc.inc"
 static uint32_t crc(const uint8_t *p,size_t count,size_t checksum_field){
     uint32_t value=0xffffffff;
-    for(size_t i=0;i<count;i++){value^=i>=checksum_field&&i<checksum_field+4?0:p[i];for(unsigned b=0;b<8;b++)value=(value>>1)^((0-(value&1))&0xedb88320);}
+    for(size_t i=0;i<count;i++){
+        uint8_t byte=i>=checksum_field&&i<checksum_field+4?0:p[i];
+        value=(value>>8)^crc_table[(value^byte)&255u];
+    }
     return ~value;
 }
 WorldStreamingSceneResult world_streaming_scene_model_open(const void *bytes,size_t size,WorldStreamingSceneModel *out){

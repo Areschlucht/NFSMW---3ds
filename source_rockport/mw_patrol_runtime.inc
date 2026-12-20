@@ -88,7 +88,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     StreamedDriveSurface surface={&collision_world,&road};
     MwPursuitCar previous[MW_PATROL_TOTAL];memcpy(previous,patrol.cars.actors,sizeof(previous));
     if(!mw_patrol_cars_step(&patrol.cars,&traffic_world,road.origin,car,*height,dt,chasing,
-         chasing&&(index>=2||patrol.elapsed>=30),opening_actor_drive,&surface))return;
+         chasing&&(index>=2||patrol.elapsed>=30),streamed_patrol_step,&surface))return;
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
         const MwPursuitCar *cop=patrol.cars.actors+i;
         if(!cop->active||!previous[i].active){

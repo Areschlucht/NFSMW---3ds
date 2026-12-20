@@ -30,6 +30,10 @@ int main(int argc,char **argv)
     float before=car.x;
     assert(streamed_drive_step(&surface,&car,&height,(DriveInput){0},.01f)==0);
     assert(car.x==before && car.speed==0);
+    /* A combined patrol sweep must still stop at the thin wall. */
+    drive_reset(&car,-3.15f,0,1.57079632679f);car.speed=10;height=0;
+    assert(streamed_patrol_step(&surface,&car,&height,(DriveInput){0},.066f)==0);
+    assert(car.x < -3 && car.speed==0);
     collision.ready=0;
     assert(streamed_drive_step(&surface,&car,&height,(DriveInput){0},.01f)<0);
     world_collision_runtime_close(&collision);

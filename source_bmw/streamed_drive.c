@@ -24,13 +24,18 @@ bool streamed_drive_surface(const void *context,float x,float z,float reference,
     }
     *height=position[1];return true;
 }
-int streamed_drive_step(const StreamedDriveSurface *surface,DriveState *car,float *height,DriveInput input,float seconds)
+static int advance(const StreamedDriveSurface *surface,DriveState *car,float *height,DriveInput input,float seconds,bool patrol)
 {
     if(!surface||!surface->road||!surface->collision||!surface->collision->ready||!car||!height||!isfinite(*height)||!isfinite(seconds)||seconds<=0||seconds>.1f)return WORLD_COLLISION_INVALID;
     unsigned steps=(unsigned)ceilf(seconds*120);
+    DriveState next=*car;
     for(unsigned i=0;i<steps;i++){
-        DriveState next=*car;if(!drive_step(&next,input,seconds/steps))return WORLD_COLLISION_INVALID;
+        if(!drive_step(&next,input,seconds/steps))return WORLD_COLLISION_INVALID;
         if(next.x==car->x && next.z==car->z){*car=next;continue;}
+        /* Integrate at the same rate. For patrols, sweep the entire short
+           span once instead of rescanning all loaded walls at 120 Hz. */
+        float dx=next.x-car->x,dz=next.z-car->z;
+        if(patrol&&i+1<steps&&(i+1)%4&&dx*dx+dz*dz<.5625f)continue;
         float start_view[3]={car->x,*height+.65f,car->z},end_view[3]={next.x,*height+.65f,next.z},a[3],b[3];
         world_collision_viewer_to_native(start_view,surface->road->origin,a);world_collision_viewer_to_native(end_view,surface->road->origin,b);
         WorldCollisionContact hit;int wall=world_collision_runtime_wall(surface->collision,a,b,0,&hit);
@@ -42,4 +47,13 @@ int streamed_drive_step(const StreamedDriveSurface *surface,DriveState *car,floa
         *car=next;*height=y;
     }
     return 1;
+}
+
+int streamed_drive_step(const StreamedDriveSurface *s,DriveState *car,float *height,DriveInput input,float seconds)
+{
+    return advance(s,car,height,input,seconds,false);
+}
+int streamed_patrol_step(void *context,DriveState *car,float *height,DriveInput input,float seconds)
+{
+    return advance(context,car,height,input,seconds,true);
 }

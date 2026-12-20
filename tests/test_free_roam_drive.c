@@ -39,7 +39,7 @@ int main(int argc,char **argv)
     float height=road.spawn[1];ChaseCamera camera;assert(chase_reset(&camera,&car,height));
     StreamedDriveSurface surface={&collision,&road};float distance=0;unsigned blocked=0,max_runs=0,max_tris=0;
     for(unsigned frame=0;frame<600;frame++) {
-        StreamedWorldView view={.aspect=400.f/240,.near_world=.15f,.far_world=700,.up_viewer={0,1,0},
+        StreamedWorldView view={.aspect=400.f/240,.near_world=.15f,.far_world=250,.handheld_lod=true,.up_viewer={0,1,0},
             .vertical_fov_radians=camera.fov*.01745329252f,.original_fov_turn=(uint16_t)lroundf(camera.fov*(65536.f/360)),.original_context_flags=state.context};
         float length=0;
         for(unsigned a=0;a<3;a++){view.camera_viewer[a]=(double)camera.eye[a]+road.origin[a];view.forward_viewer[a]=camera.target[a]-camera.eye[a];length+=view.forward_viewer[a]*view.forward_viewer[a];}
