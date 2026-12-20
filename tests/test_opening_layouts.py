@@ -20,14 +20,17 @@ def verify(root):
         return int.from_bytes(raw[128:640], "little")
 
     city = mask("exploration.nws", 1)
-    restricted = mask("career-worlds/career-bin16.nws", 16)
-    assert city != restricted
-    for event in (0x42938CE2, 0xD348F2CD, 0x6DDD8383, 0x9F60A40E, 0xF7E4440A):
-        opened = mask(f"race-state/bin1/{event:08x}.nws", 1, event)
-        closed = mask(f"race-state/bin16/{event:08x}.nws", 16, event)
-        # Keep the race gates while changing only the district groups.
-        assert opened != city
-        assert opened ^ city == closed ^ restricted
+    events = {int(Path(path).stem, 16) for path in packaged
+              if path.startswith("race-state/bin") and path.endswith(".nws")}
+    assert len(events) >= 102
+    for district in range(1, 17):
+        base = mask(f"career-worlds/career-bin{district}.nws", district)
+        for event in events:
+            opened = mask(f"race-state/bin1/{event:08x}.nws", 1, event)
+            staged = mask(f"race-state/bin{district}/{event:08x}.nws", district, event)
+            # The event must retain exactly its own race groups.
+            assert opened != city
+            assert opened ^ city == staged ^ base, (district, hex(event))
 
 
 if __name__ == "__main__":

@@ -2309,13 +2309,11 @@ static bool start_native_race(uint32_t event,bool opening,uintptr_t actor)
            !mw_playable_race_prepare_knockout(&playable_race,&race_session,&event_catalog,&params,&aliases,actor,1))return false;
     }else if(!mw_playable_race_prepare(&playable_race,&race_session,&event_catalog,event,&aliases,actor,1))return false;
     knockout_count=0;knockout_effects=0;knockout_effects_active=false;
-    /* The prologue crosses closed districts. Use the event-specific
-       open-city snapshot for scenery AND collision. Leave the saved
-       Career bin intact for restore_race_base and free roam. */
-    char path[192];unsigned base=opening?1:race_base_bin;
-    if(base<1||base>16){(void)mw_playable_race_cancel(&playable_race);return false;}
-    snprintf(path,sizeof(path),ROOT "race-state/bin%u/%08lx.nws",base,(unsigned long)event);
-    if(!switch_world_snapshot(path,event,base)){(void)mw_playable_race_cancel(&playable_race);return false;}
+    /* Every race uses its open-city event layout. Keep race_base_bin
+       for Career progression and restoring free roam after the event. */
+    char path[192];
+    snprintf(path,sizeof(path),ROOT "race-state/bin1/%08lx.nws",(unsigned long)event);
+    if(!switch_world_snapshot(path,event,1)){(void)mw_playable_race_cancel(&playable_race);return false;}
     if(opening||mw_race_ai_has_event(&opponent_pack,event)){
         float source[3],yaw;
         if(!mw_playable_race_start_pose(&playable_race,source,&yaw)||!begin_opening_actors(event,actor,source)){
