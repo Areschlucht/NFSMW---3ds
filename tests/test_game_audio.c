@@ -10,9 +10,25 @@ static void issue(MwGameAudio*a){for(unsigned i=0;i<5000;i++){assert(mw_game_aud
 typedef struct {int16_t pcm[512];atomic_uint calls;unsigned fail_after;} EngineContext;
 static bool engine_render(void*context,int16_t*out,unsigned frames,float rpm,float load){EngineContext*c=context;assert(frames==512&&rpm==3500&&load==.75f);unsigned n=atomic_fetch_add(&c->calls,1)+1;if(c->fail_after&&n>=c->fail_after)return false;memcpy(out,c->pcm,frames*2);return true;}
 int main(int argc,char**argv){
- assert(argc==4);MwMovie m={0};MwAudioStreamInfo info;
+ assert(argc==4 || argc==6);MwMovie m={0};MwAudioStreamInfo info;
  assert(mw_audio_stream_open(&m,&info,argv[1]));assert(m.audio_frames==720384&&m.sample_rate==24000&&info.original_channels==2&&!info.flags);mw_movie_close(&m);
  MwGameAudio a={0};mock_movie_audio_time(0);assert(mw_game_audio_start(&a,argv[1]));assert(mock_game_audio_owners()==1&&!mw_game_audio_issued(&a));assert(!mw_game_audio_start(&a,argv[1]));issue(&a);
+ if(argc==6){
+    for(unsigned i=5;i<=6;++i){
+        assert(mw_game_audio_load_loop(&a,i,argv[i-1]));
+        MwGameAudioClip *clip=&a.effects[i];
+        assert(clip->info.original_channels==1 && clip->frames==(i==5?136048u:79856u));
+        mw_game_audio_loop_gain(&a,i,.4f);
+        unsigned serial=clip->wave.sequence_id;
+        mock_game_audio_advance(i+2,clip->frames*2+10);
+        mw_game_audio_loop_gain(&a,i,.1f);
+        assert(clip->wave.sequence_id==serial && mock_game_audio_queued(i+2)==1);
+    }
+    assert(mock_game_audio_queued(7) && mock_game_audio_queued(8));
+    mw_game_audio_loop_gain(&a,5,0);
+    mw_game_audio_loop_gain(&a,6,NAN);
+    assert(!mock_game_audio_queued(7) && !mock_game_audio_queued(8));
+ }
  /* Append while the tail still belongs to NDSP. */
  assert(!mw_game_audio_chain_music(&a,argv[1]));
  for(unsigned i=0;i<5000 && a.stream.next_queue_block<a.music.audio_blocks;i++){

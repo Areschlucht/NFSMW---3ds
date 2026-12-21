@@ -2,8 +2,8 @@
 # Args are genuine source-derived music/effect plus an explicitly test-only
 # loop+calibration packet. Test fixture must never be staged as game audio.
 set -euo pipefail
-if [[ $# != 3 ]]; then
- echo 'Usage: test_game_audio.sh music.nag effect.nag TEST-ONLY-calibrated-loop.nag' >&2
+if [[ $# != 3 && $# != 5 ]]; then
+ echo 'Usage: test_game_audio.sh music.nag effect.nag TEST-ONLY-calibrated-loop.nag [siren.nag skid.nag]' >&2
  exit 2
 fi
 cd -- "$(dirname -- "$0")/.."

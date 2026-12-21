@@ -1134,6 +1134,7 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
 #ifdef NFS_STREAMED_WORLD
     if (frame.driving) {
         frame.pursuit = pursuit_audio_input(car, height);
+        frame.lateral_mps = car->lateral_speed;
         frame.dt = frame.player_ready ? dt : 0;
         patrol.hit_cop = false;
     }

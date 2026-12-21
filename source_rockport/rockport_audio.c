@@ -6,6 +6,7 @@
 #include "mw_nis_rev.h"
 #include "mw_game_audio.h"
 #include <stdlib.h>
+#include <math.h>
 #include "mw_score_player.h"
 
 static MwScorePlayer score;
@@ -172,8 +173,21 @@ static void update_mix(RockportAudioFrame frame)
             (void)mw_game_audio_load_effect(&game_audio,2,ROOT "audio/ui_up.nag");
             (void)mw_game_audio_load_effect(&game_audio,3,ROOT "audio/ui_wrong.nag");
             (void)mw_game_audio_load_effect(&game_audio,4,ROOT "audio/ui_left.nag");
+            (void)mw_game_audio_load_loop(&game_audio,5,ROOT "audio/siren.nag");
+            (void)mw_game_audio_load_loop(&game_audio,6,ROOT "audio/skid.nag");
         }
     }
+    /* Native attenuation until the original distance and wheel controllers
+       are available. Never retrigger a running wave to change its gain. */
+    bool live = frame.driving && frame.player_ready;
+    float siren=0, skid=0;
+    if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
+        isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)
+        siren=.55f*fmaxf(0,1-frame.pursuit.distance_m/120.f);
+    if (live && isfinite(frame.lateral_mps))
+        skid=.45f*fminf(1,fmaxf(0,(fabsf(frame.lateral_mps)-2.f)/6.f));
+    mw_game_audio_loop_gain(&game_audio,5,siren);
+    mw_game_audio_loop_gain(&game_audio,6,skid);
     float rpm = frame.rpm, load = frame.throttle;
     bool enabled = frame.driving && frame.player_ready;
     if (frame.cinematic && frame.scene_ready)

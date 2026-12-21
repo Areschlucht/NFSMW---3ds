@@ -11,7 +11,7 @@ typedef struct {
     bool player_ready, scene_ready, trax_menu;
     unsigned preview;
     MwScoreInput pursuit;
-    float dt;
+    float dt, lateral_mps;
     uint32_t vehicle;
     float rpm, throttle, scene_time;
 } RockportAudioFrame;

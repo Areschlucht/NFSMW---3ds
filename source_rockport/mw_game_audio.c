@@ -8,23 +8,31 @@ static void configure(int channel,uint32_t rate){ndspChnWaveBufClear(channel);nd
 static bool clip_load(MwGameAudioClip*out,const char*path,size_t cap,unsigned mode){
  MwMovie m={0};MwAudioStreamInfo info;
  if(!mw_audio_stream_open(&m,&info,path))return false;
- bool valid=(uint64_t)m.audio_frames*4<=cap;
+ bool mono=mode==2 && info.original_channels==1;
+ unsigned stride=mono ? 2 : 4;
+ bool valid=(uint64_t)m.audio_frames*stride<=cap;
  if(mode)valid=valid&&(info.flags&1u)&&!(info.flags&2u)&&(mode!=1||info.reference_rpm>0);
  else valid=valid&&!info.flags;
  uint32_t start=mode?info.loop_start:0,end=mode?info.loop_end:m.audio_frames;
  if(!valid){mw_movie_close(&m);return false;}
  MwGameAudioClip next={.frames=end-start,.rate=m.sample_rate,.info=info};
- next.pcm=linearAlloc((size_t)next.frames*4);if(!next.pcm){mw_movie_close(&m);return false;}
+ next.pcm=linearAlloc((size_t)next.frames*stride);if(!next.pcm){mw_movie_close(&m);return false;}
  unsigned char scratch[MW_MOVIE_AUDIO_BLOCK_BYTES];
  uint32_t first=start/4096,last=(end-1)/4096,done=0;
  for(uint32_t b=first;b<=last;b++){
   uint32_t count=0;if(!mw_movie_audio_block(&m,b,scratch,sizeof(scratch),&count))goto fail;
   uint32_t lo=b==first?start%4096:0,hi=b==last?(end-1)%4096+1:count;
   if(hi>count||lo>=hi)goto fail;
-  memcpy(next.pcm+done*4,scratch+lo*4,(hi-lo)*4);done+=hi-lo;
+  if(mono){
+   for(uint32_t i=lo;i<hi;++i){
+    if(memcmp(scratch+i*4,scratch+i*4+2,2))goto fail;
+    memcpy(next.pcm+(done+i-lo)*2,scratch+i*4,2);
+   }
+  }else memcpy(next.pcm+done*4,scratch+lo*4,(hi-lo)*4);
+  done+=hi-lo;
  }
  if(done!=next.frames)goto fail;
- DSP_FlushDataCache(next.pcm,done*4);mw_movie_close(&m);next.loaded=true;
+ DSP_FlushDataCache(next.pcm,done*stride);mw_movie_close(&m);next.loaded=true;
  release(out);*out=next;return true;
 fail:mw_movie_close(&m);release(&next);return false;
 }
@@ -106,7 +114,24 @@ bool mw_game_audio_engine(MwGameAudio*a,float rpm,float level,bool enabled){
 bool mw_game_audio_effect(MwGameAudio*a,unsigned slot,float level){
  if(!a||!a->active||!a->stream.ndsp_ready||a->stream.failed||a->stream.paused||slot>=MW_GAME_AUDIO_EFFECTS||!isfinite(level)||level<0||level>1)return false;
  MwGameAudioClip*c=a->effects+slot;if(!c->loaded)return false;
- int channel=2+(int)slot;configure(channel,c->rate);memset(&c->wave,0,sizeof(c->wave));c->wave.data_vaddr=c->pcm;c->wave.nsamples=c->frames;c->wave.looping=(c->info.flags&1u)!=0;gain(channel,level);ndspChnWaveBufAdd(channel,&c->wave);return true;
+ int channel=2+(int)slot;configure(channel,c->rate);
+ if((c->info.flags&1u)&&c->info.original_channels==1)ndspChnSetFormat(channel,NDSP_FORMAT_MONO_PCM16);
+ memset(&c->wave,0,sizeof(c->wave));c->wave.data_vaddr=c->pcm;c->wave.nsamples=c->frames;c->wave.looping=(c->info.flags&1u)!=0;gain(channel,level);ndspChnWaveBufAdd(channel,&c->wave);return true;
+}
+
+void mw_game_audio_loop_gain(MwGameAudio *a,unsigned slot,float level)
+{
+ if(!a||!a->active||!a->stream.ndsp_ready||slot>=MW_GAME_AUDIO_EFFECTS)return;
+ MwGameAudioClip *c=&a->effects[slot];
+ if(!c->loaded||!(c->info.flags&1u))return;
+ bool live=c->wave.status==NDSP_WBUF_PLAYING||c->wave.status==NDSP_WBUF_QUEUED;
+ if(!isfinite(level)||level<=0||a->stream.failed||a->stream.paused){
+  if(live)mw_game_audio_stop_effect(a,slot);
+  return;
+ }
+ level=fminf(level,1);
+ if(live)gain(2+(int)slot,level);
+ else (void)mw_game_audio_effect(a,slot,level);
 }
 
 static void engine_worker(void*context){

@@ -15,7 +15,7 @@ score=()
 if [[ -n "${NFSMW_SCORE:-}" || -n "${NFSMW_SCORE_MANIFEST:-}" ]]; then
     score=(--score "${NFSMW_SCORE:?}" --score-manifest "${NFSMW_SCORE_MANIFEST:?}")
 fi
-python3 tools/package_rockport_cia.py "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
+python3 tools/package_rockport_cia.py --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \
     --elf nfsmw-cia.elf --rsf "$NFSMW_RSF" \
     --logo "$research/ui-dual-screen/original-art/MW_LOGO-on-dark.png" \

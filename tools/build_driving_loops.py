@@ -1,0 +1,46 @@
+"""Export the USA siren type 0 and surface 0 skid graph selections."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+from build_game_audio import encode
+
+LOOPS = (
+    ('siren', '1553ffcb', 3, 'ee061bc1ffe6899edaca6e60f146ebed9fa780322087f3f92071e090d56a12f3'),
+    ('skid', '2d25da44', 4, '56f6763d52cc3b3b21269b3b15c7c0fedca8e130de1b374a0f50758bd2fcdecc'),
+)
+
+
+def build(root, output):
+    banks = json.loads((root/'decoded-manifest.json').read_text())['banks']
+    for name, key, sample, digest in LOOPS:
+        bank, = [b for b in banks if b['source']['hash'] == key]
+        data = (root/'original'/f'{key}.abk').read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f'Unexpected {name} bank')
+        def word(offset):
+            return struct.unpack_from('>I', data, offset)[0]
+        module = word(28)
+        table = word(word(module+44) + word(module+60) + 4)
+        ids = [word(table+8+i*12) for i in range(word(table))]
+        if ids != [1, 2, 3, 4, 5]:
+            raise ValueError('Unexpected resident sample group')
+        index = ids.index(sample)+1
+        stream, = [s for s in bank['streams'] if s['index'] == index]
+        wav = root/'decoded'/f'{key}_{index:03d}.wav'
+        if hashlib.sha256(wav.read_bytes()).hexdigest() != stream['sha256']:
+            raise ValueError(f'Unexpected {name} PCM')
+        clip = encode(wav, output/f'{name}.nag', digest,
+                      loop_start=stream['loop_start'], loop_end=stream['loop_end'])
+        if (clip['frames'], clip['sample_rate'], clip['original_channels']) != (
+                stream['frames'], stream['rate'], 1):
+            raise ValueError(f'Unexpected {name} layout')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    build(args.root, args.output)

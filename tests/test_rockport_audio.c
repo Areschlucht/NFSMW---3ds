@@ -5,6 +5,18 @@
 #include <assert.h>
 #include <string.h>
 
+static float loops[2];
+bool mw_game_audio_load_loop(MwGameAudio *a,unsigned slot,const char *path)
+{
+    assert(a->active && (slot==5 || slot==6));
+    assert(strstr(path,slot==5 ? "/siren.nag" : "/skid.nag"));
+    return true;
+}
+void mw_game_audio_loop_gain(MwGameAudio *a,unsigned slot,float value)
+{
+    assert(slot==5 || slot==6);
+    loops[slot-5]=value;
+}
 static float levels[2];
 void ndspChnSetMix(int channel, const float *mix)
 {
@@ -129,6 +141,13 @@ int main(void)
     rockport_audio_levels(10,10);
     rockport_audio_update(drive);
     assert(strstr(selected, "mw_mus_1_") && !strcmp(rockport_audio_status(), "PURSUIT MUSIC"));
+    assert(loops[0]>0 && !loops[1]);
+    drive.lateral_mps=-6;
+    rockport_audio_update(drive);
+    assert(loops[0]>0 && loops[1]>0);
+    rockport_audio_update(overlay);
+    assert(!loops[0] && !loops[1]);
+    drive.lateral_mps=0;
     unsigned swaps = changes;
     drive.skip = true;
     rockport_audio_update(overlay);
@@ -141,7 +160,7 @@ int main(void)
     finished = false;
     drive.pursuit.cooldown = true;
     rockport_audio_update(drive);
-    assert(changes == swaps);
+    assert(changes == swaps && !loops[0] && !loops[1]);
     drive.pursuit.active = false;
     rockport_audio_update(drive);
     assert(strstr(selected, "mw_music_003.nag") && changes == swaps+1);

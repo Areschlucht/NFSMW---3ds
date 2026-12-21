@@ -54,6 +54,7 @@ bool mw_game_audio_load_effect(MwGameAudio *,unsigned slot,const char *path);
 /* Siren/skid/ambience loops require actual source loop metadata; preview
  * whole-clip loops are refused. Selected loop frames are cached once. */
 bool mw_game_audio_load_loop(MwGameAudio *,unsigned slot,const char *path);
+void mw_game_audio_loop_gain(MwGameAudio *,unsigned slot,float level);
 void mw_game_audio_stop_effect(MwGameAudio *,unsigned slot);
 /* Actual RPM must come from the engine simulation. Unknown calibration/RPM
  * refuses playback; current planar speed must not be converted to invented RPM.

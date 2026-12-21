@@ -105,3 +105,37 @@ Full original Ginsu rendering, AEMS state/mix/envelopes, police radio sequencing
 frontend-page cue maps, traffic horns, world material-dependent skid/impact cues,
 cinematic audio interplay and actual hardware DSP playback remain verification
 and integration tasks. No claim of finished game audio or1:1 engine sound.
+
+## Driving loops and collision sample references
+
+The USA siren selector 0 (WAIL) and the skid surface 0 maximum-slip
+probe reached SNDplaybank with audible sample 3 and 4 respectively.
+The two resident sample groups enumerate 1 through 5 in order. The
+probes use substituted playback/status calls. They establish the
+initial selectors only. Other siren states and surface layers remain
+unverified. The runtime currently uses nearest pursuit distance and
+absolute lateral velocity as provisional gain inputs, with silence in
+pause, during loading and outside driving. The wail stops on cooldown.
+
+The CIA script stages both loops from the private decoded-manifest.json
+and source WAVs. The resident loader verifies equal left and right PCM
+before keeping one copy for NDSP. This uses 431808 bytes for both loops.
+For host checks append siren.nag and skid.nag to the usual three arguments
+of tools/test_game_audio.sh after running the converter below.
+
+```sh
+python3 tools/build_driving_loops.py "$AUDIO" "$WORK/loops"
+python3 tests/test_collision_audio.py "$INGAMEB_VM_NGC" "$AUDIO"
+python3 tools/extract_collision_audio.py "$INGAMEB_VM_NGC" "$AUDIO" "$WORK/collisions.json"
+```
+
+STICH_Struct.h describes the 20-byte header and 16-byte layer layout.
+The original little-endian 0x8003b500 chunk has 608 events and 3523
+references. Discard the serialized runtime pointer. SampleIndex addresses
+a zero-based sample-group slot. An isolated run of the original player
+at 0x8035c580 with its play input at +0x18 set to 1 reached SNDplaybank
+with argument SampleIndex+1 for all 171 slots. This observation does
+not verify the upstream trigger. With the full control graph the probe
+still lacks a valid lifetime owner at 0x8035aadc on teardown. No collision
+audio is dispatched from this inventory. Material selection, delay,
+pitch, randomization and concurrent layer playback remain outstanding.
