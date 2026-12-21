@@ -51,3 +51,35 @@ The existing game-audio test additionally checks independently paused shared
 transport, no device reacquisition and no clearing of music on speech stop.
 These are queue/memory/lifecycle checks, not a hardware listening test or proof of
 complete original sound-mix parity.
+
+## Single-bank engine gain
+
+The USA Ginsu manifest resolves 103 physical bindings to 36 stock engine
+profiles. Each binding has an acceleration bank. No separate deceleration
+GIN file resolves from these bindings, even where an attribute names one.
+This does not establish that the original always ran a single bank.
+
+The generated table uses AccelDeltaRPMThreshold, GINSUMix_S_RPM,
+GINSUMix_L_RPM and key 0x38afe02e (Ginsu_ACL_Neg_S_RPM in the generated
+engineaudio class). Each float must match its original big-endian bytes.
+Master_Vol and GINSUAccelVol come from the selected binding at admission.
+
+The mono engine worker tracks three throttle observations and four RPM
+differences. The player throttle scale, torque threshold 35, delta offset
+10 and volume step cap 7000 follow SFXCTL_Physics, SFXCTL_Engine and
+SFXCTL_HybridMotor::UpdateSingleMixEng. The worker ramps the gain over
+each 512-frame packet. This cadence approximates the original control
+updates. It uses applied throttle and reported RPM. Shift and redline
+overrides, the low-pass controller and the AEMS layer are outstanding.
+Profiles with zero lift gain use the low-delta gain until AEMS can supply
+their missing idle sound. User engine volume applies separately on NDSP.
+
+To test all bindings and render a seven-second BMW probe with a scripted
+1500–6300 RPM rise followed by lift-off, run the following from the root.
+The WAV is a mono worker output before device pitch changes and mixing.
+
+```sh
+python3 tools/build_engine_mix.py "$GINSU_MANIFEST" | cmp - include/mw_engine_mix.inc
+bash tools/test_engine_mix.sh "$GINSU_DIRECTORY" > "$WORK/bmw.raw"
+ffmpeg -f s16le -ar 24000 -ac 1 -i "$WORK/bmw.raw" "$WORK/bmw.wav"
+```

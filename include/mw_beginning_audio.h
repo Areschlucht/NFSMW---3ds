@@ -2,7 +2,7 @@
 #define MW_BEGINNING_AUDIO_H
 #include "mw_game_audio.h"
 #include "mw_ginsu_audio.h"
-#include "mw_ginsu_bindings.h"
+#include "mw_engine_mix.h"
 /* Cached original acceleration bank, selected by actual physical collection key.
  * This supplies the original Ginsu grain renderer, not complete HybridMotor
  * parity (deceleration crossfade, shift, distance and tyre controllers remain).
@@ -10,6 +10,7 @@
 typedef struct {
     MwGameAudio *owner;
     MwGinsuAudio engine;
+    MwEngineMix mix;
     uint32_t physical_key;
     bool active;
 } MwBeginningAudio;

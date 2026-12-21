@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+static bool render_engine(void *context,int16_t *pcm,unsigned frames,float rpm,float load)
+{
+    MwBeginningAudio *a=context;
+    if(!mw_ginsu_audio_render(&a->engine,pcm,frames,rpm,load))return false;
+    mw_engine_mix_packet(&a->mix,pcm,frames,rpm,load);
+    return true;
+}
+
 void mw_beginning_audio_close(MwBeginningAudio *a)
 {
     if(!a)return;
@@ -27,14 +35,14 @@ bool mw_beginning_audio_bind(MwBeginningAudio *a,MwGameAudio *owner,const char *
         MwGinsuBinding row;if(!mw_ginsu_binding_get(&bindings,i,&row)){ok=false;break;}
         if(row.physical_key==key){selected=row;++matches;}
     }
-    if(ok)ok=matches==1&&(selected.flags&5)==5;
+    if(ok)ok=matches==1&&(selected.flags&5)==5&&mw_engine_mix_init(&a->mix,&selected);
     if(ok){
         length=snprintf(path,sizeof(path),"%s/%s",directory,selected.accel);
         ok=length>=0&&(size_t)length<sizeof(path)&&mw_ginsu_audio_open(&a->engine,path,NULL)&&
             mw_ginsu_audio_calibrate(&a->engine,selected.minimum_rpm,selected.maximum_rpm);
     }
     free(bytes);
-    if(ok){a->owner=owner;ok=mw_game_audio_engine_stream_start(owner,a->engine.bank.rate,mw_ginsu_audio_render,&a->engine);}
+    if(ok){a->owner=owner;ok=mw_game_audio_engine_stream_start(owner,a->engine.bank.rate,render_engine,a);}
     if(!ok){mw_beginning_audio_close(a);return false;}
     a->physical_key=key;a->active=true;return true;
 }
