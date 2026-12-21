@@ -65,13 +65,14 @@ typedef struct {
     Provider *models,*textures;uint32_t model_count,texture_count;
     Object *objects;Run *runs;uint32_t object_count,run_count,triangles;
     uint8_t *references;uint16_t *reference_slots;uint32_t reference_count;
-    uint32_t region,instance_generation;StreamedWorldView view;bool borrowed_providers;uint32_t fallback_bindings;
+    uint32_t region,instance_generation;uint16_t dependency_index;StreamedWorldView view;bool borrowed_providers;uint32_t fallback_bindings;
 } Frame;
 struct StreamedWorld {
     Arena arena;StreamedWorldConfig config;char asset_root[PATH_LIMIT];
     void *scratch,*metadata;WorldStreamingDatabase database;WorldStreamingSelector selector;
     WorldStreamingSceneCache cache;BaseInfo *base_info;uint32_t base_next;
     StreamedWorldView plan_view;
+    bool draw_pending;
     Frame frames[2];unsigned active;uint32_t instance_generation;C3D_AttrInfo attributes;StreamedWorldStats stats;
 };
 
@@ -144,12 +145,20 @@ static StreamedWorldResult provider_table(StreamedWorld *w,Frame *f,bool texture
     if(textures){f->textures=table;f->texture_count=used;}else{f->models=table;f->model_count=used;}
     return STREAMED_WORLD_OK;
 }
+/* A failed stage or a budget retry can reclaim GPU allocations before
+   the normal commit fence. Wait once, and only after a submitted draw. */
+static void finish_draw(StreamedWorld *w){
+    if (!w->draw_pending) return;
+    C3D_FrameSync();
+    w->draw_pending = false;
+}
 static void collect_unused(StreamedWorld *w){
     for(size_t i=0;i<w->cache.capacity;i++){
         WorldStreamingSceneCacheEntry *entry=w->cache.entries+i;
         if(!entry->state||entry->references||entry->pins)continue;
         unsigned kind=entry->kind;void *resource=NULL;
         if(world_streaming_scene_cache_evict(&w->cache,i,&resource)!=WORLD_SCENE_OK||!resource)continue;
+        finish_draw(w);
         if(kind==WORLD_SCENE_MODEL){Model *m=resource;if(m->gpu)linearFree(m->gpu);arena_free(&w->arena,m->batches);arena_free(&w->arena,m->bytes);arena_free(&w->arena,m);}
         else {Texture *t=resource;if(t->initialized)C3D_TexDelete(&t->texture);arena_free(&w->arena,t);}
     }
@@ -241,7 +250,7 @@ static StreamedWorldResult model_resource(StreamedWorld *w,Frame *f,uint32_t has
     w->stats.model_uploads++;
     own_reference(w,f,*slot);return STREAMED_WORLD_OK;
 failed:
-    if(m->gpu)linearFree(m->gpu);
+    if(m->gpu){finish_draw(w);linearFree(m->gpu);}
     arena_free(&w->arena,m->batches);arena_free(&w->arena,payload);arena_free(&w->arena,m);
     world_streaming_scene_cache_release(&w->cache,*slot);void *unused=NULL;world_streaming_scene_cache_evict(&w->cache,*slot,&unused);return result;
 }
@@ -271,7 +280,7 @@ static StreamedWorldResult texture_resource(StreamedWorld *w,Frame *f,uint32_t h
     w->stats.texture_uploads++;
     own_reference(w,f,*slot);return STREAMED_WORLD_OK;
 failed:
-    if(t->initialized)C3D_TexDelete(&t->texture);
+    if(t->initialized){finish_draw(w);C3D_TexDelete(&t->texture);}
     arena_free(&w->arena,t);
     world_streaming_scene_cache_release(&w->cache,*slot);void *unused=NULL;world_streaming_scene_cache_evict(&w->cache,*slot,&unused);return result;
 }
@@ -300,15 +309,28 @@ static bool visible_bounds(const float bounds[6],const StreamedWorldView *view,c
     return world_visible(frustum,&b);
 }
 static StreamedWorldResult stage_sections(StreamedWorld *w,Frame *f,uint16_t dependency_index){
-    uint16_t ids[SECTION_LIMIT];size_t count=0;
-    if(world_streaming_plan(&w->database,&dependency_index,1,ids,SECTION_LIMIT,&count)!=WORLD_STREAMING_OK)return error(w,STREAMED_WORLD_CAPACITY,"Section request limit",0);
-    if(w->config.boot_global_provider_bank){
-        if(count>=SECTION_LIMIT)return error(w,STREAMED_WORLD_CAPACITY,"Boot provider bank limit",0);
-        ids[count++]=0; /* Export-only global namespace: do not query WST for0. */
+    Frame *old = &w->frames[w->active];
+    f->dependency_index = dependency_index;
+    /* The dependency table and global provider policy are immutable for this
+       world. Camera motion can require new draws without changing either.
+       Only borrow from a committed, nonempty frame, never a suspended one. */
+    bool same = old->section_count && old->dependency_index == dependency_index;
+    uint16_t ids[SECTION_LIMIT];
+    size_t count = old->section_count;
+    if (!same) {
+        count = 0;
+        if (world_streaming_plan(&w->database, &dependency_index, 1, ids,
+                                 SECTION_LIMIT, &count) != WORLD_STREAMING_OK)
+            return error(w, STREAMED_WORLD_CAPACITY, "Section request limit", 0);
+        if (w->config.boot_global_provider_bank) {
+            if (count >= SECTION_LIMIT)
+                return error(w, STREAMED_WORLD_CAPACITY, "Boot provider bank limit", 0);
+            ids[count++] = 0;
+        }
+        same = count == old->section_count;
+        for (size_t i = 0; same && i < count; ++i)
+            same = old->sections[i]->id == ids[i];
     }
-    Frame *old=&w->frames[w->active];
-    bool same=count==old->section_count;
-    for(size_t i=0;same&&i<count;i++)if(old->sections[i]->id!=ids[i])same=false;
     if(same){
         for(size_t i=0;i<count;i++){old->sections[i]->owners++;f->sections[f->section_count++]=old->sections[i];}
         f->models=old->models;f->model_count=old->model_count;f->textures=old->textures;f->texture_count=old->texture_count;f->borrowed_providers=true;
@@ -511,7 +533,7 @@ StreamedWorldResult streamed_world_prepare(StreamedWorld *w,float source_x,float
         result=stage_sections(w,next,selected);if(!result)result=stage_draws(w,next);
     }
     if(result){release_frame(w,next);collect_unused(w);update_stats(w);return result;}
-    C3D_FrameSync();
+    finish_draw(w);
     unsigned old=w->active;if(next->borrowed_providers){w->frames[old].models=NULL;w->frames[old].textures=NULL;next->borrowed_providers=false;}
     w->active=1-old;w->selector=candidate;w->plan_view=*view;
     release_frame(w,&w->frames[old]);
@@ -524,7 +546,7 @@ StreamedWorldResult streamed_world_prepare(StreamedWorld *w,float source_x,float
 void streamed_world_invalidate_instances(StreamedWorld *w){if(w)w->instance_generation++;}
 void streamed_world_suspend(StreamedWorld *w){
     if(!w)return;
-    C3D_FrameSync();release_frame(w,w->frames);release_frame(w,w->frames+1);collect_unused(w);
+    finish_draw(w);release_frame(w,w->frames);release_frame(w,w->frames+1);collect_unused(w);
     w->active=0;w->instance_generation++;update_stats(w);
 }
 static void object_matrix(StreamedWorld *w,const Frame *f,const Object *object,C3D_Mtx *out,const C3D_Mtx *rotation){
@@ -539,6 +561,7 @@ static void object_matrix(StreamedWorld *w,const Frame *f,const Object *object,C
 void streamed_world_draw(StreamedWorld *w,shaderProgram_s *program,int projection_location,int model_location,const C3D_Mtx *projection){
     if(!w||!program||!projection||projection_location<0||model_location<0)return;
     Frame *f=&w->frames[w->active];if(!f->object_count)return;
+    w->draw_pending = true;
     C3D_Mtx rotation;Mtx_LookAt(&rotation,FVec3_New(0,0,0),FVec3_New(f->view.forward_viewer[0],f->view.forward_viewer[1],f->view.forward_viewer[2]),FVec3_New(f->view.up_viewer[0],f->view.up_viewer[1],f->view.up_viewer[2]),false);
     C3D_BindProgram(program);C3D_SetAttrInfo(&w->attributes);C3D_CullFace(GPU_CULL_NONE);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,projection);
     C3D_TexEnv *environment=C3D_GetTexEnv(0);C3D_TexEnvInit(environment);C3D_TexEnvSrc(environment,C3D_Both,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(environment,C3D_Both,GPU_MODULATE);
@@ -570,5 +593,5 @@ StreamedWorldResult streamed_world_sections(const StreamedWorld *w,uint16_t *ids
 }
 void streamed_world_destroy(StreamedWorld *w){
     if(!w)return;
-    C3D_FrameSync();release_frame(w,w->frames);release_frame(w,w->frames+1);collect_unused(w);void *scratch=w->scratch,*memory=w->arena.base;free(scratch);free(memory);
+    finish_draw(w);release_frame(w,w->frames);release_frame(w,w->frames+1);collect_unused(w);void *scratch=w->scratch,*memory=w->arena.base;free(scratch);free(memory);
 }

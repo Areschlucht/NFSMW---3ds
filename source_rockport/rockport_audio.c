@@ -51,9 +51,11 @@ static void update_mix(RockportAudioFrame frame)
     static unsigned cursor[2];
     static bool driving;
     /* Opening scenes can follow the menu directly, before the first drive. */
-    bool wanted = frame.driving || frame.cinematic;
+    /* Pause and the in-drive inbox retain the current playlist, without
+       feeding throttle or advancing phone speech while gameplay is stopped. */
+    bool wanted = frame.driving || frame.cinematic || (frame.driving_overlay && driving);
 
-    bool change = !story_audio.active && (wanted != driving || frame.skip);
+    bool change = !story_audio.active && (wanted != driving || (frame.skip && !frame.driving_overlay));
     if (game_audio.active && !change) {
         if (!mw_game_audio_update(&game_audio)) {
             rockport_audio_stop();

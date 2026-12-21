@@ -5,7 +5,7 @@
 
 typedef enum { AUDIO_CALL_IDLE, AUDIO_CALL_PLAYING, AUDIO_CALL_FAILED } RockportCall;
 typedef struct {
-    bool silent, driving, cinematic, skip;
+    bool silent, driving, cinematic, driving_overlay, skip;
     bool player_ready, scene_ready;
     uint32_t vehicle;
     float rpm, throttle, scene_time;

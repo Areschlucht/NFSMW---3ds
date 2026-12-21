@@ -25,6 +25,24 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def event_records(data):
+    """USA PFDx 5.1 event directory. Keys are 24 bits, not sample IDs."""
+    require(len(data) >= 72 and data[:6] == b'PFDx\x05\x01', 'Expected PFDx 5.1')
+    index, start, end = struct.unpack_from('>3I', data, 0x1c)
+    count = data[15]
+    require(count and 72 <= index < index + 2*count <= start < end <= len(data),
+            'Event directory outside map')
+    pointers = [4*x for x in struct.unpack_from(f'>{count}H', data, index)]
+    require(pointers[0] == start, 'Event index/data mismatch')
+    rows = []
+    for pos, limit in zip(pointers, pointers[1:] + [end]):
+        require(start <= pos < pos+20 <= limit <= end, 'Invalid event boundaries')
+        actions = data[pos+15]
+        require(limit-pos == 20+12*actions, 'Event action count mismatch')
+        rows.append(dict(key=data[pos+12:pos+15].hex(), offset=pos, actions=actions))
+    return rows
+
+
 def inspect_mpf(data, stream_bytes):
     require(len(data)>=0x48 and data[:4]==b'PFDx', 'Missing big-endian PFDx header')
     require(data[4:6]==b'\x05\x01', 'Inspector only supports observed v5.1')
@@ -55,7 +73,7 @@ def inspect_mpf(data, stream_bytes):
     require(all(a['stream_offset']<b['stream_offset'] for a,b in zip(entries,entries[1:])),
             'Unordered/duplicate streamed sample offset')
     return {'bytes':len(data), 'sha256':sha(data), 'byte_order':'big', 'version':[5,1],
-            'counts':counts, 'table_offsets_hex':[f'{x:08x}' for x in offsets],
+            'counts':counts, 'events':event_records(data), 'table_offsets_hex':[f'{x:08x}' for x in offsets],
             'table_region_sha256':[sha(data[a:b]) for a,b in zip(offsets,offsets[1:])],
             'node_pointer_count_checked':len(nodes), 'streamed_sample_count':len(entries),
             'track_checksum_hex':data[track_record+8:track_record+12].hex(),

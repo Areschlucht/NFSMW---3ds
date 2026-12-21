@@ -1076,6 +1076,8 @@ static RockportCall update_audio(Screen screen, u32 down)
         .silent = screen == MOVIE || screen == QUIT,
         .driving = screen == DRIVE,
         .cinematic = screen == NIS,
+        .driving_overlay = screen == MENU && (frontend_page == FE_PAUSE ||
+            (inbox_from_drive && (frontend_page == FE_INBOX || frontend_page == FE_SOURCE_TEXT))),
         .skip = (screen == DRIVE && (down & KEY_DDOWN)) || (screen == MENU && (down & KEY_L)),
 #ifdef NFS_STREAMED_WORLD
         .player_ready = source_player_pose_ready && !source_player_spawn_pending && !stream_blocked,

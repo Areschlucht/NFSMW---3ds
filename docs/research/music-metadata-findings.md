@@ -122,3 +122,14 @@ No external source code was copied into the authored inspector.
 
 Master links can change; digests identify the inspected copies. External codec
 format knowledge supplements, rather than replaces, original-consumer recovery.
+
+## Interactive music event directory
+
+The USA PFDx 5.1 maps contain 58 events in MW_MUSIC and 14, 15, 14 and
+13 in MW_MUS_1 through MW_MUS_4. Each interactive bank lists the 24-bit
+key 6e7282 with two actions. The playlist bank lacks this key.
+
+In SFXObj_Pathfinder.cpp, TestToPursuit (lines 506–521) uses 0x026e7282
+under pursuit and interactive music conditions. Other branches (802, 818)
+also use it. Treat this as a shared cue until the actions and state-dependent
+segment selection are decoded. The event key alone cannot select a track.

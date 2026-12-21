@@ -16,6 +16,39 @@ static void *read_file(const char *name,size_t *bytes)
     long n=ftell(f);assert(n>0&&n<8*1024*1024);rewind(f);
     void *p=malloc((size_t)n);assert(p&&fread(p,1,(size_t)n,f)==(size_t)n);fclose(f);*bytes=(size_t)n;return p;
 }
+/* A scripted camera sweep, independent of the test controller's wall
+   contacts. Use the handheld view distance and two metres per sample,
+   equivalent to 216 km/h at 30 Hz. No timing claims from the host mock. */
+static void sweep(StreamedWorld *world)
+{
+    StreamedWorldView view = {
+        .aspect=400.f/240, .near_world=.15f, .far_world=205, .up_viewer={0,1,0},
+        .forward_viewer={0,0,1}, .vertical_fov_radians=1, .original_fov_turn=0x3000,
+        .handheld_lod=true
+    };
+    unsigned changes=0, previous=0;
+    for (unsigned frame=0; frame<=240; ++frame) {
+        float x=360, y=2410-2*(float)(frame<=120 ? frame : 240-frame);
+        view.camera_viewer[0]=x;
+        view.camera_viewer[1]=180;
+        view.camera_viewer[2]=-y;
+        StreamedWorldResult result=streamed_world_prepare(world,x,y,&view);
+        StreamedWorldStats stats;
+        streamed_world_stats(world,&stats);
+        if (result) fprintf(stderr,"sweep %u (%g,%g) load %d %s\n",frame,x,y,result,stats.detail);
+        assert(result==STREAMED_WORLD_OK);
+        if (frame && previous!=stats.region) ++changes;
+        previous=stats.region;
+        uint16_t ids[147];size_t count;
+        assert(streamed_world_sections(world,ids,147,&count)==STREAMED_WORLD_OK && count);
+        assert(!world_collision_runtime_activate(&collision,ids,count,NULL));
+        shaderProgram_s shader={0};C3D_Mtx projection;Mtx_Identity(&projection);
+        streamed_world_draw(world,&shader,0,1,&projection);
+    }
+    fprintf(stderr,"Handheld sweep: 241 views, %u region changes\n",changes);
+    assert(changes>=2);
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==5||argc==6);size_t bytes;void *raw=read_file(argv[4],&bytes);RoadWorld road;
@@ -56,6 +89,7 @@ int main(int argc,char **argv)
     }
     assert(distance>10);
     printf("600 integrated frames: %.2fm travelled, %u blocked frames, max%u runs/%u triangles\n",(double)distance,blocked,max_runs,max_tris);
+    sweep(world);
     streamed_world_destroy(world);assert(mock_linear_used==0);
     world_collision_runtime_close(&collision);mw_scene_pack_close(&pack);road_free(&road);return 0;
 }

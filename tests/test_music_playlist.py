@@ -4,6 +4,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+from music_metadata_inspect import event_records
 
 
 def verify(attributes, music):
@@ -12,13 +14,14 @@ def verify(attributes, music):
         return music[offset:offset + 20]
 
     assert music[:6] == b"PFDx\x05\x01"
+    directory = event_records(music)
     flags = {}
     # USA fixed music records. DefPlay is a string pointer at +12.
     for offset in range(137152, 139024, 72):
         ptr = struct.unpack_from(">I", attributes, offset + 12)[0]
         mode = attributes[ptr:attributes.index(b"\0", ptr)]
         key = attributes[offset + 65:offset + 68]
-        events = [i for i in range(4408, 5552, 44) if music[i:i+3] == key]
+        events = [row["offset"] + 12 for row in directory if row["key"] == key.hex()]
         assert len(events) == 1
         entry = struct.unpack_from(">H", music, events[0]+28)[0]
         branch = struct.unpack_from(">H", node(entry), 18)[0]

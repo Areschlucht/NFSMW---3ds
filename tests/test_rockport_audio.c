@@ -88,6 +88,11 @@ int main(void)
     rockport_audio_update(drive);
     rockport_audio_update(drive);
     assert(starts == 1 && changes == 1 && effects == 5 && binds == 1 && enabled);
+    RockportAudioFrame overlay = {.driving_overlay=true, .skip=true};
+    rockport_audio_update(overlay);
+    assert(!enabled && changes == 1 && paused);
+    rockport_audio_update(drive);
+    assert(enabled && changes == 1 && binds == 1);
     assert(levels[0] == .5f && levels[1] == 0);
     rockport_audio_levels(0, 10);
     assert(levels[0] == 0 && levels[1] == 1);
