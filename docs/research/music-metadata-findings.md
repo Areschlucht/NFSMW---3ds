@@ -133,3 +133,22 @@ In SFXObj_Pathfinder.cpp, TestToPursuit (lines 506–521) uses 0x026e7282
 under pursuit and interactive music conditions. Other branches (802, 818)
 also use it. Treat this as a shared cue until the actions and state-dependent
 segment selection are decoded. The event key alone cannot select a track.
+
+## Tracing 6e7282
+
+Run `python3 tools/trace_music_control.py MW_MUS_1.MPF 0 63 101 127`
+with its paired MUS alongside. Each argument requests one graph step.
+MusicFlow.cpp (Reacquire and Update) sets intensity to 0.5, 0.8 or 1.0
+depending on state and pursuit distance, then truncates intensity times
+127 for the control message. SFXObj_Pathfinder.cpp forwards changes to
+PATH_control. These examples exercise distinct branches. They do not
+establish when the playback engine evaluates them.
+
+All four entry commands target node zero. Its signed lower and upper
+bounds are -1/20, 20/65, 65/110 and 110/127. The tracer checks the
+one-based sample reference against the zero-based descriptor table and
+reads the SCHl signature at the paired stream offset. Shared endpoints
+are unresolved. Bank 2 node 79 lacks a range for control 101 after the
+sequence 0, 63, 101, 127. The tracer rejects gaps pending evidence of
+the original fallback rule. Run `python3 tests/test_music_control.py DIR`
+to verify all banks.
