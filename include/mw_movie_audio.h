@@ -30,6 +30,9 @@ typedef struct {
 bool mw_movie_audio_start(MwMovieAudio *,MwMovie *);
 /* Swap an audio-only owner with a validated replacement. The caller must
    close the returned movie in next, even on failure. Stop on worker failure. */
+/* Append same-rate music once all PCM has reached NDSP. On success
+   next receives the old file, whose queued PCM remains in the slots. */
+bool mw_movie_audio_chain_music(MwMovieAudio *, MwMovie *next);
 bool mw_movie_audio_swap_music(MwMovieAudio *, MwMovie *next);
 /* A distinct channel on an already-live owner's device. The owner must outlive
  * this queue; stop borrowed queues before stopping the owner. Reserved channel

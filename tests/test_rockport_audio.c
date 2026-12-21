@@ -23,13 +23,24 @@ bool mw_game_audio_start(MwGameAudio *a, const char *path)
     starts++;
     return a->active = true;
 }
-static unsigned changes;
+static unsigned changes, chains;
+static bool missing, finished;
+static char selected[160];
+bool mw_game_audio_chain_music(MwGameAudio *a, const char *path)
+{
+    assert(a->active && !speech && device == &a->stream);
+    assert(strstr(path, "mw_mus_"));
+    ++chains;
+    strcpy(selected, path);
+    return !missing;
+}
 bool mw_game_audio_change_music(MwGameAudio *a, const char *path)
 {
     assert(a->active && !speech && device == &a->stream);
     if (!changes) assert(strstr(path, "mw_music_002.nag"));
     ++changes;
-    return true;
+    strcpy(selected, path);
+    return !missing || !strstr(path, "mw_mus_");
 }
 void mw_game_audio_stop(MwGameAudio *a)
 {
@@ -37,7 +48,7 @@ void mw_game_audio_stop(MwGameAudio *a)
     device = NULL;
     a->active = false;
 }
-bool mw_game_audio_finished(MwGameAudio *a) { return false; }
+bool mw_game_audio_finished(MwGameAudio *a) { return finished; }
 bool mw_game_audio_update(MwGameAudio *a) { return a->active; }
 bool mw_game_audio_muted(const MwGameAudio *a) { return false; }
 bool mw_game_audio_issued(const MwGameAudio *a) { return a->active; }
@@ -111,6 +122,37 @@ int main(void)
     assert(!speech && !device && !engine);
     rockport_audio_update(drive);
     assert(binds == 2);
+    drive.dt = .1f;
+    drive.pursuit = (MwScoreInput){.active=true,.distance_m=15,.speed_mps=22};
+    rockport_audio_update(drive);
+    assert(strstr(selected, "mw_mus_1_") && !strcmp(rockport_audio_status(), "PURSUIT MUSIC"));
+    unsigned swaps = changes;
+    drive.skip = true;
+    rockport_audio_update(overlay);
+    rockport_audio_update(drive);
+    assert(changes == swaps && !chains);
+    drive.skip = false;
+    finished = true;
+    rockport_audio_update(drive);
+    assert(chains == 1 && changes == swaps && binds == 2);
+    finished = false;
+    drive.pursuit.cooldown = true;
+    rockport_audio_update(drive);
+    assert(changes == swaps);
+    drive.pursuit.active = false;
+    rockport_audio_update(drive);
+    assert(strstr(selected, "mw_music_003.nag") && changes == swaps+1);
+    missing = drive.pursuit.active = true;
+    rockport_audio_update(drive);
+    assert(strstr(selected, "mw_music_") && changes == swaps+3);
+    rockport_audio_update(drive);
+    assert(changes == swaps+3);
+    drive.pursuit.active = false;
+    rockport_audio_update(drive);
+    missing = false;
+    drive.pursuit.active = true;
+    rockport_audio_update(drive);
+    assert(strstr(selected, "mw_mus_3_") && binds == 2);
     rockport_audio_stop();
     return 0;
 }

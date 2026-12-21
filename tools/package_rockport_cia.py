@@ -15,6 +15,30 @@ def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f,'sha256').hexdigest()
 
+def stage_score(source, manifest, root):
+    banks = json.loads(manifest.read_text())
+    if banks.get('schema') != 1:
+        raise ValueError('Unknown score manifest')
+    music = root/'music'
+    music.mkdir(exist_ok=True)
+    total = 0
+    for bank, count in enumerate((383, 283, 327, 317), 1):
+        clips = banks['banks'][f'MW_MUS_{bank}']['clips']
+        if len(clips) != count:
+            raise ValueError(f'Incomplete score bank {bank}')
+        for index, row in enumerate(clips):
+            name = f'mw_mus_{bank}_{index:03d}.nag'
+            target = music/name
+            if (row['file'] != name or row['source_index'] != index or
+                    row['sample_rate'] != 24000 or row['channels'] != 2 or target.exists()):
+                raise ValueError(f'Invalid score clip {name}')
+            shutil.copyfile(source/name, target)
+            if target.stat().st_size != row['bytes'] or digest(target) != row['sha256']:
+                raise ValueError(f'Corrupt score clip {name}')
+            total += row['bytes']
+    return total
+
+
 def package(a):
     if b'romfs:/world.mwp' not in a.elf.read_bytes():
         raise ValueError('Rebuild with NFS_ROMFS in a separate build directory')
@@ -37,6 +61,11 @@ def package(a):
         for name in ('world.mwp','world.nwc','world-streaming.bin','frontend-original/card-english.loc','cars/catalog.nvc'):
             if not (root/name).is_file():
                 raise ValueError(name)
+        score_size = 0
+        if getattr(a, 'score', None) or getattr(a, 'score_manifest', None):
+            if not (a.score and a.score_manifest):
+                raise ValueError('Supply both --score and --score-manifest')
+            score_size = stage_score(a.score, a.score_manifest, root)
         if getattr(a,'rev_archive',None):
             from nis_revs import stage
             stage(a.rev_archive,root/'audio/revs')
@@ -63,7 +92,7 @@ def package(a):
         out=base/'app.cia'
         run('makerom','-f','cia','-o',out,'-rsf',rsf,'-elf',a.elf,'-icon',base/'icon.icn','-banner',base/'banner.bnr','-DAPP_TITLE=NFSMW','-DAPP_PRODUCT_CODE=CTR-P-MW3D','-DAPP_UNIQUE_ID=0xE7A39','-DAPP_ROMFS='+str(root))
         with out.open('rb') as f:
-            if f.read(4)!=b'\x20\x20\0\0' or out.stat().st_size<sum(r['bytes'] for r in rows):
+            if f.read(4)!=b'\x20\x20\0\0' or out.stat().st_size<score_size+sum(r['bytes'] for r in rows):
                 raise ValueError('Invalid CIA size or header')
         print(len(rows),digest(out))
         out.replace(a.output)
@@ -72,6 +101,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('assets','opendsp','logo','audio','rsf','elf','output'):
         parser.add_argument('--'+name,required=True,type=Path)
+    parser.add_argument('--score',type=Path)
+    parser.add_argument('--score-manifest',type=Path)
     parser.add_argument('--rev-archive',type=Path)
     parser.add_argument('--minimap',type=Path)
     package(parser.parse_args())

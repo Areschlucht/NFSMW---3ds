@@ -344,7 +344,8 @@ static struct {
     WheelMotion wheels[MW_PATROL_TOTAL];
     MwPursuitSight sight[MW_PATROL_TOTAL];
     bool visible[MW_PATROL_TOTAL],sampled[MW_PATROL_TOTAL],load_failed;
-    float heat,elapsed,sample,grace;
+    float heat,elapsed,sample,grace,nearest;
+    bool seen,hit_cop;
     char message[64];
 } patrol;
 static bool patrol_active(void)
@@ -1070,7 +1071,38 @@ static int opening_actor_drive(void *context,DriveState *car,float *height,Drive
     return streamed_patrol_step(context,car,height,input,dt);
 }
 #endif
-static RockportCall update_audio(Screen screen, u32 down)
+#ifdef NFS_STREAMED_WORLD
+static MwScoreInput pursuit_audio_input(const DriveState *car, float height)
+{
+    MwScoreInput in = {0};
+    if (patrol_active()) {
+        in.active = true;
+        in.distance_m = patrol.nearest;
+        in.cooldown = patrol.state.phase == MW_PATROL_COOLDOWN;
+        in.searching = !patrol.seen && !in.cooldown;
+        in.hit_cop = patrol.hit_cop;
+        in.boxed = patrol.state.busted_timer > 0;
+    } else if (opening_actors.running && opening_actors.pursuit.pursuit_active) {
+        in.active = true;
+        in.distance_m = 65535;
+        for (unsigned i = 0; i < MW_PURSUIT_COPS; ++i) {
+            const MwPursuitCar *cop = &opening_actors.pursuit.actors[i];
+            if (!cop->active || cop->released) continue;
+            float dx = car->x - cop->motion.x, dz = car->z - cop->motion.z;
+            float dy = height - cop->height;
+            in.distance_m = fminf(in.distance_m, sqrtf(dx*dx + dz*dz + dy*dy));
+        }
+    }
+    if (in.active) {
+        in.speed_mps = hypotf(car->speed, car->lateral_speed);
+        float top = source_player_view.maximum_speedometer;
+        if (isfinite(top) && top > 0) in.top_speed_mps = top;
+    }
+    return in;
+}
+#endif
+
+static RockportCall update_audio(Screen screen, u32 down, const DriveState *car, float height, float dt)
 {
     RockportAudioFrame frame = {
         .silent = screen == MOVIE || screen == QUIT,
@@ -1088,6 +1120,13 @@ static RockportCall update_audio(Screen screen, u32 down)
         .scene_time = opening_cinema.elapsed,
 #endif
     };
+#ifdef NFS_STREAMED_WORLD
+    if (frame.driving) {
+        frame.pursuit = pursuit_audio_input(car, height);
+        frame.dt = frame.player_ready ? dt : 0;
+        patrol.hit_cop = false;
+    }
+#endif
     return rockport_audio_update(frame);
 }
 static bool scripted_opening(void)
@@ -3340,7 +3379,7 @@ int main(void)
             for(unsigned i=0;i<MW_PURSUIT_COPS;i++)if(opening_actors.pursuit.actors[i].active)(void)wheel_motion_update(&police_visual.rig,police_wheels+i,old_police+i,&opening_actors.pursuit.actors[i].motion);
         }
 #endif
-        RockportCall call = update_audio(screen, down);
+        RockportCall call = update_audio(screen, down, &car, height, dt);
         if (call == AUDIO_CALL_FAILED) frontend_notice = "PHONE AUDIO COULD NOT BE PLAYED";
         if (call == AUDIO_CALL_PLAYING) (void)mw_career_call_started(&career);
 #ifndef NFS_STREAMED_WORLD

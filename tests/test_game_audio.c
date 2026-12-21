@@ -13,6 +13,24 @@ int main(int argc,char**argv){
  assert(argc==4);MwMovie m={0};MwAudioStreamInfo info;
  assert(mw_audio_stream_open(&m,&info,argv[1]));assert(m.audio_frames==720384&&m.sample_rate==24000&&info.original_channels==2&&!info.flags);mw_movie_close(&m);
  MwGameAudio a={0};mock_movie_audio_time(0);assert(mw_game_audio_start(&a,argv[1]));assert(mock_game_audio_owners()==1&&!mw_game_audio_issued(&a));assert(!mw_game_audio_start(&a,argv[1]));issue(&a);
+ /* Append while the tail still belongs to NDSP. */
+ assert(!mw_game_audio_chain_music(&a,argv[1]));
+ for(unsigned i=0;i<5000 && a.stream.next_queue_block<a.music.audio_blocks;i++){
+     mock_movie_audio_advance(4096);
+     assert(mw_game_audio_update(&a));
+     mock_movie_audio_yield();
+ }
+ unsigned tail=mock_game_audio_queued(0);
+ Thread worker=a.stream.worker;
+ assert(tail && mw_game_audio_chain_music(&a,argv[1]));
+ assert(worker==a.stream.worker && tail==mock_game_audio_queued(0));
+ assert(!mw_movie_audio_played_samples(&a.stream) && !mw_game_audio_finished(&a));
+ for(unsigned i=0;i<5000 && !a.stream.next_queue_block;i++){
+     mock_movie_audio_advance(4096);
+     assert(mw_game_audio_update(&a));
+     mock_movie_audio_yield();
+ }
+ assert(a.stream.next_queue_block && mw_movie_audio_played_samples(&a.stream)<16384);
  /* Independent speech transport cannot reset/pause/close music's channel or
   * acquire/release its NDSP device. Use a genuine original packet as payload. */
  MwMovie shared_movie={0};MwMovieAudio shared={0};assert(mw_audio_stream_open(&shared_movie,&info,argv[1]));

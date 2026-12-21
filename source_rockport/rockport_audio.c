@@ -6,6 +6,9 @@
 #include "mw_nis_rev.h"
 #include "mw_game_audio.h"
 #include "mw_music_playlist.h"
+#include "mw_score_player.h"
+
+static MwScorePlayer score;
 
 static MwStoryAudio story_audio;
 static MwBeginningAudio beginning_audio;
@@ -42,6 +45,7 @@ void rockport_audio_stop(void)
     mw_beginning_audio_close(&beginning_audio);
     mw_game_audio_stop(&game_audio);
     engine_audio_attempted_key=0;
+    score = (MwScorePlayer){.bank=score.bank};
 }
 static void update_mix(RockportAudioFrame frame)
 {
@@ -55,23 +59,53 @@ static void update_mix(RockportAudioFrame frame)
        feeding throttle or advancing phone speech while gameplay is stopped. */
     bool wanted = frame.driving || frame.cinematic || (frame.driving_overlay && driving);
 
-    bool change = !story_audio.active && (wanted != driving || (frame.skip && !frame.driving_overlay));
+    if (!frame.driving_overlay)
+        mw_score_observe(&score, &frame.pursuit, frame.dt);
+    bool chase = frame.driving_overlay ? score.playing :
+        frame.driving && frame.pursuit.active && !score.blocked;
+    bool change = !story_audio.active && (wanted != driving || chase != score.playing ||
+        (frame.skip && !frame.driving_overlay && !chase));
     if (game_audio.active && !change) {
         if (!mw_game_audio_update(&game_audio)) {
+            bool failed_score = score.playing;
             rockport_audio_stop();
-            music_failed = true;
-        } else if (!story_audio.active && mw_game_audio_finished(&game_audio)) {
+            score.blocked = failed_score;
+            music_failed = !failed_score;
+        } else if (!story_audio.active && (mw_game_audio_finished(&game_audio) ||
+                   (score.playing && game_audio.music.audio_blocks &&
+                    game_audio.stream.next_queue_block == game_audio.music.audio_blocks))) {
             change = true;
         }
     }
     if (change) {
+        bool switched = driving != wanted;
         driving = wanted;
-        music_segment = cursor[driving] = mw_music_next(cursor[driving], driving);
         music_failed = false;
-        if (game_audio.active) {
-            char path[160];
-            snprintf(path, sizeof(path), ROOT "music/mw_music_%03u.nag", music_segment);
-            if (!mw_game_audio_change_music(&game_audio, path)) rockport_audio_stop();
+        char path[160];
+        if (chase && game_audio.active && !mw_game_audio_muted(&game_audio)) {
+            int clip = mw_score_next(&score);
+            if (clip >= 0) {
+                snprintf(path, sizeof(path), ROOT "music/mw_mus_%u_%03d.nag", score.bank, clip);
+                bool admitted = score.playing ? mw_game_audio_chain_music(&game_audio, path)
+                                              : mw_game_audio_change_music(&game_audio, path);
+                if (admitted) {
+                    score.playing = true;
+                    change = false;
+                }
+            }
+            /* Older installations may lack the banks. Do not retry every frame. */
+            if (change) score.blocked = true;
+        } else if (chase && game_audio.active) {
+            score.blocked = true;
+        }
+        if (change) {
+            if (switched || !score.playing || frame.skip)
+                music_segment = cursor[driving] = mw_music_next(cursor[driving], driving);
+            score.playing = false;
+            if (game_audio.active) {
+                snprintf(path, sizeof(path), ROOT "music/mw_music_%03u.nag", music_segment);
+                if (!mw_game_audio_change_music(&game_audio, path)) rockport_audio_stop();
+            }
         }
     }
     if(!game_audio.active&&!music_failed){
@@ -134,6 +168,7 @@ const char *rockport_audio_status(void)
 {
     if (story_audio.active) return "PHONE CALL";
     if (music_failed || mw_game_audio_muted(&game_audio)) return "AUDIO UNAVAILABLE";
+    if (score.playing) return "PURSUIT MUSIC";
     return mw_game_audio_issued(&game_audio) ? "DOWN: NEXT MUSIC TRACK" : NULL;
 }
 

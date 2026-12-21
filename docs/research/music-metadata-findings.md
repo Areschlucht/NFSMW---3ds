@@ -147,8 +147,80 @@ establish when the playback engine evaluates them.
 All four entry commands target node zero. Its signed lower and upper
 bounds are -1/20, 20/65, 65/110 and 110/127. The tracer checks the
 one-based sample reference against the zero-based descriptor table and
-reads the SCHl signature at the paired stream offset. Shared endpoints
-are unresolved. Bank 2 node 79 lacks a range for control 101 after the
-sequence 0, 63, 101, 127. The tracer rejects gaps pending evidence of
-the original fallback rule. Run `python3 tests/test_music_control.py DIR`
-to verify all banks.
+reads the SCHl signature at the paired stream offset.
+
+## Branch selection and state changes
+
+The supplied GOWE69 Speed.dol resolves the ambiguous bounds. Addresses
+below are virtual addresses. The matching symbol names are from the
+GOWE69 symbols.txt file in the nfsmw decompilation project.
+
+* PATHI_nextnode at 0x8037C72C reads the branch count from bits 15..19
+  of the big-endian word at node offset 4. The normal control loop at
+  0x8037C7F0 accepts the first inclusive range containing the control.
+  Both endpoints are signed bytes.
+* If no interval contains the control, PATHI_pickclosestbranch at
+  0x8037C6B0 chooses the smallest absolute distance to either endpoint.
+  A strict improvement replaces the current best, preserving file order
+  on ties. In bank 2, the sequence 0, 63, 101, 127 reaches node 79.
+  The next control of 101 selects node 80 via the interval 110..127.
+* The generated tables use the normal control value. The original
+  player can override that value for a limited number of steps. Those
+  overrides and the original event condition and beat scheduling logic
+  remain outside the scope of this graph.
+
+MusicFlow::ChangeStateTo and SFXCTL_Pathfinder5 PFXMAP identify the
+following event destinations in the four paired MPF files. The branch
+opcode 0x8c000 identifies the root node encoded in the argument's high
+16 bits. The roots are silent. Each step reports the sample of the
+destination node, converted to a zero-based index for native audio.
+
+| State | Event | Key | Bank 1 | Bank 2 | Bank 3 | Bank 4 |
+|---|---:|---|---:|---:|---:|---:|
+| Neutral | 10 | c0dc6f | 0 | 0 | 0 | 0 |
+| Lose | 11 | e9222f | 106 | 108 | 73 | 66 |
+| Win | 12 | 518c15 | 213 | 186 | 134 | 166 |
+| Elude | 13 | b39639 | 306 | 236 | 236 | 272 |
+| Shared start | 17 | 6e7282 | 0 | 0 | 0 | 0 |
+
+Run `python3 tools/build_score_graph.py DIR` with the four paired banks
+to regenerate the C header. The tool checks all 1,252 reachable sample
+headers across 1,280 reachable nodes and compresses adjacent controls
+that choose the same destination. Run `python3 tests/test_score_graph.py DIR`
+to compare compiled C output for all 163,840 node/control pairs against
+the source ranges. Run `python3 tests/test_music_control.py DIR` to check
+the shared cue, boundary cases and multi-step traces.
+
+## Playing the interactive banks on 3DS
+
+For a private build, supply the validated four MPF/MUS pairs and
+validation.json from extract_music_streams.py. From the project root run
+the following with MUSIC pointing to that directory, DECODER pointing to
+vgmstream-cli and WORK pointing to a private scratch directory.
+
+```sh
+python3 tools/build_interactive_music.py --source "$MUSIC" --decoder "$DECODER" \
+    --output "$WORK/score" --manifest "$WORK/score.json"
+python3 tests/test_score_graph.py "$MUSIC"
+bash tools/test_score_queue.sh "$WORK/score"
+NFSMW_SCORE="$WORK/score" NFSMW_SCORE_MANIFEST="$WORK/score.json" \
+    bash tools/build_rockport_cia.sh
+```
+
+The existing CIA prerequisites still apply, including NFSMW_RSF.
+The packager verifies the 1,310 files before adding them to RomFS.
+For SD builds the same files go in the existing music directory.
+The score player uses channel zero, retains queued samples across clip
+boundaries, and restores the current driving song from its beginning
+after a pursuit. If admission fails it falls back to the playlist for
+that chase. The test compares each NDSP submission with a synchronous
+read from the corresponding converted file. It cannot measure hardware
+underruns or actual speaker output.
+
+Patrol and opening-race inputs include closest officer distance, speed
+and vehicle top speed. Patrol adds loss of sight, cooldown, contact and
+arrest pressure. Intensity updates at 10 Hz. Bank rotation is sequential
+per chase. State requests take effect when the next clip is queued.
+Original bank selection, conditional transitions, callbacks, timed
+overrides and exact beat synchronization remain unverified. The current
+adapter does not feed separate crash, strategy or high-pressure pulses.

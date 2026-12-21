@@ -2,11 +2,14 @@
 #define ROCKPORT_AUDIO_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "mw_score_intensity.h"
 
 typedef enum { AUDIO_CALL_IDLE, AUDIO_CALL_PLAYING, AUDIO_CALL_FAILED } RockportCall;
 typedef struct {
     bool silent, driving, cinematic, driving_overlay, skip;
     bool player_ready, scene_ready;
+    MwScoreInput pursuit;
+    float dt;
     uint32_t vehicle;
     float rpm, throttle, scene_time;
 } RockportAudioFrame;

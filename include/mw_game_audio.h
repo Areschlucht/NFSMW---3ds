@@ -31,6 +31,7 @@ typedef struct {
  * channel10 through mw_story_audio_start_shared and must stop before this owner.
  * Music is an original segment, not an assertion about the PathFinder playlist.
  */
+bool mw_game_audio_chain_music(MwGameAudio *, const char *path);
 bool mw_game_audio_change_music(MwGameAudio *, const char *path);
 bool mw_game_audio_start(MwGameAudio *,const char *music_path);
 /* Main-thread bounded queue work only, no filesystem reads. */

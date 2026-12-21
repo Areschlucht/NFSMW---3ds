@@ -7,6 +7,16 @@ from pathlib import Path
 from music_metadata_inspect import STREAM_BYTES, inspect_mpf, require
 
 
+def choose_branch(edges, control):
+    """USA Speed.dol PATHI_nextnode and PATHI_pickclosestbranch."""
+    require(edges and 0 <= control <= 127, 'Invalid control or empty branch list')
+    for edge in edges:
+        if edge[0] <= control <= edge[1]:
+            return edge
+    # min retains the first edge on ties, matching the strict comparison.
+    return min(edges, key=lambda e: min(abs(control-e[0]), abs(control-e[1])))
+
+
 def trace(path, controls):
     data = path.read_bytes()
     stream = path.with_suffix('.MUS')
@@ -37,10 +47,8 @@ def trace(path, controls):
             require(0 <= control <= 127, 'Control outside 0..127')
             record = node(current)
             require(record[2:4] == b'\x00\x20', 'Unsupported node type')
-            choices = [(lo, hi, dest) for lo, hi, dest in
-                       struct.iter_unpack('>bbH', record[16:]) if lo <= control <= hi]
-            require(len(choices) == 1, 'Missing or ambiguous branch at shared boundary')
-            lo, hi, dest = choices[0]
+            edges = list(struct.iter_unpack('>bbH', record[16:]))
+            lo, hi, dest = choose_branch(edges, control)
             clip = struct.unpack_from('>H', node(dest))[0] - 1
             require(0 <= clip < report['streamed_sample_count'], 'Non-audio target')
             units, duration = struct.unpack_from('>II', data, samples + 8*clip)

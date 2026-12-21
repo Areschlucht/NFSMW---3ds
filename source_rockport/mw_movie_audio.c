@@ -61,7 +61,7 @@ bool mw_movie_audio_update(MwMovieAudio *a)
     for(unsigned i=0;i<MW_MOVIE_AUDIO_QUEUES;i++){
         MwMovieAudioSlot *s=&a->slots[i];
         if(s->state==SLOT_QUEUED&&s->wave.status==NDSP_WBUF_DONE){
-            uint32_t end=s->first_sample+s->frames;if(end>a->completed_samples)a->completed_samples=end;
+            uint32_t end=s->first_sample+s->frames;if(s->block!=UINT32_MAX && end>a->completed_samples)a->completed_samples=end;
             s->state=SLOT_EMPTY;LightEvent_Signal(&a->wake);
         }
         ready+=s->state==SLOT_READY;queued+=s->state==SLOT_QUEUED;
@@ -99,7 +99,7 @@ uint64_t mw_movie_audio_played_samples(MwMovieAudio *a)
         if(seq!=ndspChnGetWaveBufSeq(a->channel))continue;
         for(unsigned i=0;i<MW_MOVIE_AUDIO_QUEUES;i++){
             MwMovieAudioSlot *s=&a->slots[i];
-            if(s->state!=SLOT_QUEUED||s->wave.sequence_id!=seq)continue;
+            if(s->state!=SLOT_QUEUED||s->block==UINT32_MAX||s->wave.sequence_id!=seq)continue;
             if(pos>s->frames)pos=s->frames;
             uint64_t value=(uint64_t)s->first_sample+pos;if(value>played)played=value;
         }
@@ -141,6 +141,35 @@ static void join_worker(MwMovieAudio *a)
         LightLock_Lock(&a->lock);a->worker_stop=true;LightLock_Unlock(&a->lock);LightEvent_Signal(&a->wake);
         threadJoin(a->worker,UINT64_MAX);threadFree(a->worker);a->worker=NULL;
     }
+}
+
+bool mw_movie_audio_chain_music(MwMovieAudio *a, MwMovie *next)
+{
+    if (!a || !a->active || !a->owns_ndsp || !a->ndsp_ready || a->channel ||
+        !a->started || a->paused || a->failed || a->movie->video || !next ||
+        next == a->movie || next->video || !next->audio || !next->audio_blocks ||
+        next->sample_rate != a->movie->sample_rate) return false;
+
+    LightLock_Lock(&a->lock);
+    if (a->worker_failed || a->worker_stop ||
+        a->next_queue_block != a->movie->audio_blocks) {
+        LightLock_Unlock(&a->lock);
+        return false;
+    }
+    /* Every old block has completed its file read. Keep queued buffers
+       alive until NDSP releases them, excluding them from the new clock. */
+    for (unsigned i = 0; i < MW_MOVIE_AUDIO_QUEUES; ++i)
+        if (a->slots[i].state == SLOT_QUEUED) a->slots[i].block = UINT32_MAX;
+    MwMovie old = *a->movie;
+    *a->movie = *next;
+    *next = old;
+    a->next_read_block = a->next_queue_block = 0;
+    a->completed_samples = a->last_played = 0;
+    a->audio_done = false;
+    a->tail_start_ms = 0;
+    LightLock_Unlock(&a->lock);
+    LightEvent_Signal(&a->wake);
+    return true;
 }
 
 bool mw_movie_audio_swap_music(MwMovieAudio *a, MwMovie *next)
