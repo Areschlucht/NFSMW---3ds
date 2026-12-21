@@ -2,12 +2,14 @@
 #define ROCKPORT_AUDIO_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "mw_trax.h"
 #include "mw_score_intensity.h"
 
 typedef enum { AUDIO_CALL_IDLE, AUDIO_CALL_PLAYING, AUDIO_CALL_FAILED } RockportCall;
 typedef struct {
     bool silent, driving, cinematic, driving_overlay, skip;
-    bool player_ready, scene_ready;
+    bool player_ready, scene_ready, trax_menu;
+    unsigned preview;
     MwScoreInput pursuit;
     float dt;
     uint32_t vehicle;
@@ -15,6 +17,8 @@ typedef struct {
 } RockportAudioFrame;
 
 /* One shared sound device. Only the main thread calls this interface. */
+void rockport_audio_seed(unsigned random);
+void rockport_audio_trax(MwTrax config);
 void rockport_audio_levels(unsigned music, unsigned engine);
 void rockport_audio_stop(void);
 void rockport_audio_effect(unsigned slot, float gain);

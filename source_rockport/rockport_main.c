@@ -137,7 +137,7 @@ static MwTrafficCar street_cars[4];
 static WheelMotion street_wheels[4];
 static float traffic_half_extent,traffic_ground_offset,traffic_accumulator;
 static const char *active_car_id="BMWM3GTRE46";
-typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES,FE_ALIAS_MANAGER } FrontendPage;
+typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES,FE_ALIAS_MANAGER,FE_TRAX } FrontendPage;
 static FrontendPage frontend_page=FE_TITLE;
 static MwAliasStore aliases;
 static unsigned frontend_selected;
@@ -376,11 +376,13 @@ static RockportOptions options;
 
 static void adjust_option(unsigned row, int direction)
 {
-    if (!rockport_options_adjust(&options, row, direction)) return;
-    if (row == OPT_CAMERA) {
+    if (frontend_page==FE_TRAX) rockport_trax_adjust(&options,row,direction);
+    else if (!rockport_options_adjust(&options, row, direction)) return;
+    if (frontend_page!=FE_TRAX && row == OPT_CAMERA) {
         driving_view = options.camera;
         player_camera_reset_pending = true;
     }
+    rockport_audio_trax(options.trax);
     rockport_audio_levels(options.music, options.engine);
     frontend_notice = rockport_options_save(&options, SAVE_ROOT) ? NULL : "OPTIONS NOT SAVED";
 }
@@ -499,6 +501,7 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_CAREER||frontend_page==FE_PURCHASE||frontend_page==FE_RACE_SETUP)return 2;
     if(frontend_page==FE_RACE_RESULT)return 3;
     if(frontend_page==FE_QUICK)return quick_event_count?(unsigned)quick_event_count:1;
+    if (frontend_page==FE_TRAX) return MW_TRAX_COUNT;
     return frontend_page==FE_OPTIONS?OPT_COUNT:1;
 }
 static bool frontend_icons(void)
@@ -523,7 +526,7 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_icons()){ui->icon_menu=&menu_layout;ui->menu_icons=&menu_icons;}
     ui->alias_name=mw_alias_selected_name(&aliases);
     if(frontend_page==FE_DELETE)for(unsigned i=0;i<aliases.count;i++)if(aliases.aliases[i].id==alias_delete_id)ui->alias_name=aliases.aliases[i].name;
-    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE","ALIAS MANAGER"}[frontend_page];
+    ui->frontend_title=(const char*[]){"MOST WANTED","ALIAS MANAGER","MAIN MENU","CAREER","QUICK RACE","CHALLENGE SERIES","OPTIONS","DELETE ALIAS?","RACE SETUP","PAUSED","SAFE HOUSE","PARTS SHOP","PARTS","CHOOSE YOUR CAR","PURCHASE CAR","RACE COMPLETE","CAR VIEWER","MY CARS","RIVAL REWARDS","CONFIRM MARKERS?","BLACKLIST","CAREER","MESSAGES","BLACKLIST","NEXT CAREER ACTIVITY","PERFORMANCE","ALIAS MANAGER","EA TRAX"}[frontend_page];
     if(frontend_page==FE_SOURCE_TEXT){
         MwCareerRival rival;
         if(mw_career_rivals_get(&career_rivals,source_text_bin,&rival)){
@@ -552,6 +555,7 @@ static void frontend_model(MwUiModel *ui)
         ui->frontend_rows[i]=frontend_page==FE_ALIASES?(alias_picker==ALIAS_PICK_NORMAL?(row?aliases.aliases[row-1].name:"CREATE ALIAS"):aliases.aliases[row].name):
             frontend_page==FE_ALIAS_MANAGER?(const char*[]){"CREATE NEW","LOAD","SAVE","DELETE"}[row]:
             frontend_page==FE_MAIN?frontend_main_items[row]:
+            frontend_page==FE_TRAX?rockport_trax_label(&options,row):
             frontend_page==FE_OPTIONS?rockport_option_label(&options,row):
             frontend_page==FE_DELETE?(row?"CANCEL":"DELETE"):
             frontend_page==FE_PAUSE?(const char*[]){"RESUME","JUMP TO SAFE HOUSE","MAIN MENU"}[row]:
@@ -607,6 +611,11 @@ static void frontend_model(MwUiModel *ui)
     if(frontend_page==FE_SHOP_PACKAGES)ui->frontend_title=shop_performance_names[shop_performance_type];
     ui->frontend_hint=frontend_notice?frontend_notice:frontend_page==FE_ALIASES?(alias_picker==ALIAS_PICK_NORMAL?"A: LOAD  X: RENAME  Y: DELETE":alias_picker==ALIAS_PICK_LOAD?"A: LOAD  B: BACK":"A: DELETE  B: BACK"):
         frontend_page==FE_MAIN?"A: SELECT  Y: EXPLORE ROCKPORT":"A: SELECT  B: BACK";
+    if(frontend_page==FE_TRAX&&!frontend_notice){
+        static char hint[96];
+        snprintf(hint,sizeof hint,"%s  |  X: PLAY  A: CHANGE",rockport_trax_artist(frontend_selected));
+        ui->frontend_hint=hint;
+    }
     if(frontend_page==FE_OPTIONS&&!frontend_notice)ui->frontend_hint="LEFT/RIGHT: CHANGE  B: BACK";
     if(frontend_page==FE_CAR_BROWSER&&!frontend_notice)ui->frontend_hint="A: VIEW CAR  Y: EXPLORE  B: BACK";
     if(frontend_page==FE_CAR_CHOICE||frontend_page==FE_PURCHASE){
@@ -1107,6 +1116,8 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
     RockportAudioFrame frame = {
         .silent = screen == MOVIE || screen == QUIT,
         .driving = screen == DRIVE,
+        .trax_menu = screen==MENU && frontend_page==FE_TRAX,
+        .preview = (down & KEY_X) ? frontend_selected+1 : 0,
         .cinematic = screen == NIS,
         .driving_overlay = screen == MENU && (frontend_page == FE_PAUSE ||
             (inbox_from_drive && (frontend_page == FE_INBOX || frontend_page == FE_SOURCE_TEXT))),
@@ -2729,8 +2740,11 @@ int main(void)
         if(component&&bytes==222528)ndspUseComponent(component,(u32)bytes,0xff,0xff);
     }
 #endif
+    srand((unsigned)osGetTime());
+    rockport_audio_seed((unsigned)rand());
     rockport_options_load(&options, SAVE_ROOT);
     driving_view = options.camera;
+    rockport_audio_trax(options.trax);
     rockport_audio_levels(options.music, options.engine);
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);
@@ -2793,7 +2807,7 @@ int main(void)
                 if(down&(KEY_UP|KEY_CPAD_UP))rockport_audio_effect(2,.7f);
                 else if(down&(KEY_LEFT|KEY_CPAD_LEFT))rockport_audio_effect(4,.7f);
             }
-            if (frontend_page == FE_OPTIONS && !accept && !(down & KEY_B)) {
+            if ((frontend_page == FE_OPTIONS || frontend_page == FE_TRAX) && !accept && !(down & KEY_B)) {
                 if (down & KEY_DLEFT) adjust_option(frontend_selected, -1);
                 else if (down & KEY_DRIGHT) adjust_option(frontend_selected, 1);
             }
@@ -2870,6 +2884,7 @@ int main(void)
                 frontend_selected=0;frontend_notice=NULL;
                 if(back_page==FE_PURCHASE||back_page==FE_CAR_CHOICE)frontend_selected=starter_row;
                 else if(back_page==FE_ALIAS_MANAGER)frontend_selected=4;
+                else if(back_page==FE_TRAX){frontend_page=FE_OPTIONS;frontend_selected=OPT_TRAX;}
                 else if(back_page==FE_OPTIONS&&frontend_page==FE_MAIN)frontend_selected=5;
                 else if(back_page==FE_ALIASES&&alias_picker!=ALIAS_PICK_NORMAL)frontend_selected=alias_manager_selected;
             }
@@ -3086,8 +3101,11 @@ int main(void)
                 }else if(frontend_page==FE_DELETE){
                     if(!frontend_selected){MwAliasStore next=aliases;if(mw_alias_remove(&next,alias_delete_id))save_aliases(&next);}
                     frontend_page=FE_ALIASES;frontend_selected=0;
+                }else if(frontend_page==FE_TRAX){
+                    adjust_option(frontend_selected,1);
                 }else if(frontend_page==FE_OPTIONS){
                     if (frontend_selected == OPT_CONTROLS) screen = CONTROLS;
+                    else if (frontend_selected == OPT_TRAX) {frontend_page=FE_TRAX;frontend_selected=0;}
                     else if (frontend_selected == OPT_EXIT) screen = QUIT;
                     else if (frontend_selected == OPT_BACK) {frontend_page=FE_MAIN;frontend_selected=5;}
                     else adjust_option(frontend_selected, 1);

@@ -224,3 +224,33 @@ per chase. State requests take effect when the next clip is queued.
 Original bank selection, conditional transitions, callbacks, timed
 overrides and exact beat synchronization remain unverified. The current
 adapter does not feed separate crash, strategy or high-pressure pulses.
+
+## EA Trax controls
+
+Options → EA Trax lists 26 songs by their resolved MW_MUSIC clip number.
+The selected artist appears under the list. A or left/right changes a song
+between Off, Menu, Drive and Both. X previews the selected song, including
+disabled entries. Leaving the list restarts the previous menu selection.
+The Play Order and Pursuit Music switches are in Options.
+
+MWO2 saves two 26-bit masks, shuffle and interactive music preferences
+alongside the previous controls, volume, units and camera settings. The
+two alternating slots still accept MWO1 and choose the newest valid
+sequence. Legacy files use the USA default playlist on first load. Options
+are shared across aliases. A blank playlist silences channel zero while
+keeping the shared device available to engines, effects and calls.
+
+SFXObj_Pathfinder.cpp InitializeEATrax and GenNextMusicTrackID maintain
+independent enabled and unplayed sets. The port uses that approach with
+a locally seeded random generator. Initial interactive bank selection
+is randomized and later chases rotate through banks. Exact original
+random sequences, project swap timing and profile-specific playlist
+storage remain unverified.
+
+Recreate the catalog with the fixed USA attribute image and MW_MUSIC.MPF.
+
+```sh
+python3 tools/build_trax_catalog.py "$FIXED" "$MUSIC/MW_MUSIC.MPF" > include/mw_trax_catalog.inc
+python3 tests/test_music_playlist.py "$FIXED" "$MUSIC/MW_MUSIC.MPF"
+bash tools/test_rockport_modules.sh
+```
