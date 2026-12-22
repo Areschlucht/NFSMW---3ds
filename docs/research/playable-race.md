@@ -166,6 +166,7 @@ failure rollback and one-shot finish/cancel.
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
  -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -Iinclude \
  tests/test_playable_race.c source_bmw/mw_playable_race.c \
+ source_bmw/mw_race_countdown.c source_bmw/mw_race_knockout.c \
  source_bmw/mw_race_session.c source_bmw/mw_race_progress.c \
  source_bmw/mw_event_catalog.c source_bmw/mw_alias.c \
  source_bmw/mw_story_tutorial.c -lm -o /tmp/nfsmw-playable-race-test

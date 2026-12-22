@@ -6,6 +6,20 @@ typedef struct {
     bool throttle, brake, reverse, handbrake, nitrous, look_back;
 } RockportPedals;
 
+typedef enum {
+    ROCKPORT_KEEP_POSE, ROCKPORT_ROAM_SPAWN, ROCKPORT_RACE_GRID, ROCKPORT_RECOVER_GATE
+} RockportPlacement;
+
+/* A scheduled grid takes priority over a simultaneous reset. Never move a
+   racer to the free-roam spawn, even transiently during a loading retry. */
+static inline RockportPlacement rockport_placement(bool entering, bool resume,
+    bool racing, bool pending_grid, bool reset)
+{
+    if (pending_grid) return ROCKPORT_RACE_GRID;
+    if (racing) return reset ? ROCKPORT_RECOVER_GATE : ROCKPORT_KEEP_POSE;
+    return reset || (entering && !resume) ? ROCKPORT_ROAM_SPAWN : ROCKPORT_KEEP_POSE;
+}
+
 /* GameCube drive_analog uses R/L and A/B. 3DS shoulders are digital.
    Select/ZL and Y substitute for C-stick down with automatic shifting. */
 static inline RockportPedals rockport_controls(bool classic, bool a, bool b,

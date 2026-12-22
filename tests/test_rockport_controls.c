@@ -4,6 +4,14 @@
 
 int main(void)
 {
+    for (unsigned bits=0;bits<32;bits++) {
+        bool entering=bits&1, resume=bits&2, racing=bits&4, grid=bits&8, reset=bits&16;
+        RockportPlacement p=rockport_placement(entering,resume,racing,grid,reset);
+        assert((p==ROCKPORT_RACE_GRID)==grid);
+        assert((p==ROCKPORT_RECOVER_GATE)==(!grid && racing && reset));
+        assert((p==ROCKPORT_ROAM_SPAWN)==(!grid && !racing && (reset || (entering && !resume))));
+        if (!grid && !reset && (racing || resume || !entering)) assert(p==ROCKPORT_KEEP_POSE);
+    }
     for (unsigned bits = 0; bits < 64; ++bits) {
         bool a = bits&1, b = bits&2, y = bits&4, l = bits&8, r = bits&16, rear = bits&32;
         RockportPedals gc = rockport_controls(false,a,b,y,l,r,rear);

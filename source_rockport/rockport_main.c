@@ -3253,7 +3253,10 @@ int main(void)
             screen=MENU;frontend_page=FE_OWNED_CARS;frontend_selected=0;
             frontend_notice="IMPOUNDED - SELECT TO RELEASE";ui_changed=true;
         }
-        if (screen==DRIVE && ((before!=DRIVE&&!resume_drive&&!race_active()) || (down&KEY_X))) {
+        RockportPlacement placement=screen==DRIVE ?
+            rockport_placement(before!=DRIVE,resume_drive,race_active(),race_spawn_pending,down&KEY_X) :
+            ROCKPORT_KEEP_POSE;
+        if (placement==ROCKPORT_ROAM_SPAWN) {
 #ifdef NFS_STREAMED_WORLD
             stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
 #endif
@@ -3277,13 +3280,24 @@ int main(void)
             reset_player_camera(&car,height);
             spawn_street_cars(&car,height);
         }
-        if(race_spawn_pending){
+        if(placement==ROCKPORT_RACE_GRID){
             if(!place_race_player(&car,&height,&pose,&motion,false)){
                 screen=MENU;frontend_page=FE_CAREER;frontend_notice="RACE START COULD NOT BE PLACED";
             }
             race_spawn_pending=false;ui_changed=true;
-        }else if(screen==DRIVE&&(down&KEY_X)&&race_active()){
-            (void)place_race_player(&car,&height,&pose,&motion,true);
+        }else if(placement==ROCKPORT_RECOVER_GATE){
+            if(place_race_player(&car,&height,&pose,&motion,true)){
+                edge=false;
+#ifdef NFS_STREAMED_WORLD
+                stream_has_frame=false;stream_blocked=false;stream_load_announced=false;
+#endif
+            }else{
+                /* A rejected recovery must not freeze a playable race or
+                   overwrite an earlier streaming failure diagnostic. */
+                static const char message[]="Checkpoint unavailable - position kept";
+                svcOutputDebugString(message,sizeof(message)-1);
+            }
+            ui_changed=true;
         }
         /* A cold career resume deliberately preserves its pose. It still
            needs a valid first view before streaming can admit the world;
