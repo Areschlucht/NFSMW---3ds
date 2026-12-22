@@ -15,6 +15,7 @@ struct MwDrivingApp {
     MwDrivingSessionHooks world_hooks;
     MwVehicleBodyInitialization initialization;
     MwPlayerCollisionState pending_collision;
+    MwImpactContact impact;
     float offset[3],tick_time,committed_time,wheel_rotation_radians[4];
     uint64_t collision_events,engine_blown_events;
     bool pending,in_advance,batch_bound;
@@ -74,7 +75,9 @@ static bool after_tail(void *context,const MwVehicleRuntimeState *state,const Mw
 }
 static void publish(void *context,const MwBodyWorldEvent *events,size_t count,
     const MwVehicleRuntimeState *state,const MwVehicleRuntimeOutput *output){
-    MwDrivingApp *a=context;(void)state;(void)output;
+    MwDrivingApp *a=context;
+    for(size_t i=0;i<count;i++)
+        mw_impact_event(&a->impact,events+i,a->config.entity_id,state->body.orientation+8);
     if(a->pending)a->backend.state.collision=a->pending_collision;
     a->collision_events+=count;a->pending=false;
     if(a->config.events)a->config.events(a->config.event_context,events,count,a->tick_time);
@@ -262,6 +265,7 @@ bool mw_driving_app_spawn_native(MwDrivingApp *a,const float position[3],const f
     }
     if(a->session){mw_driving_session_close(a->session);free(a->session);}mw_driving_world_close(a->world);
     a->world=world;a->session=session;a->world_hooks=world_hooks;a->initialization=initialization;
+    a->impact=(MwImpactContact){0};
     a->collision_events=0;a->engine_blown_events=0;a->pending=false;a->committed_time=time;a->error[0]=0;
     memset(a->wheel_rotation_radians,0,sizeof(a->wheel_rotation_radians));return true;
 }
@@ -389,6 +393,14 @@ bool mw_driving_app_story_command(MwDrivingApp *a,const MwDrivingStoryCommand *c
     *receipt=(MwDrivingStoryReceipt){a->committed_time,trial.deadline,changed!=0};return true;
 }
 
+bool mw_driving_app_take_impact(MwDrivingApp *a,MwImpactContact *out)
+{
+    if(!a||!out||a->in_advance||!a->session||a->session->trial_active||a->impact.magnitude<=0)return false;
+    *out=a->impact;
+    a->impact=(MwImpactContact){0};
+    return true;
+}
+
 /* A patrol car is a moving obstacle outside the static collision grid. Apply
    an impulse only along the approach normal. Keep suspension, vertical speed
    and wheel state intact and never move the player to unchecked geometry. */
@@ -406,5 +418,8 @@ bool mw_driving_app_patrol_contact(MwDrivingApp *a,float dx,float dz,float obsta
     float impulse=approach*(yielded?.28f:1.04f);
     float x=v[2]-dx*impulse,z=v[0]-dz*impulse;
     if(!isfinite(x)||!isfinite(z))return false;
+    const float *forward=a->backend.state.body.orientation+8;
+    mw_impact_observe(&a->impact,true,false,approach*approach,impulse,
+                      -(forward[2]*dx+forward[0]*dz));
     v[2]=x;v[0]=z;return true;
 }

@@ -1132,9 +1132,20 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
 #endif
     };
 #ifdef NFS_STREAMED_WORLD
+    /* Drain every frame, including transitions, so an old impulse cannot
+       replay when the next world or race becomes ready. */
+    MwImpactContact contact;
+    bool struck=source_player && mw_driving_app_take_impact(source_player,&contact);
     if (frame.driving) {
         frame.pursuit = pursuit_audio_input(car, height);
         frame.lateral_mps = car->lateral_speed;
+        if (struck && frame.player_ready) {
+            frame.impact = true;
+            frame.impact_car = contact.car;
+            frame.impact_side = contact.side;
+            frame.impact_magnitude = contact.magnitude;
+            frame.pursuit.crash = true;
+        }
         frame.dt = frame.player_ready ? dt : 0;
         patrol.hit_cop = false;
     }

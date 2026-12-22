@@ -139,3 +139,37 @@ not verify the upstream trigger. With the full control graph the probe
 still lacks a valid lifetime owner at 0x8035aadc on teardown. No collision
 audio is dispatched from this inventory. Material selection, delay,
 pitch, randomization and concurrent layer playback remain outstanding.
+
+## Collision playback integration
+
+The port now dispatches impacts directly from committed body events and
+the existing patrol impulse path. This replaces the earlier inventory-only
+state. It bypasses the original AEMS lifetime owner. A frame consumes the
+strongest pending hit once, including when a transition discards it.
+Terrain support contacts do not generate wall hits. Kinematic traffic
+without collision events has no trigger here.
+
+The original USA audioimpact collections map front and side car/wall
+contacts to 64 variants. Magnitude selects a level by rounding 3 times
+clamped magnitude. The shared counter advances before selecting a variant.
+The native NIP1 pack retains the other events for subsequent material and
+prop dispatch. All 608 events are queue-tested. The current dispatcher
+does not exercise all 608 in gameplay.
+
+The player uses channels 11 through 23, a resident 2464254-byte payload
+and 994496 bytes of linear scratch. Each channel queues silence for its
+offset, followed by its pitched mono sample. It interprets offset as ms,
+pitch as Q12 and volume as Q15. These timing assumptions, the local random
+sequence, pan law, 6 dB headroom and voice stealing require comparison to
+hardware. The separate host preview plays a front wall impact and a side
+car impact using the actual mock queue parameters. It excludes other buses.
+
+```sh
+python3 tools/build_impact_levels.py "$ATTRIBUTES" | cmp - include/mw_impact_levels.h
+bash tools/test_impact_audio.sh "$INGAMEB_VM_NGC" "$AUDIO" "$WORK/impacts.raw"
+ffmpeg -f s16le -ac 2 -ar 32028 -i "$WORK/impacts.raw" "$WORK/impacts.wav"
+```
+
+The CIA script accepts NFSMW_INGAMEB_VM to specify the original bundle.
+SD staging uses tools/build_impact_audio.py with the bundle, private
+audio directory and destination audio/impacts.nip as arguments.

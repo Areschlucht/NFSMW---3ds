@@ -2,6 +2,7 @@
 #define MW_DRIVING_APP_H
 #include "mw_driving_world.h"
 #include "mw_event_catalog.h"
+#include "mw_impact_contact.h"
 
 typedef struct MwDrivingApp MwDrivingApp;
 typedef struct {
@@ -109,6 +110,7 @@ bool mw_driving_app_terrain(const MwDrivingApp *,MwDrivingTerrainView *);
 /* MwPursuitWorldRay-compatible callback using the already admitted world.
    No lazy world construction or I/O; rejects during app advance/trial and
    stale collision activation, preserving actual_hit on any failure. */
+bool mw_driving_app_take_impact(MwDrivingApp *, MwImpactContact *);
 bool mw_driving_app_patrol_contact(MwDrivingApp *,float dx,float dz,float obstacle_x,float obstacle_z,bool yielded);
 bool mw_driving_app_pursuit_ray(void *,const float from_native[4],
     const float to_native[4],unsigned mode,bool *actual_hit);

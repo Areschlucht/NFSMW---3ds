@@ -29,5 +29,6 @@ unsigned mock_movie_audio_queued(void);void mock_movie_audio_yield(void);
 unsigned mock_game_audio_queued(unsigned channel);
 void mock_game_audio_advance(unsigned channel,u32 samples);
 unsigned mock_game_audio_owners(void);
+float mock_game_audio_gain(unsigned channel,unsigned side);
 float mock_game_audio_rate(unsigned channel);
 #endif

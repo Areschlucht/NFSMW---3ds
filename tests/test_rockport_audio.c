@@ -1,10 +1,22 @@
 /* Host test of device ownership and game state transitions. */
 #include "rockport_audio.h"
+#include "mw_impact_audio.h"
 #include "mw_story_audio.h"
 #include "mw_beginning_audio.h"
 #include <assert.h>
 #include <string.h>
 
+static unsigned hit_count, hit_event;
+bool mw_impact_open(MwImpactAudio *a,const char *path){return true;}
+void mw_impact_silence(MwImpactAudio *a){a->pending=false;}
+void mw_impact_close(MwImpactAudio *a){mw_impact_silence(a);}
+bool mw_impact_play(MwImpactAudio *a,unsigned event,float gain)
+{
+    assert(gain>0 && gain<=1);
+    hit_count++;
+    hit_event=event;
+    return a->pending=true;
+}
 static float loops[2];
 bool mw_game_audio_load_loop(MwGameAudio *a,unsigned slot,const char *path)
 {
@@ -142,6 +154,16 @@ int main(void)
     rockport_audio_update(drive);
     assert(strstr(selected, "mw_mus_1_") && !strcmp(rockport_audio_status(), "PURSUIT MUSIC"));
     assert(loops[0]>0 && !loops[1]);
+    drive.impact=true;
+    drive.impact_magnitude=1;
+    rockport_audio_update(drive);
+    assert(hit_count==1 && hit_event==54);
+    drive.impact_car=true;
+    drive.impact_side=true;
+    drive.impact_magnitude=.5f;
+    rockport_audio_update(drive);
+    assert(hit_count==2 && hit_event==26);
+    drive.impact=false;
     drive.lateral_mps=-6;
     rockport_audio_update(drive);
     assert(loops[0]>0 && loops[1]>0);

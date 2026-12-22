@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <math.h>
 #include "mw_score_player.h"
+#include "mw_impact_audio.h"
+#include "mw_impact_levels.h"
+
+static MwImpactAudio impacts;
+static unsigned impact_counter;
 
 static MwScorePlayer score;
 
@@ -65,6 +70,7 @@ void rockport_audio_stop(void)
        workers before the music owner releases NDSP. */
     mw_story_audio_stop(&story_audio);
     mw_beginning_audio_close(&beginning_audio);
+    mw_impact_close(&impacts);
     mw_game_audio_stop(&game_audio);
     engine_audio_attempted_key=0;
     previewing=false;
@@ -175,11 +181,19 @@ static void update_mix(RockportAudioFrame frame)
             (void)mw_game_audio_load_effect(&game_audio,4,ROOT "audio/ui_left.nag");
             (void)mw_game_audio_load_loop(&game_audio,5,ROOT "audio/siren.nag");
             (void)mw_game_audio_load_loop(&game_audio,6,ROOT "audio/skid.nag");
+            (void)mw_impact_open(&impacts,ROOT "audio/impacts.nip");
         }
     }
     /* Native attenuation until the original distance and wheel controllers
        are available. Never retrigger a running wave to change its gain. */
     bool live = frame.driving && frame.player_ready;
+    if (!live) mw_impact_silence(&impacts);
+    else if (frame.impact && frame.impact_magnitude>0 && isfinite(frame.impact_magnitude)) {
+        float gain=0;
+        unsigned event=mw_impact_select(frame.impact_car,frame.impact_side,
+                                        frame.impact_magnitude,++impact_counter,&gain);
+        (void)mw_impact_play(&impacts,event,gain);
+    }
     float siren=0, skid=0;
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)

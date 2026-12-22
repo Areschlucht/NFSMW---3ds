@@ -91,6 +91,8 @@ int main(int argc,char **argv){
     collision->ready=true;
     const float invalid[3]={NAN,0,0},forward[3]={0,0,1};assert(!mw_driving_app_spawn_native(app,invalid,forward,0));
     MwDrivingAppView after;assert(mw_driving_app_view(app,&after)&&!memcmp(&before,&after,sizeof(before)));
+    unsigned impact_count=0;
+    MwImpactContact impact;
     float maximum_speed=0,maximum_displacement=0;
     for(unsigned i=0;i<1500;i++){
         MwVehicleRuntimeInput input={0};if(i>=120&&i<480)input.throttle=.3f;
@@ -101,6 +103,11 @@ int main(int argc,char **argv){
         else if(i>=1200)input.brake=1;
         MwDrivingAdvance result=mw_driving_app_advance(app,&input,mw_driving_backend_step_seconds(),1);
         if(result.status||result.completed_ticks!=1){fprintf(stderr,"tick%u failed %s\n",i,mw_driving_app_error(app));return 2;}
+        if(mw_driving_app_take_impact(app,&impact)){
+            assert(impact.magnitude>0 && impact.magnitude<=1);
+            ++impact_count;
+            assert(!mw_driving_app_take_impact(app,&impact));
+        }
         MwDrivingAppView moving;assert(mw_driving_app_view(app,&moving));
         assert(mw_driving_app_terrain(app,&terrain)&&terrain.count==moving.world.triangles);
         for(size_t t=0;t<terrain.count;t++)assert(isfinite(terrain.triangles[t].point0[1]));
@@ -128,6 +135,11 @@ int main(int argc,char **argv){
     MwDrivingAppView blown;assert(mw_driving_app_view(app,&blown));
     assert(blown.story.blown&&blown.story.deadline==0&&blown.engine_throttle==0&&blown.engine_blown_events==1);
     assert(blown_effects==1&&blown_time>=deadline&&effect_callbacks==1560);
-    printf("{\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"maximum_speed_mps\":%.9g,\"maximum_displacement_m\":%.9g,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true,\"engine_blown_once\":true,\"memory_profile\":%s}\n",(unsigned long long)blown.ticks,(unsigned long long)events,last_time,(unsigned long long)blown.world.wall_contacts,(double)maximum_speed,(double)maximum_displacement,memory_profile?"true":"false");
+    (void)mw_driving_app_take_impact(app,&impact);
+    assert(mw_driving_app_patrol_contact(app,1,0,blown.native_velocity[2]-10,0,false));
+    assert(mw_driving_app_take_impact(app,&impact)&&impact.car&&impact.magnitude>0);
+    assert(!mw_driving_app_take_impact(app,&impact));
+    printf("{\"audio_impacts\":%u,",impact_count);
+    printf("\"ticks\":%llu,\"events\":%llu,\"last_event_time\":%.9g,\"wall_contacts\":%llu,\"maximum_speed_mps\":%.9g,\"maximum_displacement_m\":%.9g,\"safe_respawn_rejection\":true,\"exact_staged_assets\":true,\"engine_blown_once\":true,\"memory_profile\":%s}\n",(unsigned long long)blown.ticks,(unsigned long long)events,last_time,(unsigned long long)blown.world.wall_contacts,(double)maximum_speed,(double)maximum_displacement,memory_profile?"true":"false");
     mw_driving_app_close(app);world_collision_runtime_close(collision);free(collision);free(arena);free((void*)nre.data);free((void*)nws.data);return 0;
 }

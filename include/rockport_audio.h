@@ -12,6 +12,8 @@ typedef struct {
     unsigned preview;
     MwScoreInput pursuit;
     float dt, lateral_mps;
+    bool impact, impact_car, impact_side;
+    float impact_magnitude;
     uint32_t vehicle;
     float rpm, throttle, scene_time;
 } RockportAudioFrame;
