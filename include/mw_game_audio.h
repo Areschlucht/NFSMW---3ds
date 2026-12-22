@@ -61,7 +61,7 @@ bool mw_game_audio_load_loop(MwGameAudio *,unsigned slot,const char *path);
 bool mw_game_audio_load_traffic(MwGameAudio *,const char *);
 void mw_game_audio_traffic(MwGameAudio *,float left,float right);
 bool mw_game_audio_load_boost(MwGameAudio *,const char *);
-void mw_game_audio_air(MwGameAudio *,float wind,bool boost);
+void mw_game_audio_air(MwGameAudio *,float wind,float boost_gain);
 void mw_game_audio_loop_gain(MwGameAudio *,unsigned slot,float level);
 void mw_game_audio_stop_effect(MwGameAudio *,unsigned slot);
 /* Actual RPM must come from the engine simulation. Unknown calibration/RPM

@@ -28,6 +28,7 @@ typedef struct {
 /* One shared sound device. Only the main thread calls this interface. */
 void rockport_audio_seed(unsigned random);
 void rockport_audio_trax(MwTrax config);
+void rockport_audio_mix(unsigned speech, unsigned effects);
 void rockport_audio_levels(unsigned music, unsigned engine);
 void rockport_audio_stop(void);
 void rockport_audio_effect(unsigned slot, float gain);

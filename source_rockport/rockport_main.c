@@ -384,6 +384,7 @@ static void adjust_option(unsigned row, int direction)
         player_camera_reset_pending = true;
     }
     rockport_audio_trax(options.trax);
+    rockport_audio_mix(options.speech, options.effects);
     rockport_audio_levels(options.music, options.engine);
     frontend_notice = rockport_options_save(&options, SAVE_ROOT) ? NULL : "OPTIONS NOT SAVED";
 }
@@ -2806,6 +2807,7 @@ int main(void)
     rockport_options_load(&options, SAVE_ROOT);
     driving_view = options.camera;
     rockport_audio_trax(options.trax);
+    rockport_audio_mix(options.speech, options.effects);
     rockport_audio_levels(options.music, options.engine);
     bool ok=initialize();load_aliases();Screen screen=MENU;unsigned selected=0;
     (void)mw_menu_camera_focus(&menu_camera,MW_MENU_CAREER,true);

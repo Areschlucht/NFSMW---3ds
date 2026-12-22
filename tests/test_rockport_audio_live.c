@@ -68,6 +68,14 @@ int main(void)
     wait_channel(drive,0);
     assert(!strcmp(rockport_audio_status(),"PURSUIT MUSIC"));
     for(unsigned i=7;i<=10;i++)assert(mock_game_audio_queued(i));
+    rockport_audio_mix(3,0);
+    rockport_audio_update(drive);
+    assert(mock_game_audio_gain(10,0)==.3f && mock_game_audio_queued(10));
+    assert(!mock_game_audio_queued(5));
+    for(unsigned i=7;i<=9;i++)assert(!mock_game_audio_queued(i));
+    rockport_audio_mix(10,10);
+    rockport_audio_update(drive);
+    assert(mock_game_audio_gain(10,0)==1 && mock_game_audio_queued(5));
     drive.pursuit.active=false;
     drive.escaped=true;
     rockport_audio_update(drive);

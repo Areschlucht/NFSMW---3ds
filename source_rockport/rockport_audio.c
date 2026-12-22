@@ -89,14 +89,31 @@ static MwRevCurve *nis_rev;
 
 static unsigned music_level = 10, engine_level = 10;
 
+static float speech_gain=1, effects_gain=1;
+
+static void apply_speech(void)
+{
+    if (!game_audio.stream.ndsp_ready || (!story_audio.active && !radio.active)) return;
+    float mix[12]={speech_gain,speech_gain};
+    ndspChnSetMix(10,mix);
+}
+
 static void apply_levels(void)
 {
     if (!game_audio.active || !game_audio.stream.ndsp_ready) return;
     float music = playlist_silent ? 0 : music_level * .1f, engine = engine_level * .1f;
-    if (phone_duck) music *= .35f;
+    if (phone_duck && speech_gain>0) music *= .35f;
     float music_mix[12] = {music, music}, engine_mix[12] = {engine, engine};
     ndspChnSetMix(0, music_mix);
     if (beginning_audio.active) ndspChnSetMix(1, engine_mix);
+}
+
+void rockport_audio_mix(unsigned speech,unsigned effects)
+{
+    speech_gain=(speech>10 ? 10 : speech)*.1f;
+    effects_gain=(effects>10 ? 10 : effects)*.1f;
+    apply_speech();
+    apply_levels();
 }
 
 void rockport_audio_levels(unsigned music, unsigned engine)
@@ -291,21 +308,21 @@ static void update_mix(RockportAudioFrame frame)
     /* Native attenuation until the original distance and wheel controllers
        are available. Never retrigger a running wave to change its gain. */
     bool live = frame.driving && frame.player_ready;
-    if (!live) mw_impact_silence(&impacts);
+    if (!live || !effects_gain) mw_impact_silence(&impacts);
     else if (frame.impact && frame.impact_magnitude>0 && isfinite(frame.impact_magnitude)) {
         float gain=0;
         unsigned event=mw_impact_select(frame.impact_car,frame.impact_side,
                                         frame.impact_magnitude,++impact_counter,&gain);
-        (void)mw_impact_play(&impacts,event,gain);
+        (void)mw_impact_play(&impacts,event,gain*effects_gain);
     }
-    mw_game_audio_traffic(&game_audio,live ? frame.traffic_left : 0,live ? frame.traffic_right : 0);
+    mw_game_audio_traffic(&game_audio,live ? frame.traffic_left*effects_gain : 0,live ? frame.traffic_right*effects_gain : 0);
     float siren=0, skid=0;
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)
         siren=.55f*fmaxf(0,1-frame.pursuit.distance_m/120.f);
     if (live && !frame.airborne) skid=skid_level(&frame);
-    mw_game_audio_loop_gain(&game_audio,5,siren);
-    mw_game_audio_loop_gain(&game_audio,6,skid);
+    mw_game_audio_loop_gain(&game_audio,5,siren*effects_gain);
+    mw_game_audio_loop_gain(&game_audio,6,skid*effects_gain);
     /* CARSFX_WindNoise velocity envelope. The mono gain trim substitutes
        for the original left, right and rumble DMix outputs. */
     float air=0;
@@ -313,7 +330,7 @@ static void update_mix(RockportAudioFrame frame)
         float speed=frame.speed_mps>40.f ? 39.95f : fmaxf(2,frame.speed_mps);
         air=truncf((speed/40.f)*32767.f)/32767.f;
     }
-    mw_game_audio_air(&game_audio,.25f*air,live && frame.nitrous);
+    mw_game_audio_air(&game_audio,.25f*air*effects_gain,live && frame.nitrous ? .45f*effects_gain : 0);
     float rpm = frame.rpm, load = frame.throttle;
     bool enabled = frame.driving && frame.player_ready;
     if (frame.cinematic && frame.scene_ready)
@@ -353,7 +370,7 @@ void rockport_scene_audio_load(const char *scene)
 
 void rockport_audio_effect(unsigned slot, float gain)
 {
-    (void)mw_game_audio_effect(&game_audio, slot, gain);
+    if (effects_gain>0) (void)mw_game_audio_effect(&game_audio, slot, gain*effects_gain);
 }
 
 const char *rockport_audio_status(void)
@@ -372,8 +389,10 @@ bool rockport_call_begin(void)
     radio_state.pending=0;
     radio_state.reply=radio_state.arrest=false;
     phone_wait=0;
-    return mw_story_audio_start_shared(&story_audio, ROOT "speech/cellcall10.nvs",
-                                       10, &game_audio.stream);
+    if (!mw_story_audio_start_shared(&story_audio, ROOT "speech/cellcall10.nvs",
+                                     10, &game_audio.stream)) return false;
+    apply_speech();
+    return true;
 }
 
 void rockport_call_stop(void)
@@ -455,6 +474,7 @@ static void update_radio(RockportAudioFrame f)
     char path[128];
     snprintf(path, sizeof path, ROOT "speech/radio/%u_%u.nag", event, cursor[event]);
     if (mw_radio_start(&radio, path, &game_audio.stream)) {
+        apply_speech();
         cursor[event] = (cursor[event] + 1) % variants[event];
         radio_state.arrest = event==95 || event==96;
         radio_state.reply = event==95;

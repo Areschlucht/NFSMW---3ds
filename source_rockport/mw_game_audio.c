@@ -132,9 +132,10 @@ bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
            !a->stream.failed && clip_load(&a->alternate,path,MW_GAME_AUDIO_EFFECT_BYTES,2);
 }
 
-void mw_game_audio_air(MwGameAudio *a,float wind,bool boost)
+void mw_game_audio_air(MwGameAudio *a,float wind,float boost_gain)
 {
     if (!a || !a->active || !a->stream.ndsp_ready) return;
+    bool boost=isfinite(boost_gain) && boost_gain>0;
     if (boost && !a->boosting && !a->alternate.loaded) boost=false;
     if (boost != a->boosting) {
         /* NDSP retains a pointer to the wave until the queue is cleared. */
@@ -144,7 +145,7 @@ void mw_game_audio_air(MwGameAudio *a,float wind,bool boost)
         a->alternate=previous;
         a->boosting=boost;
     }
-    mw_game_audio_loop_gain(a,7,boost ? .45f : wind);
+    mw_game_audio_loop_gain(a,7,boost ? boost_gain : wind);
 }
 
 void mw_game_audio_stop_effect(MwGameAudio*a,unsigned slot){

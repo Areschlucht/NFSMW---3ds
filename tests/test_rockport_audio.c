@@ -30,7 +30,7 @@ bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
     assert(a->active && strstr(path,"/nitrous.nag"));
     return true;
 }
-void mw_game_audio_air(MwGameAudio *a,float level,bool nos)
+void mw_game_audio_air(MwGameAudio *a,float level,float nos)
 {
     wind=level;
     boost=nos;
@@ -46,10 +46,10 @@ void mw_game_audio_loop_gain(MwGameAudio *a,unsigned slot,float value)
     assert(slot==5 || slot==6);
     loops[slot-5]=value;
 }
-static float levels[2];
+static float levels[11];
 void ndspChnSetMix(int channel, const float *mix)
 {
-    assert(channel >= 0 && channel < 2 && mix[0] == mix[1]);
+    assert((channel == 0 || channel == 1 || channel == 10) && mix[0] == mix[1]);
     levels[channel] = mix[0];
 }
 static int starts, effects, binds;
@@ -172,6 +172,10 @@ int main(void)
     assert(rockport_audio_update(drive)==AUDIO_CALL_FAILED && !speech);
     stalled=false;
     assert(rockport_audio_update(drive)==AUDIO_CALL_PLAYING && levels[0]==.175f);
+    rockport_audio_mix(0,10);
+    assert(levels[10]==0 && levels[0]==.5f && rockport_audio_update(drive)==AUDIO_CALL_PLAYING);
+    rockport_audio_mix(10,10);
+    assert(levels[10]==1 && levels[0]==.175f);
     drive.phone_requested=false;
     rockport_call_stop();
     assert(levels[0]==.5f && !speech);

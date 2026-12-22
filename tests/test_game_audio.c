@@ -15,14 +15,14 @@ int main(int argc,char**argv){
  MwGameAudio a={0};mock_movie_audio_time(0);assert(mw_game_audio_start(&a,argv[1]));assert(mock_game_audio_owners()==1&&!mw_game_audio_issued(&a));assert(!mw_game_audio_start(&a,argv[1]));issue(&a);
  if(argc==8){
     assert(mw_game_audio_load_loop(&a,7,argv[6]));
-    mw_game_audio_air(&a,.1f,true);
+    mw_game_audio_air(&a,.1f,.45f);
     assert(!a.boosting && mock_game_audio_queued(9));
     assert(mw_game_audio_load_boost(&a,argv[7]));
     for(int i=0;i<32;i++){
-        mw_game_audio_air(&a,.1f,true);
+        mw_game_audio_air(&a,.1f,.45f);
         assert(a.boosting && a.effects[7].frames==75532 && mock_game_audio_queued(9)==1);
         unsigned serial=a.effects[7].wave.sequence_id;
-        mw_game_audio_air(&a,.2f,true);
+        mw_game_audio_air(&a,.2f,.45f);
         assert(serial==a.effects[7].wave.sequence_id);
         mw_game_audio_air(&a,.2f,false);
         assert(!a.boosting && a.effects[7].frames==84033 && mock_game_audio_queued(9)==1);
