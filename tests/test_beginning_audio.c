@@ -5,8 +5,20 @@
 #include <stdio.h>
 int main(int argc,char **argv)
 {
-    assert(argc==4);MwGameAudio game={0};MwBeginningAudio a={0};
+    assert(argc>=4);MwGameAudio game={0};MwBeginningAudio a={0};
     assert(mw_game_audio_start(&game,argv[1]));
+    for(int clip=4;clip<argc;++clip){
+        MwStoryAudio radio={0};
+        assert(mw_radio_start(&radio,argv[clip],&game.stream));
+        for(unsigned i=0;i<8000&&!mw_story_audio_finished(&radio);++i){
+            mock_game_audio_advance(10,512);
+            assert(mw_story_audio_update(&radio));
+            mock_movie_audio_yield();
+        }
+        assert(mw_story_audio_issued_playback(&radio)&&mw_story_audio_finished(&radio));
+        mw_story_audio_stop(&radio);
+        assert(mock_game_audio_owners()==1);
+    }
     const uint32_t keys[]={0x39dae0f8,0x5a784095,0x79054b53,0x5bff2fb0,0xa6ee7a11};
     for(unsigned car=0;car<5;car++){
         assert(mw_beginning_audio_bind(&a,&game,argv[2],keys[car]));

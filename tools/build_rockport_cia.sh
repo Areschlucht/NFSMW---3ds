@@ -19,7 +19,9 @@ if [[ -z "${NFSMW_INGAMEB_VM:-}" ]]; then
     candidates=(../attachments/*/GLOBAL-INGAMEB_VM_NGC.BUN)
     NFSMW_INGAMEB_VM="${candidates[0]}"
 fi
-python3 tools/package_rockport_cia.py --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
+candidates=(../attachments/*/Speed.dol)
+PYTHONPATH="${NFSMW_PYTHON_DEPS:-../toolchains/python-deps}:${PYTHONPATH:-}" python3 tools/package_rockport_cia.py \
+    --radio "${NFSMW_DOL:-${candidates[0]}}" "$research/opening-story-services" "${NFSMW_VGMSTREAM:-../toolchains/vgmstream/build/cli/vgmstream-cli}" --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \
     --elf nfsmw-cia.elf --rsf "$NFSMW_RSF" \
     --logo "$research/ui-dual-screen/original-art/MW_LOGO-on-dark.png" \

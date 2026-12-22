@@ -50,6 +50,8 @@ static void patrol_finish(Screen *screen,bool escaped)
     if(!saved)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT SAVE FAILED");
     else if(escaped)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT EVADED");
     else snprintf(patrol.message,sizeof(patrol.message),"BUSTED");
+    patrol_escaped = escaped;
+    patrol_busted = !escaped;
     patrol.grace=8;
     if(!escaped){
         bool locked=career_playing&&career_profile_loaded&&mw_impound_locked(&career_profile,career_profile.garage.selected);

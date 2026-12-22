@@ -101,14 +101,27 @@ void mw_beginning_audio_close(MwBeginningAudio *a)
     engine = a->active = false;
 }
 
+static unsigned reports, last_report;
+static MwStoryAudio *radio_queue;
+static bool radio_done;
+bool mw_radio_start(MwStoryAudio *a,const char *path,const MwMovieAudio *owner)
+{
+    assert(!speech && device && device == owner && !a->active);
+    const char *name = strstr(path, "speech/radio/");
+    unsigned variant;
+    assert(name && sscanf(name, "speech/radio/%u_%u.nag", &last_report, &variant)==2);
+    reports++;
+    radio_queue = a;
+    return a->active = true;
+}
 bool mw_story_audio_start_shared(MwStoryAudio *a,const char *path,int id,const MwMovieAudio *owner)
 {
     assert(device && device == owner && id == 10);
     return speech = a->active = true;
 }
-void mw_story_audio_stop(MwStoryAudio *a) { speech = a->active = false; }
-bool mw_story_audio_update(MwStoryAudio *a) { return !fail_call; }
-bool mw_story_audio_finished(MwStoryAudio *a) { return false; }
+void mw_story_audio_stop(MwStoryAudio *a) { if(a!=radio_queue) speech=false; a->active=false; }
+bool mw_story_audio_update(MwStoryAudio *a) { return a==radio_queue || !fail_call; }
+bool mw_story_audio_finished(MwStoryAudio *a) { return a==radio_queue && radio_done; }
 bool mw_story_audio_issued_playback(const MwStoryAudio *a) { return a->active; }
 void mw_story_audio_pause(MwStoryAudio *a,bool pause) { paused = pause; }
 
@@ -231,6 +244,43 @@ int main(void)
     assert(levels[0]==1 && strstr(selected,"mw_music_026.nag"));
     rockport_audio_update(menu);
     assert(levels[0]==0);
+    fail_call = false;
+    radio_done = true;
+    drive.pursuit = (MwScoreInput){.active=true,.distance_m=15};
+    rockport_audio_update(drive);
+    assert(last_report==61);
+    unsigned count=reports;
+    rockport_audio_update(drive);
+    assert(reports==count);
+    drive.roadblock=true;
+    rockport_audio_update(drive);
+    assert(last_report==79);
+    drive.engaging_block=true;
+    rockport_audio_update(drive);
+    assert(last_report==80);
+    drive.pursuit.searching=true;
+    rockport_audio_update(drive);
+    assert(last_report==106);
+    drive.pursuit.searching=false;
+    rockport_audio_update(drive);
+    assert(last_report==107 && radio_queue->active);
+    assert(rockport_call_begin() && !radio_queue->active);
+    drive.pursuit.searching=true;
+    rockport_audio_update(drive);
+    assert(last_report==107 && speech);
+    rockport_call_stop();
+    drive.pursuit.active=false;
+    drive.escaped=true;
+    rockport_audio_update(drive);
+    assert(last_report==108);
+    drive.escaped=false;
+    drive.pursuit.active=true;
+    rockport_audio_update(drive);
+    assert(last_report==61);
+    menu.busted=true;
+    rockport_audio_update(menu);
+    assert(last_report==95 && radio_queue->active);
     rockport_audio_stop();
+    assert(!radio_queue->active);
     return 0;
 }

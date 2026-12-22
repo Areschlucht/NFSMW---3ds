@@ -1,6 +1,20 @@
 #include "mw_story_audio.h"
 #include "mw_story_speech.h"
 #include <string.h>
+#include "mw_audio_stream.h"
+
+bool mw_radio_start(MwStoryAudio *a, const char *path, const MwMovieAudio *owner)
+{
+    if (!a || a->active || !owner) return false;
+    MwAudioStreamInfo info;
+    memset(a, 0, sizeof(*a));
+    if (!mw_audio_stream_open(&a->speech, &info, path)) return false;
+    if (!mw_movie_audio_start_shared(&a->queue, &a->speech, owner, 10)) {
+        mw_movie_close(&a->speech);
+        return false;
+    }
+    return a->active = true;
+}
 bool mw_story_audio_start(MwStoryAudio*a,const char*path,int sms_id){
  if(!a||a->active)return false;
  memset(a,0,sizeof(*a));if(!mw_story_speech_open(&a->speech,path,sms_id))return false;

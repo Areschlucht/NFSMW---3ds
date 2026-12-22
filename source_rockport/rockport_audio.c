@@ -16,7 +16,10 @@ static unsigned impact_counter;
 
 static MwScorePlayer score;
 
-static MwStoryAudio story_audio;
+static MwStoryAudio story_audio, radio;
+static struct {
+    bool pursuit, lost, block, engaged, arrest;
+} radio_state;
 static MwBeginningAudio beginning_audio;
 static uint32_t engine_audio_attempted_key;
 static MwGameAudio game_audio;
@@ -68,6 +71,8 @@ void rockport_audio_stop(void)
 {
     /* Borrowed speech/engine queues must release channels and join their
        workers before the music owner releases NDSP. */
+    mw_story_audio_stop(&radio);
+    memset(&radio_state, 0, sizeof radio_state);
     mw_story_audio_stop(&story_audio);
     mw_beginning_audio_close(&beginning_audio);
     mw_impact_close(&impacts);
@@ -255,6 +260,7 @@ const char *rockport_audio_status(void)
 
 bool rockport_call_begin(void)
 {
+    if (radio.active) mw_story_audio_stop(&radio);
     return mw_story_audio_start_shared(&story_audio, ROOT "speech/cellcall10.nvs",
                                        10, &game_audio.stream);
 }
@@ -264,9 +270,54 @@ void rockport_call_stop(void)
     mw_story_audio_stop(&story_audio);
 }
 
+/* Only dispatch fresh transitions. Phone speech has exclusive priority on
+   channel 10. Terminal reports may interrupt earlier pursuit chatter. */
+static void update_radio(RockportAudioFrame f)
+{
+    static unsigned cursor[109];
+    static const unsigned variants[109] = {
+        [61]=10, [79]=4, [80]=4, [95]=9, [106]=7, [107]=6, [108]=6
+    };
+    if (f.driving_overlay && !f.busted && !radio_state.arrest) {
+        if (radio.active) mw_story_audio_pause(&radio, true);
+        return;
+    }
+    bool active = f.driving && f.pursuit.active;
+    bool lost = active && (f.pursuit.searching || f.pursuit.cooldown);
+    unsigned event = 0;
+    if (f.busted) event = 95;
+    else if (f.escaped) event = 108;
+    else if (active && !radio_state.pursuit) event = 61;
+    else if (active && lost != radio_state.lost) event = lost ? 106 : 107;
+    else if (active && f.engaging_block && !radio_state.engaged) event = 80;
+    else if (active && f.roadblock && !radio_state.block) event = 79;
+
+    bool ended = radio_state.pursuit && !active;
+    radio_state.pursuit = active;
+    radio_state.lost = lost;
+    radio_state.block = active && f.roadblock;
+    radio_state.engaged = active && f.engaging_block;
+    if (radio.active) {
+        mw_story_audio_pause(&radio, false);
+        if (ended || f.busted || f.escaped || (!f.driving && !radio_state.arrest) ||
+            (f.driving && radio_state.arrest) || !mw_story_audio_update(&radio) ||
+            mw_story_audio_finished(&radio))
+            mw_story_audio_stop(&radio);
+    }
+    radio_state.arrest = radio.active && radio_state.arrest;
+    if (!event || story_audio.active || radio.active || !game_audio.active || f.silent) return;
+    char path[128];
+    snprintf(path, sizeof path, ROOT "speech/radio/%u_%u.nag", event, cursor[event]);
+    if (mw_radio_start(&radio, path, &game_audio.stream)) {
+        cursor[event] = (cursor[event] + 1) % variants[event];
+        radio_state.arrest = f.busted;
+    }
+}
+
 RockportCall rockport_audio_update(RockportAudioFrame frame)
 {
     update_mix(frame);
+    update_radio(frame);
     mw_story_audio_pause(&story_audio, !frame.driving);
     if (!story_audio.active || !frame.driving) return AUDIO_CALL_IDLE;
     if (!mw_story_audio_update(&story_audio)) {

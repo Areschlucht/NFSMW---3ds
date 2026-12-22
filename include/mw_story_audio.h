@@ -9,6 +9,7 @@ bool mw_story_audio_start(MwStoryAudio*,const char *path,int sms_id);
 /* Speech channel10 while music/engine keep playing. Owner must remain live;
  * stop speech before stopping/restarting it. Refuses muted/unavailable owner. */
 bool mw_story_audio_start_shared(MwStoryAudio*,const char *path,int sms_id,const MwMovieAudio *owner);
+bool mw_radio_start(MwStoryAudio*,const char *path,const MwMovieAudio *owner);
 bool mw_story_audio_update(MwStoryAudio*);
 bool mw_story_audio_issued_playback(const MwStoryAudio*);
 bool mw_story_audio_muted(const MwStoryAudio*);

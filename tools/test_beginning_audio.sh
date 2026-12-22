@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Genuine private music NAG, Ginsu directory and original SMS10 speech NVS.
 set -euo pipefail
-if [[ $# != 3 ]]; then
- echo 'Usage: test_beginning_audio.sh music.nag ginsu-directory cellcall10.nvs' >&2
+if [[ $# -lt 3 ]]; then
+ echo 'Usage: test_beginning_audio.sh music.nag ginsu-directory cellcall10.nvs [radio.nag ...]' >&2
  exit 2
 fi
 cd -- "$(dirname -- "$0")/.."

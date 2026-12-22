@@ -348,6 +348,7 @@ static struct {
     bool seen,hit_cop;
     char message[64];
 } patrol;
+static bool patrol_escaped, patrol_busted;
 static bool patrol_active(void)
 {
     return patrol.state.phase==MW_PATROL_CHASE||patrol.state.phase==MW_PATROL_COOLDOWN;
@@ -1134,10 +1135,24 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
 #ifdef NFS_STREAMED_WORLD
     /* Drain every frame, including transitions, so an old impulse cannot
        replay when the next world or race becomes ready. */
+    frame.escaped = patrol_escaped;
+    frame.busted = patrol_busted;
+    patrol_escaped = patrol_busted = false;
     MwImpactContact contact;
     bool struck=source_player && mw_driving_app_take_impact(source_player,&contact);
     if (frame.driving) {
         frame.pursuit = pursuit_audio_input(car, height);
+        if (patrol_active()) {
+            for (unsigned i = MW_PATROL_UNITS; i < MW_PATROL_TOTAL; ++i) {
+                const MwPursuitCar *cop = &patrol.cars.actors[i];
+                if (!cop->active || cop->released) continue;
+                float dx = car->x - cop->motion.x, dz = car->z - cop->motion.z;
+                float dy = height - cop->height;
+                float d2 = dx*dx + dz*dz + dy*dy;
+                frame.roadblock |= d2 < 150*150;
+                frame.engaging_block |= d2 < 25*25;
+            }
+        }
         frame.lateral_mps = car->lateral_speed;
         if (struck && frame.player_ready) {
             frame.impact = true;

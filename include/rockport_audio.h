@@ -11,6 +11,7 @@ typedef struct {
     bool player_ready, scene_ready, trax_menu;
     unsigned preview;
     MwScoreInput pursuit;
+    bool roadblock, engaging_block, escaped, busted;
     float dt, lateral_mps;
     bool impact, impact_car, impact_side;
     float impact_magnitude;
