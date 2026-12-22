@@ -80,6 +80,7 @@ void mw_game_audio_stop(MwGameAudio*a){
  mw_game_audio_engine_stream_stop(a);
  if(a->stream.ndsp_ready)for(int channel=1;channel<=1+MW_GAME_AUDIO_EFFECTS;channel++){ndspChnWaveBufClear(channel);ndspChnReset(channel);}
  mw_movie_audio_stop(&a->stream);mw_movie_close(&a->music);
+ release(&a->alternate);
  release(&a->engine);for(unsigned i=0;i<MW_GAME_AUDIO_EFFECTS;i++)release(a->effects+i);memset(a,0,sizeof(*a));
 }
 bool mw_game_audio_load_engine(MwGameAudio*a,const char*path){
@@ -96,6 +97,27 @@ bool mw_game_audio_load_loop(MwGameAudio*a,unsigned slot,const char*path){
  MwGameAudioClip*c=a->effects+slot;if(c->wave.status==NDSP_WBUF_QUEUED||c->wave.status==NDSP_WBUF_PLAYING)return false;
  return clip_load(c,path,MW_GAME_AUDIO_EFFECT_BYTES,2);
 }
+bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
+{
+    return a && a->active && !a->boosting && a->stream.ndsp_ready &&
+           !a->stream.failed && clip_load(&a->alternate,path,MW_GAME_AUDIO_EFFECT_BYTES,2);
+}
+
+void mw_game_audio_air(MwGameAudio *a,float wind,bool boost)
+{
+    if (!a || !a->active || !a->stream.ndsp_ready) return;
+    if (boost && !a->boosting && !a->alternate.loaded) boost=false;
+    if (boost != a->boosting) {
+        /* NDSP retains a pointer to the wave until the queue is cleared. */
+        mw_game_audio_stop_effect(a,7);
+        MwGameAudioClip previous=a->effects[7];
+        a->effects[7]=a->alternate;
+        a->alternate=previous;
+        a->boosting=boost;
+    }
+    mw_game_audio_loop_gain(a,7,boost ? .45f : wind);
+}
+
 void mw_game_audio_stop_effect(MwGameAudio*a,unsigned slot){
  if(!a||!a->active||slot>=MW_GAME_AUDIO_EFFECTS||!a->stream.ndsp_ready)return;
  int channel=2+(int)slot;ndspChnWaveBufClear(channel);ndspChnReset(channel);memset(&a->effects[slot].wave,0,sizeof(ndspWaveBuf));

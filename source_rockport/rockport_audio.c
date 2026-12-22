@@ -186,6 +186,8 @@ static void update_mix(RockportAudioFrame frame)
             (void)mw_game_audio_load_effect(&game_audio,4,ROOT "audio/ui_left.nag");
             (void)mw_game_audio_load_loop(&game_audio,5,ROOT "audio/siren.nag");
             (void)mw_game_audio_load_loop(&game_audio,6,ROOT "audio/skid.nag");
+            (void)mw_game_audio_load_loop(&game_audio,7,ROOT "audio/wind.nag");
+            (void)mw_game_audio_load_boost(&game_audio,ROOT "audio/nitrous.nag");
             (void)mw_impact_open(&impacts,ROOT "audio/impacts.nip");
         }
     }
@@ -203,10 +205,14 @@ static void update_mix(RockportAudioFrame frame)
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)
         siren=.55f*fmaxf(0,1-frame.pursuit.distance_m/120.f);
-    if (live && isfinite(frame.lateral_mps))
+    if (live && !frame.airborne && isfinite(frame.lateral_mps))
         skid=.45f*fminf(1,fmaxf(0,(fabsf(frame.lateral_mps)-2.f)/6.f));
     mw_game_audio_loop_gain(&game_audio,5,siren);
     mw_game_audio_loop_gain(&game_audio,6,skid);
+    /* Approximate wind pressure until the original FX_WIND curve is decoded. */
+    float air = live && isfinite(frame.speed_mps) ?
+        fminf(1, fmaxf(0, (frame.speed_mps-5.f)/60.f)) : 0;
+    mw_game_audio_air(&game_audio,.25f*air*air,live && frame.nitrous);
     float rpm = frame.rpm, load = frame.throttle;
     bool enabled = frame.driving && frame.player_ready;
     if (frame.cinematic && frame.scene_ready)

@@ -1154,6 +1154,9 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
             }
         }
         frame.lateral_mps = car->lateral_speed;
+        frame.speed_mps = source_player_view.absolute_speed;
+        frame.nitrous = source_player_view.nos_engaged;
+        frame.airborne = !source_player_view.contacts;
         if (struck && frame.player_ready) {
             frame.impact = true;
             frame.impact_car = contact.car;

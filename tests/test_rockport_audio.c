@@ -17,11 +17,22 @@ bool mw_impact_play(MwImpactAudio *a,unsigned event,float gain)
     hit_event=event;
     return a->pending=true;
 }
-static float loops[2];
+static float loops[2], wind;
+static bool boost;
+bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
+{
+    assert(a->active && strstr(path,"/nitrous.nag"));
+    return true;
+}
+void mw_game_audio_air(MwGameAudio *a,float level,bool nos)
+{
+    wind=level;
+    boost=nos;
+}
 bool mw_game_audio_load_loop(MwGameAudio *a,unsigned slot,const char *path)
 {
-    assert(a->active && (slot==5 || slot==6));
-    assert(strstr(path,slot==5 ? "/siren.nag" : "/skid.nag"));
+    assert(a->active && (slot==5 || slot==6 || slot==7));
+    assert(strstr(path,slot==5 ? "/siren.nag" : slot==6 ? "/skid.nag" : "/wind.nag"));
     return true;
 }
 void mw_game_audio_loop_gain(MwGameAudio *a,unsigned slot,float value)
@@ -177,11 +188,18 @@ int main(void)
     rockport_audio_update(drive);
     assert(hit_count==2 && hit_event==26);
     drive.impact=false;
+    drive.speed_mps=35;
     drive.lateral_mps=-6;
+    drive.airborne=true;
     rockport_audio_update(drive);
-    assert(loops[0]>0 && loops[1]>0);
+    assert(!loops[1] && wind==.0625f && !boost);
+    drive.airborne=false;
+    drive.nitrous=true;
+    rockport_audio_update(drive);
+    assert(loops[0]>0 && loops[1]>0 && boost);
     rockport_audio_update(overlay);
-    assert(!loops[0] && !loops[1]);
+    assert(!loops[0] && !loops[1] && !wind && !boost);
+    drive.nitrous=false;
     drive.lateral_mps=0;
     unsigned swaps = changes;
     drive.skip = true;

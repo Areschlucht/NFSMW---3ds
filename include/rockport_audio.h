@@ -12,7 +12,8 @@ typedef struct {
     unsigned preview;
     MwScoreInput pursuit;
     bool roadblock, engaging_block, escaped, busted;
-    float dt, lateral_mps;
+    float dt, lateral_mps, speed_mps;
+    bool nitrous, airborne;
     bool impact, impact_car, impact_side;
     float impact_magnitude;
     uint32_t vehicle;

@@ -10,10 +10,27 @@ static void issue(MwGameAudio*a){for(unsigned i=0;i<5000;i++){assert(mw_game_aud
 typedef struct {int16_t pcm[512];atomic_uint calls;unsigned fail_after;} EngineContext;
 static bool engine_render(void*context,int16_t*out,unsigned frames,float rpm,float load){EngineContext*c=context;assert(frames==512&&rpm==3500&&load==.75f);unsigned n=atomic_fetch_add(&c->calls,1)+1;if(c->fail_after&&n>=c->fail_after)return false;memcpy(out,c->pcm,frames*2);return true;}
 int main(int argc,char**argv){
- assert(argc==4 || argc==6);MwMovie m={0};MwAudioStreamInfo info;
+ assert(argc==4 || argc==6 || argc==8);MwMovie m={0};MwAudioStreamInfo info;
  assert(mw_audio_stream_open(&m,&info,argv[1]));assert(m.audio_frames==720384&&m.sample_rate==24000&&info.original_channels==2&&!info.flags);mw_movie_close(&m);
  MwGameAudio a={0};mock_movie_audio_time(0);assert(mw_game_audio_start(&a,argv[1]));assert(mock_game_audio_owners()==1&&!mw_game_audio_issued(&a));assert(!mw_game_audio_start(&a,argv[1]));issue(&a);
- if(argc==6){
+ if(argc==8){
+    assert(mw_game_audio_load_loop(&a,7,argv[6]));
+    mw_game_audio_air(&a,.1f,true);
+    assert(!a.boosting && mock_game_audio_queued(9));
+    assert(mw_game_audio_load_boost(&a,argv[7]));
+    for(int i=0;i<32;i++){
+        mw_game_audio_air(&a,.1f,true);
+        assert(a.boosting && a.effects[7].frames==75532 && mock_game_audio_queued(9)==1);
+        unsigned serial=a.effects[7].wave.sequence_id;
+        mw_game_audio_air(&a,.2f,true);
+        assert(serial==a.effects[7].wave.sequence_id);
+        mw_game_audio_air(&a,.2f,false);
+        assert(!a.boosting && a.effects[7].frames==84033 && mock_game_audio_queued(9)==1);
+    }
+    mw_game_audio_air(&a,0,false);
+    assert(!mock_game_audio_queued(9));
+ }
+ if(argc>=6){
     for(unsigned i=5;i<=6;++i){
         assert(mw_game_audio_load_loop(&a,i,argv[i-1]));
         MwGameAudioClip *clip=&a.effects[i];

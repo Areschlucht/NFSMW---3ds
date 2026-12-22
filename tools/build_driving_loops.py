@@ -1,4 +1,4 @@
-"""Export the USA siren type 0 and surface 0 skid graph selections."""
+"""Export USA siren, skid, wind and nitrous loops from resident banks."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,8 @@ import struct
 from build_game_audio import encode
 
 LOOPS = (
+    ('wind', '7d3f6d5b', 1, '02d71dff58a722808600b687bb57aeb2406ecbc99f4bd246435b9b5f9a6ec937'),
+    ('nitrous', '361edd2d', 1, '4b43be9d5c66b08bf2489be2e0b7e5aed37c280373aa31130a5343b4ff8d35d6'),
     ('siren', '1553ffcb', 3, 'ee061bc1ffe6899edaca6e60f146ebed9fa780322087f3f92071e090d56a12f3'),
     ('skid', '2d25da44', 4, '56f6763d52cc3b3b21269b3b15c7c0fedca8e130de1b374a0f50758bd2fcdecc'),
 )
@@ -24,7 +26,7 @@ def build(root, output):
         module = word(28)
         table = word(word(module+44) + word(module+60) + 4)
         ids = [word(table+8+i*12) for i in range(word(table))]
-        if ids != [1, 2, 3, 4, 5]:
+        if ids != ([1, 2, 3] if name == 'nitrous' else [1, 2, 3, 4, 5]):
             raise ValueError('Unexpected resident sample group')
         index = ids.index(sample)+1
         stream, = [s for s in bank['streams'] if s['index'] == index]

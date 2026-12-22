@@ -11,9 +11,16 @@ if [[ -z "${NFSMW_INGAMEA:-}" ]]; then
 fi
 python3 tools/build_live_minimap.py "$research/remaining-game-files/ZZDATA1.BIN.part02.bin" \
     "$research/v018-decoded/GLOBAL-GLOBALB_VM_NGC.BUN" "$NFSMW_INGAMEA" "$research/pursuit-progress/owner.npo" dist/minimap.nmm
-score=()
+decoder=${NFSMW_VGMSTREAM:-../toolchains/vgmstream/build/cli/vgmstream-cli}
 if [[ -n "${NFSMW_SCORE:-}" || -n "${NFSMW_SCORE_MANIFEST:-}" ]]; then
     score=(--score "${NFSMW_SCORE:?}" --score-manifest "${NFSMW_SCORE_MANIFEST:?}")
+else
+    # Without these four banks the first chase falls back to the driving playlist.
+    score_tmp=$(mktemp -d)
+    trap 'rm -rf -- "$score_tmp"' EXIT
+    python3 tools/build_interactive_music.py --source "$research/full-music" \
+        --output "$score_tmp/music" --decoder "$decoder" --manifest "$score_tmp/score.json"
+    score=(--score "$score_tmp/music" --score-manifest "$score_tmp/score.json")
 fi
 if [[ -z "${NFSMW_INGAMEB_VM:-}" ]]; then
     candidates=(../attachments/*/GLOBAL-INGAMEB_VM_NGC.BUN)
@@ -21,7 +28,8 @@ if [[ -z "${NFSMW_INGAMEB_VM:-}" ]]; then
 fi
 candidates=(../attachments/*/Speed.dol)
 PYTHONPATH="${NFSMW_PYTHON_DEPS:-../toolchains/python-deps}:${PYTHONPATH:-}" python3 tools/package_rockport_cia.py \
-    --radio "${NFSMW_DOL:-${candidates[0]}}" "$research/opening-story-services" "${NFSMW_VGMSTREAM:-../toolchains/vgmstream/build/cli/vgmstream-cli}" --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
+    --radio "${NFSMW_DOL:-${candidates[0]}}" "$research/opening-story-services" "$decoder" \
+    --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \
     --elf nfsmw-cia.elf --rsf "$NFSMW_RSF" \
     --logo "$research/ui-dual-screen/original-art/MW_LOGO-on-dark.png" \
