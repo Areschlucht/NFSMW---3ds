@@ -21,7 +21,9 @@ static MwStoryAudio story_audio, radio;
 static float phone_wait;
 static bool phone_duck;
 static struct {
-    bool pursuit, lost, block, engaged, arrest;
+    bool pursuit, lost, block, engaged, arrest, outrun, reply;
+    float visible_time, separating_time, pending_time;
+    unsigned pending;
 } radio_state;
 static MwBeginningAudio beginning_audio;
 static uint32_t engine_audio_attempted_key;
@@ -280,6 +282,7 @@ static void update_mix(RockportAudioFrame frame)
             (void)mw_game_audio_load_loop(&game_audio,5,ROOT "audio/siren.nag");
             (void)mw_game_audio_load_loop(&game_audio,6,ROOT "audio/skid.nag");
             (void)mw_game_audio_load_loop(&game_audio,7,ROOT "audio/wind.nag");
+            (void)mw_game_audio_load_traffic(&game_audio,ROOT "audio/traffic.nag");
             (void)mw_game_audio_load_boost(&game_audio,ROOT "audio/nitrous.nag");
             ambient_map=read_file(ROOT "audio/ambience.map",&ambient_bytes);
             (void)mw_impact_open(&impacts,ROOT "audio/impacts.nip");
@@ -295,6 +298,7 @@ static void update_mix(RockportAudioFrame frame)
                                         frame.impact_magnitude,++impact_counter,&gain);
         (void)mw_impact_play(&impacts,event,gain);
     }
+    mw_game_audio_traffic(&game_audio,live ? frame.traffic_left : 0,live ? frame.traffic_right : 0);
     float siren=0, skid=0;
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)
@@ -365,6 +369,8 @@ const char *rockport_audio_status(void)
 bool rockport_call_begin(void)
 {
     if (radio.active) mw_story_audio_stop(&radio);
+    radio_state.pending=0;
+    radio_state.reply=radio_state.arrest=false;
     phone_wait=0;
     return mw_story_audio_start_shared(&story_audio, ROOT "speech/cellcall10.nvs",
                                        10, &game_audio.stream);
@@ -383,9 +389,10 @@ void rockport_call_stop(void)
    channel 10. Terminal reports may interrupt earlier pursuit chatter. */
 static void update_radio(RockportAudioFrame f)
 {
-    static unsigned cursor[109];
-    static const unsigned variants[109] = {
-        [61]=10, [79]=4, [80]=4, [95]=9, [106]=7, [107]=6, [108]=6
+    static unsigned cursor[153];
+    static const unsigned variants[153] = {
+        [61]=10, [79]=4, [80]=4, [95]=9, [96]=32, [105]=7,
+        [106]=7, [107]=6, [108]=6, [152]=4
     };
     if (f.driving_overlay && !f.busted && !radio_state.arrest) {
         if (radio.active) mw_story_audio_pause(&radio, true);
@@ -393,33 +400,64 @@ static void update_radio(RockportAudioFrame f)
     }
     bool active = f.driving && f.pursuit.active;
     bool lost = active && (f.pursuit.searching || f.pursuit.cooldown);
+    /* Observer::AssessOutrun requires 2 seconds in sight and over 8
+       seconds with no visible unit closing, and no police ahead. */
+    float dt=isfinite(f.dt) && f.dt>0 ? f.dt : 0;
+    bool visible=active && !lost && f.patrol_visible;
+    radio_state.visible_time=visible ? radio_state.visible_time+dt : 0;
+    radio_state.separating_time=visible && !f.patrol_closing ? radio_state.separating_time+dt : 0;
+    bool outrun=radio_state.visible_time>=2 && radio_state.separating_time>8 && !f.patrol_ahead;
     unsigned event = 0;
     if (f.busted) event = 95;
     else if (f.escaped) event = 108;
     else if (active && !radio_state.pursuit) event = 61;
     else if (active && lost != radio_state.lost) event = lost ? 106 : 107;
     else if (active && f.engaging_block && !radio_state.engaged) event = 80;
+    else if (active && f.passed_block && radio_state.block && !radio_state.engaged && !f.roadblock) event = 152;
     else if (active && f.roadblock && !radio_state.block) event = 79;
+    else if (outrun && !radio_state.outrun) event = 105;
+    radio_state.outrun=outrun;
 
     bool ended = radio_state.pursuit && !active;
     radio_state.pursuit = active;
     radio_state.lost = lost;
+    bool near_block=active && (f.roadblock || f.passed_block);
     radio_state.block = active && f.roadblock;
-    radio_state.engaged = active && f.engaging_block;
+    radio_state.engaged = active && (f.engaging_block || (radio_state.engaged && near_block));
     if (radio.active) {
         mw_story_audio_pause(&radio, false);
-        if (ended || f.busted || f.escaped || (!f.driving && !radio_state.arrest) ||
-            (f.driving && radio_state.arrest) || !mw_story_audio_update(&radio) ||
-            mw_story_audio_finished(&radio))
+        bool interrupted=ended || f.busted || f.escaped || (!f.driving && !radio_state.arrest) ||
+            (f.driving && radio_state.arrest) || !mw_story_audio_update(&radio);
+        if (interrupted || mw_story_audio_finished(&radio)) {
+            if (!interrupted && radio_state.reply && !event) event=96;
+            radio_state.reply=false;
             mw_story_audio_stop(&radio);
+        }
     }
     radio_state.arrest = radio.active && radio_state.arrest;
-    if (!event || story_audio.active || radio.active || !game_audio.active || f.silent) return;
+    /* Keep at most one recent transition. A phone call consumes it, and
+       a sighting change invalidates any queued report of the old state. */
+    radio_state.pending_time-=dt;
+    if (event || !active || story_audio.active || radio_state.pending_time<=0 ||
+        (radio_state.pending==79 && !f.roadblock) ||
+        (radio_state.pending==105 && !outrun)) radio_state.pending=0;
+    if (story_audio.active || !game_audio.active || f.silent) return;
+    if (radio.active) {
+        if (event && active) {
+            radio_state.pending=event;
+            radio_state.pending_time=2.f;
+        }
+        return;
+    }
+    if (!event) event=radio_state.pending;
+    radio_state.pending=0;
+    if (!event) return;
     char path[128];
     snprintf(path, sizeof path, ROOT "speech/radio/%u_%u.nag", event, cursor[event]);
     if (mw_radio_start(&radio, path, &game_audio.stream)) {
         cursor[event] = (cursor[event] + 1) % variants[event];
-        radio_state.arrest = f.busted;
+        radio_state.arrest = event==95 || event==96;
+        radio_state.reply = event==95;
     }
 }
 

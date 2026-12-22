@@ -24,16 +24,27 @@ int main(int argc,char **argv)
     assert(mw_movie_audio_played_samples(&audio)==512&&mw_movie_audio_elapsed_us(&audio)==16000);
     mw_movie_audio_pause(&audio,false);
     uint64_t previous=512;
-    for(unsigned step=0;step<4000&&!mw_movie_audio_finished(&audio);step++){
+    for(unsigned step=0;step<4000+movie.audio_frames/512&&!mw_movie_audio_finished(&audio);step++){
         mock_movie_audio_advance(512);assert(mw_movie_audio_update(&audio));
         uint64_t samples=mw_movie_audio_played_samples(&audio);assert(samples>=previous&&samples<=movie.audio_frames);previous=samples;
+        uint64_t played_us=mw_movie_audio_elapsed_us(&audio);
+        assert(played_us==samples*1000000/movie.sample_rate);
+        uint32_t frame=mw_movie_frame_at_us(&movie,played_us);
+        uint32_t exact=mw_movie_frame_at_audio_sample(&movie,samples);
+        assert(frame<=exact && exact-frame<=1);
         mock_movie_audio_yield();
     }
     assert(mw_movie_audio_finished(&audio)&&previous==movie.audio_frames);
-    uint64_t end=mw_movie_audio_elapsed_us(&audio);assert(end==3765125);
+    uint64_t end=mw_movie_audio_elapsed_us(&audio);assert(end==(uint64_t)movie.audio_frames*1000000/movie.sample_rate);
+    assert(end<=mw_movie_duration_us(&movie));
     mock_movie_audio_advance(3200);assert(mw_movie_audio_elapsed_us(&audio)==end+100000);
     mw_movie_audio_pause(&audio,true);mock_movie_audio_advance(6400);assert(mw_movie_audio_elapsed_us(&audio)==end+100000);
     mw_movie_audio_pause(&audio,false);mock_movie_audio_advance(3200);assert(mw_movie_audio_elapsed_us(&audio)==end+200000);
+    if(mw_movie_duration_us(&movie)>end+200000){
+        uint64_t tail=mw_movie_duration_us(&movie)-end-200000;
+        mock_movie_audio_advance((u32)((tail*movie.sample_rate+999999)/1000000+32));
+        assert(mw_movie_audio_elapsed_us(&audio)>=mw_movie_duration_us(&movie));
+    }
     mw_movie_audio_stop(&audio);mw_movie_audio_stop(&audio);assert(!audio.active&&!audio.worker&&!audio.pcm);
     /* Device unavailable is an explicit muted clock fallback, not success audio. */
     mock_movie_audio_fail_init(true);mock_movie_audio_time(10000);

@@ -21,7 +21,8 @@ typedef struct {
 } MwGameAudioEngineQueue;
 typedef struct {
     MwMovie music;MwMovieAudio stream;MwAudioStreamInfo music_info;
-    MwGameAudioClip alternate;
+    MwGameAudioClip alternate, traffic;
+    bool traffic_live;
     bool boosting;
     MwGameAudioClip engine,effects[MW_GAME_AUDIO_EFFECTS];
     MwGameAudioEngineQueue engine_stream;
@@ -57,6 +58,8 @@ bool mw_game_audio_load_effect(MwGameAudio *,unsigned slot,const char *path);
  * whole-clip loops are refused. Selected loop frames are cached once. */
 bool mw_game_audio_load_loop(MwGameAudio *,unsigned slot,const char *path);
 /* Wind and nitrous share effect slot 7 (NDSP 9). */
+bool mw_game_audio_load_traffic(MwGameAudio *,const char *);
+void mw_game_audio_traffic(MwGameAudio *,float left,float right);
 bool mw_game_audio_load_boost(MwGameAudio *,const char *);
 void mw_game_audio_air(MwGameAudio *,float wind,bool boost);
 void mw_game_audio_loop_gain(MwGameAudio *,unsigned slot,float level);

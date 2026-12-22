@@ -80,6 +80,7 @@ void mw_game_audio_stop(MwGameAudio*a){
  mw_game_audio_engine_stream_stop(a);
  if(a->stream.ndsp_ready)for(int channel=1;channel<=1+MW_GAME_AUDIO_EFFECTS;channel++){ndspChnWaveBufClear(channel);ndspChnReset(channel);}
  mw_movie_audio_stop(&a->stream);mw_movie_close(&a->music);
+ release(&a->traffic);
  release(&a->alternate);
  release(&a->engine);for(unsigned i=0;i<MW_GAME_AUDIO_EFFECTS;i++)release(a->effects+i);memset(a,0,sizeof(*a));
 }
@@ -97,6 +98,34 @@ bool mw_game_audio_load_loop(MwGameAudio*a,unsigned slot,const char*path){
  MwGameAudioClip*c=a->effects+slot;if(c->wave.status==NDSP_WBUF_QUEUED||c->wave.status==NDSP_WBUF_PLAYING)return false;
  return clip_load(c,path,MW_GAME_AUDIO_EFFECT_BYTES,2);
 }
+/* Borrow UI error channel 5 during driving. Keep both clips resident,
+   and clear the queue before moving any NDSP wave descriptor. */
+bool mw_game_audio_load_traffic(MwGameAudio *a,const char *path)
+{
+    return a && a->active && !a->traffic_live && a->stream.ndsp_ready &&
+        !a->stream.failed && clip_load(&a->traffic,path,MW_GAME_AUDIO_EFFECT_BYTES,2);
+}
+
+void mw_game_audio_traffic(MwGameAudio *a,float left,float right)
+{
+    if (!a || !a->active || !a->stream.ndsp_ready) return;
+    bool live=!a->stream.failed && !a->stream.paused && isfinite(left) && isfinite(right)
+        && (left>0 || right>0);
+    if (live != a->traffic_live) {
+        if (live && !a->traffic.loaded) return;
+        mw_game_audio_stop_effect(a,3);
+        MwGameAudioClip previous=a->effects[3];
+        a->effects[3]=a->traffic;
+        a->traffic=previous;
+        a->traffic_live=live;
+        if (live) (void)mw_game_audio_effect(a,3,0);
+    }
+    if (live) {
+        float mix[12]={fminf(1,fmaxf(0,left)),fminf(1,fmaxf(0,right))};
+        ndspChnSetMix(5,mix);
+    }
+}
+
 bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
 {
     return a && a->active && !a->boosting && a->stream.ndsp_ready &&

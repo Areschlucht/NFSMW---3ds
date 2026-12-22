@@ -345,7 +345,7 @@ static struct {
     MwPursuitSight sight[MW_PATROL_TOTAL];
     bool visible[MW_PATROL_TOTAL],sampled[MW_PATROL_TOTAL],load_failed;
     float heat,elapsed,sample,grace,nearest;
-    bool seen,hit_cop;
+    bool seen,hit_cop,hit_block,closing;
     char message[64];
 } patrol;
 static bool patrol_escaped, patrol_busted;
@@ -1147,17 +1147,42 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
     if (frame.driving) {
         frame.pursuit = pursuit_audio_input(car, height);
         if (patrol_active()) {
-            for (unsigned i = MW_PATROL_UNITS; i < MW_PATROL_TOTAL; ++i) {
+            frame.engaging_block = patrol.hit_block;
+            frame.patrol_closing = patrol.closing;
+            float forward_x=sinf(car->heading), forward_z=cosf(car->heading);
+            for (unsigned i = 0; i < MW_PATROL_TOTAL; ++i) {
                 const MwPursuitCar *cop = &patrol.cars.actors[i];
                 if (!cop->active || cop->released) continue;
                 float dx = car->x - cop->motion.x, dz = car->z - cop->motion.z;
                 float dy = height - cop->height;
                 float d2 = dx*dx + dz*dz + dy*dy;
-                frame.roadblock |= d2 < 150*150;
-                frame.engaging_block |= d2 < 25*25;
+                float ahead = -dx*forward_x - dz*forward_z;
+                if (i<MW_PATROL_UNITS) {
+                    frame.patrol_visible |= patrol.visible[i] && d2<150*150;
+                    frame.patrol_ahead |= ahead>0;
+                } else if (fabsf(dy)<5) {
+                    frame.roadblock |= ahead>=-3 && d2<150*150;
+                    frame.passed_block |= ahead < -3 && d2<35*35;
+                }
             }
         }
         memcpy(frame.wheel_slip,source_player_view.wheel_slip,sizeof frame.wheel_slip);
+        /* Fold the four street cars into one stereo voice. The distance
+           taper and pan law are native approximations, in world metres. */
+        float right_x=cosf(car->heading), right_z=-sinf(car->heading);
+        for (unsigned i=0;i<4;i++) {
+            const MwTrafficCar *actor=street_cars+i;
+            if (!actor->active) continue;
+            float dx=actor->position[2]-road.origin[0]-car->x;
+            float dz=actor->position[0]-road.origin[2]-car->z;
+            float dy=actor->position[1]-road.origin[1]-height;
+            float d2=dx*dx+dy*dy+dz*dz;
+            if (!(d2<80.f*80.f)) continue;
+            float d=sqrtf(d2), falloff=1.f-d/80.f;
+            float pan=(dx*right_x+dz*right_z)/fmaxf(d,3.f);
+            frame.traffic_left+=.1f*falloff*falloff*(1-pan);
+            frame.traffic_right+=.1f*falloff*falloff*(1+pan);
+        }
         frame.world_x = car->x + road.origin[0];
         frame.world_y = -(car->z + road.origin[2]);
         frame.speed_mps = source_player_view.absolute_speed;
@@ -1171,7 +1196,7 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
             frame.pursuit.crash = true;
         }
         frame.dt = frame.player_ready ? dt : 0;
-        patrol.hit_cop = false;
+        patrol.hit_cop = patrol.hit_block = false;
     }
 #endif
     return rockport_audio_update(frame);

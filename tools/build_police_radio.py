@@ -13,7 +13,7 @@ from vehicle_dol import DolImage
 from vehicle_ppc_reference import DOL_SHA256
 
 # P2temp event IDs and number of neutral-selector variants in this revision.
-EVENTS = {61: 10, 79: 4, 80: 4, 95: 9, 106: 7, 107: 6, 108: 6}
+EVENTS = {61: 10, 79: 4, 80: 4, 95: 9, 96: 32, 105: 7, 106: 7, 107: 6, 108: 6, 152: 4}
 HASHES = {
     'evt': 'a90ac15b8c202b98b3729f83290aa177a2b51925d3b1ed29bde38e2bab77bf12',
     'idx': '332486766846e30d4989a60b85b7d8c388f8f230fa7cfcdbd1f37f4e60888ace',

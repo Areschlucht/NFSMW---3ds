@@ -13,8 +13,10 @@ typedef struct {
     uint32_t race_event;
     bool opening_scene, phone_requested;
     float world_x, world_y;
+    float traffic_left, traffic_right;
     MwScoreInput pursuit;
-    bool roadblock, engaging_block, escaped, busted;
+    bool roadblock, engaging_block, passed_block, escaped, busted;
+    bool patrol_visible, patrol_ahead, patrol_closing;
     float dt, speed_mps, wheel_slip[4][2];
     bool nitrous, airborne;
     bool impact, impact_car, impact_side;

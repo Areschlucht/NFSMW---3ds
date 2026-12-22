@@ -101,12 +101,21 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     patrol.sample-=dt;
     float nearest,arrest;bool seen;
     if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
+    patrol.closing=false;
+    for(unsigned i=0;i<MW_PATROL_UNITS;i++){
+        const MwPursuitCar *cop=&patrol.cars.actors[i];
+        if(!cop->active || !previous[i].active || !patrol.visible[i])continue;
+        float old=hypotf(previous[i].motion.x-before->x,previous[i].motion.z-before->z);
+        float now=hypotf(cop->motion.x-car->x,cop->motion.z-car->z);
+        if(now<old)patrol.closing=true;
+    }
     patrol.nearest=nearest;
     patrol.seen=seen;
     float speed=hypotf(car->speed,car->lateral_speed);
     int hit=mw_patrol_cars_hit(&patrol.cars,before,car,*height);
     if(hit>=0){
         patrol.hit_cop=true;
+        patrol.hit_block |= hit>=MW_PATROL_UNITS;
         DriveState cop=patrol.cars.actors[hit].motion;
         bool cleared=mw_patrol_cars_impact(&patrol.cars,hit,speed);
         if(mw_driving_app_patrol_contact(source_player,cop.x-before->x,cop.z-before->z,

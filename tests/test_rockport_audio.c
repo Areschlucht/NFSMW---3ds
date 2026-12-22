@@ -18,6 +18,12 @@ bool mw_impact_play(MwImpactAudio *a,unsigned event,float gain)
     return a->pending=true;
 }
 static float loops[2], wind;
+bool mw_game_audio_load_traffic(MwGameAudio *a,const char *path)
+{
+    assert(a->active && strstr(path,"/traffic.nag"));
+    return true;
+}
+void mw_game_audio_traffic(MwGameAudio *a,float left,float right) {}
 static bool boost;
 bool mw_game_audio_load_boost(MwGameAudio *a,const char *path)
 {
@@ -323,9 +329,38 @@ int main(void)
     drive.roadblock=true;
     rockport_audio_update(drive);
     assert(last_report==79);
+    drive.roadblock=false;
+    drive.passed_block=true;
+    rockport_audio_update(drive);
+    assert(last_report==152);
+    drive.passed_block=false;
+    drive.roadblock=true;
+    rockport_audio_update(drive);
+    assert(last_report==79);
+    radio_done=false;
     drive.engaging_block=true;
     rockport_audio_update(drive);
+    assert(last_report==79);
+    radio_done=true;
+    drive.engaging_block=false;
+    rockport_audio_update(drive);
     assert(last_report==80);
+    drive.roadblock=false;
+    drive.passed_block=true;
+    rockport_audio_update(drive);
+    assert(last_report==80);
+    drive.passed_block=false;
+    drive.patrol_visible=true;
+    drive.dt=1;
+    for(int i=0;i<8;i++)rockport_audio_update(drive);
+    assert(last_report==80);
+    drive.patrol_ahead=true;
+    rockport_audio_update(drive);
+    assert(last_report==80);
+    drive.patrol_ahead=false;
+    rockport_audio_update(drive);
+    assert(last_report==105);
+    drive.dt=.1f;
     drive.pursuit.searching=true;
     rockport_audio_update(drive);
     assert(last_report==106);
@@ -348,6 +383,11 @@ int main(void)
     menu.busted=true;
     rockport_audio_update(menu);
     assert(last_report==95 && radio_queue->active);
+    menu.busted=false;
+    rockport_audio_update(menu);
+    assert(last_report==96 && radio_queue->active);
+    rockport_audio_update(menu);
+    assert(!radio_queue->active);
     rockport_audio_stop();
     assert(!radio_queue->active);
     return 0;

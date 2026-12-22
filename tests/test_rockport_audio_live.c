@@ -24,6 +24,19 @@ int main(void)
     wait_channel(drive,0);
     wait_channel(drive,1);
     assert(mock_game_audio_queued(9));
+    drive.traffic_left=.2f;
+    drive.traffic_right=.05f;
+    rockport_audio_update(drive);
+    assert(mock_game_audio_queued(5)==1 && mock_game_audio_gain(5,0)==.2f);
+    drive.traffic_left=.01f;
+    rockport_audio_update(drive);
+    assert(mock_game_audio_queued(5)==1 && mock_game_audio_gain(5,1)==.05f);
+    rockport_audio_update((RockportAudioFrame){.driving_overlay=true});
+    assert(!mock_game_audio_queued(5));
+    rockport_audio_effect(3,.5f);
+    assert(mock_game_audio_queued(5));
+    rockport_audio_update(drive);
+    assert(mock_game_audio_queued(5)==1 && mock_game_audio_gain(5,0)==.01f);
     const float points[][2]={{3540,-420},{4260,140},{-1220,2460},{-320,2920},
         {240,-440},{-140,-420},{820,-860},{580,-860}};
     for(unsigned i=0;i<8;i++){
