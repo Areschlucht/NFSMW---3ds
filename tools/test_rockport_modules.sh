@@ -17,6 +17,7 @@ build_test rockport_options source_rockport/rockport_options.c
 build_test rockport_controls
 build_test score_intensity
 build_test impact_levels
+build_test ambience
 build_test rockport_audio -Itests/game_audio_mock source_rockport/rockport_audio.c
 build_test rockport_bottom -Itests/bottom_mock source_rockport/rockport_bottom.c
 build_test rockport_stream -Itests/world_streaming_mock source_rockport/rockport_stream.c

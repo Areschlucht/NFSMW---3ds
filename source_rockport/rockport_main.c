@@ -1120,6 +1120,10 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
         .trax_menu = screen==MENU && frontend_page==FE_TRAX,
         .preview = (down & KEY_X) ? frontend_selected+1 : 0,
         .cinematic = screen == NIS,
+        .phone_requested = screen == DRIVE && career_playing && career.phase == MW_CAREER_RACING &&
+            career.step == 0 && career.flags == MW_CAREER_CALL_REQUEST,
+        .opening_scene = screen == NIS && career_playing && career.step < MW_CAREER_STAGES,
+        .race_event = screen == DRIVE && race_active() ? frontend_event_key : 0,
         .driving_overlay = screen == MENU && (frontend_page == FE_PAUSE ||
             (inbox_from_drive && (frontend_page == FE_INBOX || frontend_page == FE_SOURCE_TEXT))),
         .skip = (screen == DRIVE && (down & KEY_DDOWN)) || (screen == MENU && (down & KEY_L)),
@@ -1153,7 +1157,9 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
                 frame.engaging_block |= d2 < 25*25;
             }
         }
-        frame.lateral_mps = car->lateral_speed;
+        memcpy(frame.wheel_slip,source_player_view.wheel_slip,sizeof frame.wheel_slip);
+        frame.world_x = car->x + road.origin[0];
+        frame.world_y = -(car->z + road.origin[2]);
         frame.speed_mps = source_player_view.absolute_speed;
         frame.nitrous = source_player_view.nos_engaged;
         frame.airborne = !source_player_view.contacts;
@@ -3429,7 +3435,10 @@ int main(void)
 #endif
         RockportCall call = update_audio(screen, down, &car, height, dt);
         if (call == AUDIO_CALL_FAILED) frontend_notice = "PHONE AUDIO COULD NOT BE PLAYED";
-        if (call == AUDIO_CALL_PLAYING) (void)mw_career_call_started(&career);
+        /* Preserve the original 8s takeover and 3s exit even if the device
+           cannot play the call. A late failure cannot restart the timer. */
+        if (call == AUDIO_CALL_PLAYING || call == AUDIO_CALL_FAILED)
+            (void)mw_career_call_started(&career);
 #ifndef NFS_STREAMED_WORLD
         if(advance_drive){
             story_simulation_clock+=dt;
@@ -3575,9 +3584,6 @@ int main(void)
                     double entry;bool entered=trigger.present&16u?
                         mw_playable_race_width_sweep(&node,trigger.width,source_player_position,p,1,&entry):mw_playable_race_sweep(&node,source_player_position,p,1,&entry);
                     if(entered&&mw_career_trigger_enter(&career,&career_pack,trigger.key)){
-                        if(career.flags&MW_CAREER_CALL_REQUEST){
-                            if(!rockport_call_begin())frontend_notice="PHONE AUDIO COULD NOT BE OPENED";
-                        }
                         if(career.flags&MW_CAREER_SABOTAGE){
 #ifdef NFS_STREAMED_WORLD
                             MwDrivingStoryCommand command={MW_DRIVING_STORY_SABOTAGE,5};MwDrivingStoryReceipt receipt;

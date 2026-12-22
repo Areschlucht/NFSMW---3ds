@@ -114,7 +114,7 @@ void mw_beginning_audio_close(MwBeginningAudio *a)
 
 static unsigned reports, last_report;
 static MwStoryAudio *radio_queue;
-static bool radio_done;
+static bool radio_done, stalled, refuse_call;
 bool mw_radio_start(MwStoryAudio *a,const char *path,const MwMovieAudio *owner)
 {
     assert(!speech && device && device == owner && !a->active);
@@ -128,12 +128,13 @@ bool mw_radio_start(MwStoryAudio *a,const char *path,const MwMovieAudio *owner)
 bool mw_story_audio_start_shared(MwStoryAudio *a,const char *path,int id,const MwMovieAudio *owner)
 {
     assert(device && device == owner && id == 10);
+    if (refuse_call) return false;
     return speech = a->active = true;
 }
 void mw_story_audio_stop(MwStoryAudio *a) { if(a!=radio_queue) speech=false; a->active=false; }
 bool mw_story_audio_update(MwStoryAudio *a) { return a==radio_queue || !fail_call; }
 bool mw_story_audio_finished(MwStoryAudio *a) { return a==radio_queue && radio_done; }
-bool mw_story_audio_issued_playback(const MwStoryAudio *a) { return a->active; }
+bool mw_story_audio_issued_playback(const MwStoryAudio *a) { return a->active && !stalled; }
 void mw_story_audio_pause(MwStoryAudio *a,bool pause) { paused = pause; }
 
 int main(void)
@@ -153,6 +154,21 @@ int main(void)
     rockport_audio_update(drive);
     assert(enabled && changes == 1 && binds == 1);
     assert(levels[0] == .5f && levels[1] == 0);
+    drive.phone_requested=true;
+    refuse_call=true;
+    assert(rockport_audio_update(drive)==AUDIO_CALL_FAILED && !speech);
+    refuse_call=false;
+    stalled=true;
+    drive.dt=1;
+    assert(rockport_audio_update(drive)==AUDIO_CALL_IDLE && speech);
+    rockport_audio_update(overlay);
+    assert(speech && paused);
+    assert(rockport_audio_update(drive)==AUDIO_CALL_FAILED && !speech);
+    stalled=false;
+    assert(rockport_audio_update(drive)==AUDIO_CALL_PLAYING && levels[0]==.175f);
+    drive.phone_requested=false;
+    rockport_call_stop();
+    assert(levels[0]==.5f && !speech);
     rockport_audio_levels(0, 10);
     assert(levels[0] == 0 && levels[1] == 1);
     assert(rockport_call_begin());
@@ -189,10 +205,10 @@ int main(void)
     assert(hit_count==2 && hit_event==26);
     drive.impact=false;
     drive.speed_mps=35;
-    drive.lateral_mps=-6;
+    drive.wheel_slip[2][1]=drive.wheel_slip[3][1]=-6;
     drive.airborne=true;
     rockport_audio_update(drive);
-    assert(!loops[1] && wind==.0625f && !boost);
+    assert(!loops[1] && wind>.218f && wind<.219f && !boost);
     drive.airborne=false;
     drive.nitrous=true;
     rockport_audio_update(drive);
@@ -200,7 +216,14 @@ int main(void)
     rockport_audio_update(overlay);
     assert(!loops[0] && !loops[1] && !wind && !boost);
     drive.nitrous=false;
-    drive.lateral_mps=0;
+    drive.wheel_slip[2][1]=drive.wheel_slip[3][1]=0;
+    drive.wheel_slip[0][0]=drive.wheel_slip[1][0]=-6;
+    rockport_audio_update(drive);
+    assert(loops[1]==.45f);
+    drive.wheel_slip[1][0]=6;
+    rockport_audio_update(drive);
+    assert(!loops[1]);
+    drive.wheel_slip[0][0]=drive.wheel_slip[1][0]=0;
     unsigned swaps = changes;
     drive.skip = true;
     rockport_audio_update(overlay);
@@ -216,7 +239,16 @@ int main(void)
     assert(changes == swaps && !loops[0] && !loops[1]);
     drive.pursuit.active = false;
     rockport_audio_update(drive);
-    assert(strstr(selected, "mw_music_003.nag") && changes == swaps+1);
+    assert(strstr(selected, "mw_music_035.nag") && changes == swaps+1);
+    overlay.dt = 60;
+    rockport_audio_update(overlay);
+    drive.dt = 40;
+    rockport_audio_update(drive);
+    assert(changes == swaps+1);
+    drive.dt = .1f;
+    rockport_audio_update(drive);
+    assert(strstr(selected, "mw_music_003.nag") && changes == swaps+2);
+    swaps++;
     missing = drive.pursuit.active = true;
     rockport_audio_update(drive);
     assert(strstr(selected, "mw_music_") && changes == swaps+3);
@@ -230,6 +262,24 @@ int main(void)
     assert(strstr(selected, "mw_mus_3_") && binds == 2);
     MwTrax cfg=mw_trax_defaults();
     cfg.pursuit=false;
+    rockport_audio_update(menu);
+    drive.pursuit = (MwScoreInput){0};
+    drive.dt = 50;
+    drive.skip = true;
+    unsigned opening[] = {0x42938ce2,0xd348f2cd,0x6ddd8383,0x9f60a40e,0xf7e4440a,0xfb755bd5};
+    rockport_audio_update((RockportAudioFrame){.cinematic=true,.opening_scene=true});
+    assert(strstr(selected,"mw_music_035.nag"));
+    unsigned held=changes;
+    for(unsigned i=0;i<sizeof opening/sizeof opening[0];++i){
+        drive.race_event=opening[i];
+        rockport_audio_update(drive);
+        assert(changes==held && !rockport_audio_status());
+    }
+    drive.skip=false;
+    drive.race_event=0;
+    rockport_audio_update(drive);
+    assert(changes==held+1 && !strstr(selected,"mw_music_035.nag"));
+    drive.dt=.1f;
     cfg.mask[1]=0;
     rockport_audio_trax(cfg);
     rockport_audio_update(drive);

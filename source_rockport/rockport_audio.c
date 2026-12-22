@@ -1,4 +1,5 @@
 #include "rockport_audio.h"
+#include "mw_ambience.h"
 #include "rockport_assets.h"
 #include <string.h>
 #include "mw_story_audio.h"
@@ -17,6 +18,8 @@ static unsigned impact_counter;
 static MwScorePlayer score;
 
 static MwStoryAudio story_audio, radio;
+static float phone_wait;
+static bool phone_duck;
 static struct {
     bool pursuit, lost, block, engaged, arrest;
 } radio_state;
@@ -34,6 +37,40 @@ void rockport_audio_seed(unsigned random)
 }
 
 static unsigned music_segment;
+static bool ambience;
+static uint8_t *ambient_map;
+static size_t ambient_bytes;
+static unsigned ambient_clip=35;
+static float ambience_seconds;
+
+/* USA GetIsDDayRace (0x801a550c) reads gameplay attribute 0x8cb01abf.
+   TestToLicensed also excludes children of the drag template 0x489dacc5. */
+static bool ambient_race(uint32_t key)
+{
+    switch (key) {
+    case 0xf7e4440au: /* 16_2_1_d_day_intro */
+    case 0x9f60a40eu: /* 16_1_1_circuit */
+    case 0x42938ce2u: /* 16_1_0_partial_dday */
+    case 0xd348f2cdu: /* 16_2_2_sprint */
+    case 0x04b06f54u: /* 16_nis_rog_razor */
+    case 0x6ddd8383u: /* 16_2_3_sprint */
+    case 0xfb755bd5u: /* race_bin_01/1_7_3_drag */
+    case 0x848dc738u: /* race_bin_02/2_7_1_drag */
+    case 0x658d41ceu: /* race_bin_03/3_7_3_drag */
+    case 0xac4a339eu: /* race_bin_04/4_7_4_drag */
+    case 0xd6c87660u: /* race_bin_06/7_7_1_r_drag */
+    case 0xc279f3bbu: /* race_bin_07/7_7_4_drag */
+    case 0x44de3ca1u: /* race_bin_08/8_7_5_drag */
+    case 0xb3d87f3du: /* race_bin_09/9_7_1_drag */
+    case 0x63041aceu: /* race_bin_10/10_7_3_drag */
+    case 0xd2244187u: /* race_bin_11/11_7_1_drag */
+    case 0x072fd4dcu: /* race_bin_12/12_7_3_drag */
+        return true;
+    default:
+        return false;
+    }
+}
+
 
 void rockport_audio_trax(MwTrax config)
 {
@@ -54,6 +91,7 @@ static void apply_levels(void)
 {
     if (!game_audio.active || !game_audio.stream.ndsp_ready) return;
     float music = playlist_silent ? 0 : music_level * .1f, engine = engine_level * .1f;
+    if (phone_duck) music *= .35f;
     float music_mix[12] = {music, music}, engine_mix[12] = {engine, engine};
     ndspChnSetMix(0, music_mix);
     if (beginning_audio.active) ndspChnSetMix(1, engine_mix);
@@ -74,13 +112,40 @@ void rockport_audio_stop(void)
     mw_story_audio_stop(&radio);
     memset(&radio_state, 0, sizeof radio_state);
     mw_story_audio_stop(&story_audio);
+    phone_duck=false;
     mw_beginning_audio_close(&beginning_audio);
     mw_impact_close(&impacts);
     mw_game_audio_stop(&game_audio);
     engine_audio_attempted_key=0;
     previewing=false;
+    free(ambient_map);
+    ambient_map=NULL;
+    ambient_bytes=0;
+    ambient_clip=35;
+    ambience=false;
+    ambience_seconds=0;
     score = (MwScorePlayer){.bank=score.bank};
 }
+/* SFXCTL_Wheel sensitivities from the USA DOL at 0x80417948. Clamp
+   before averaging signed pairs as CARSFX_Skids does for the two axles. */
+static float skid_level(const RockportAudioFrame *frame)
+{
+    float peak=0;
+    for (unsigned axis=0;axis<2;++axis) {
+        float sensitivity=axis ? 81.f : 200.f;
+        for (unsigned axle=0;axle<4;axle+=2) {
+            float sum=0;
+            for (unsigned i=axle;i<axle+2;++i) {
+                float slip=frame->wheel_slip[i][axis];
+                if (isfinite(slip)) sum+=fmaxf(-1023,fminf(1023,slip*sensitivity));
+            }
+            peak=fmaxf(peak,fabsf(truncf(sum*.5f)));
+        }
+    }
+    /* Approximate the skid graph with one resident mono loop. */
+    return .45f*fminf(1,fmaxf(0,(peak-162.f)/486.f));
+}
+
 static void update_mix(RockportAudioFrame frame)
 {
     if(frame.silent){if(game_audio.active)rockport_audio_stop();return;}
@@ -117,12 +182,24 @@ static void update_mix(RockportAudioFrame frame)
     bool chase = frame.driving_overlay ? score.playing :
         frame.driving && frame.pursuit.active && trax.pursuit && music_level && !score.blocked;
     uint32_t mask=trax.mask[wanted];
-    bool disabled = !chase && !mask;
-    bool excluded = !chase && mask && music_segment &&
+    /* Pathfinder TestToLicensed requires >40 seconds of ambience after
+       a pursuit. Pause/inbox retain both the cue and elapsed world time. */
+    bool restricted = frame.opening_scene || ambient_race(frame.race_event);
+    if (!wanted || chase) ambience_seconds = 0;
+    else if (ambience && frame.driving && isfinite(frame.dt) && frame.dt > 0)
+        ambience_seconds += frame.dt;
+    bool ambient = frame.driving_overlay ? ambience :
+        wanted && !chase && (restricted || (score.playing && !frame.busted) ||
+                              (ambience && ambience_seconds <= 40.f));
+    unsigned zone_clip = ambient_clip;
+    if (ambient && frame.driving && frame.player_ready)
+        zone_clip = mw_ambient_clip(ambient_map,ambient_bytes,frame.world_x,frame.world_y);
+    bool disabled = !chase && !ambient && !mask;
+    bool excluded = !chase && !ambient && mask && music_segment &&
         !(mask & (1u<<(music_segment-1)));
-    bool change = !story_audio.active && (restore || wanted != driving || chase != score.playing ||
+    bool change = !story_audio.active && (restore || zone_clip != ambient_clip || ambient != ambience || wanted != driving || chase != score.playing ||
         excluded || disabled != playlist_silent ||
-        (frame.skip && !frame.driving_overlay && !chase));
+        (frame.skip && !frame.driving_overlay && !chase && !ambient));
     if (game_audio.active && !change) {
         if (!mw_game_audio_update(&game_audio)) {
             bool failed_score = score.playing;
@@ -137,6 +214,7 @@ static void update_mix(RockportAudioFrame frame)
     }
     if (change) {
         bool switched = driving != wanted;
+        bool was_ambient = ambience;
         bool was_silent = playlist_silent;
         driving = wanted;
         music_failed = false;
@@ -158,9 +236,24 @@ static void update_mix(RockportAudioFrame frame)
         } else if (chase && game_audio.active) {
             score.blocked = true;
         }
-        if (change) {
+        if (!change) ambience = false;
+        if (change && ambient) {
+            /* Keep the licensed playlist cursor independent of ambient cues. */
+            ambient_clip = zone_clip;
+            snprintf(path,sizeof path,ROOT "music/mw_music_%03u.nag",ambient_clip);
+            if (!ambience) ambience_seconds = 0;
+            ambience = true;
+            score.playing = false;
+            playlist_silent = false;
+            if (game_audio.active &&
+                !mw_game_audio_change_music(&game_audio, path)) {
+                rockport_audio_stop();
+                music_failed = true;
+            }
+        } else if (change) {
+            ambience = false;
             playlist_silent = !mask;
-            if (mask && (switched || (!restore && !score.playing) || frame.skip || !music_segment ||
+            if (mask && (switched || (!restore && !score.playing && !was_ambient) || frame.skip || !music_segment ||
                          !(mask & (1u<<(music_segment-1)))))
                 music_segment = mw_trax_pick(&cursor[driving],mask,trax.shuffle,
                                              trax.shuffle ? (uint32_t)rand() : 0);
@@ -173,7 +266,7 @@ static void update_mix(RockportAudioFrame frame)
         if (was_silent != playlist_silent) apply_levels();
     }
     if(!game_audio.active&&!music_failed){
-        char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",music_segment);
+        char path[160];snprintf(path,sizeof(path),ROOT "music/mw_music_%03u.nag",ambience ? ambient_clip : music_segment);
         if(!mw_game_audio_start(&game_audio,path)){music_failed=true;return;}
         apply_levels();
         /* Cached once per stream admission. Source bank/event bindings must
@@ -188,6 +281,7 @@ static void update_mix(RockportAudioFrame frame)
             (void)mw_game_audio_load_loop(&game_audio,6,ROOT "audio/skid.nag");
             (void)mw_game_audio_load_loop(&game_audio,7,ROOT "audio/wind.nag");
             (void)mw_game_audio_load_boost(&game_audio,ROOT "audio/nitrous.nag");
+            ambient_map=read_file(ROOT "audio/ambience.map",&ambient_bytes);
             (void)mw_impact_open(&impacts,ROOT "audio/impacts.nip");
         }
     }
@@ -205,14 +299,17 @@ static void update_mix(RockportAudioFrame frame)
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)
         siren=.55f*fmaxf(0,1-frame.pursuit.distance_m/120.f);
-    if (live && !frame.airborne && isfinite(frame.lateral_mps))
-        skid=.45f*fminf(1,fmaxf(0,(fabsf(frame.lateral_mps)-2.f)/6.f));
+    if (live && !frame.airborne) skid=skid_level(&frame);
     mw_game_audio_loop_gain(&game_audio,5,siren);
     mw_game_audio_loop_gain(&game_audio,6,skid);
-    /* Approximate wind pressure until the original FX_WIND curve is decoded. */
-    float air = live && isfinite(frame.speed_mps) ?
-        fminf(1, fmaxf(0, (frame.speed_mps-5.f)/60.f)) : 0;
-    mw_game_audio_air(&game_audio,.25f*air*air,live && frame.nitrous);
+    /* CARSFX_WindNoise velocity envelope. The mono gain trim substitutes
+       for the original left, right and rumble DMix outputs. */
+    float air=0;
+    if (live && isfinite(frame.speed_mps) && frame.speed_mps>0) {
+        float speed=frame.speed_mps>40.f ? 39.95f : fmaxf(2,frame.speed_mps);
+        air=truncf((speed/40.f)*32767.f)/32767.f;
+    }
+    mw_game_audio_air(&game_audio,.25f*air,live && frame.nitrous);
     float rpm = frame.rpm, load = frame.throttle;
     bool enabled = frame.driving && frame.player_ready;
     if (frame.cinematic && frame.scene_ready)
@@ -261,12 +358,14 @@ const char *rockport_audio_status(void)
     if (music_failed || mw_game_audio_muted(&game_audio)) return "AUDIO UNAVAILABLE";
     if (!music_level || playlist_silent) return NULL;
     if (score.playing) return "PURSUIT MUSIC";
+    if (ambience) return NULL;
     return mw_game_audio_issued(&game_audio) ? "DOWN: NEXT MUSIC TRACK" : NULL;
 }
 
 bool rockport_call_begin(void)
 {
     if (radio.active) mw_story_audio_stop(&radio);
+    phone_wait=0;
     return mw_story_audio_start_shared(&story_audio, ROOT "speech/cellcall10.nvs",
                                        10, &game_audio.stream);
 }
@@ -274,6 +373,10 @@ bool rockport_call_begin(void)
 void rockport_call_stop(void)
 {
     mw_story_audio_stop(&story_audio);
+    if (phone_duck) {
+        phone_duck=false;
+        apply_levels();
+    }
 }
 
 /* Only dispatch fresh transitions. Phone speech has exclusive priority on
@@ -323,6 +426,11 @@ static void update_radio(RockportAudioFrame f)
 RockportCall rockport_audio_update(RockportAudioFrame frame)
 {
     update_mix(frame);
+    /* Resolve the request after device admission. Also handles a save
+       restored between crossing the phone trigger and the first PCM block. */
+    if (frame.driving && frame.phone_requested && !story_audio.active &&
+        (!game_audio.active || !rockport_call_begin()))
+        return AUDIO_CALL_FAILED;
     update_radio(frame);
     mw_story_audio_pause(&story_audio, !frame.driving);
     if (!story_audio.active || !frame.driving) return AUDIO_CALL_IDLE;
@@ -331,6 +439,14 @@ RockportCall rockport_audio_update(RockportAudioFrame frame)
         return AUDIO_CALL_FAILED;
     }
     bool issued = mw_story_audio_issued_playback(&story_audio);
-    if (mw_story_audio_finished(&story_audio)) rockport_call_stop();
+    if (issued && !phone_duck) {
+        phone_duck=true;
+        apply_levels();
+    }
+    if (!issued && isfinite(frame.dt) && frame.dt>0) phone_wait+=frame.dt;
+    if ((!issued && phone_wait>=2.f) || mw_story_audio_finished(&story_audio)) {
+        rockport_call_stop();
+        if (!issued) return AUDIO_CALL_FAILED;
+    }
     return issued ? AUDIO_CALL_PLAYING : AUDIO_CALL_IDLE;
 }

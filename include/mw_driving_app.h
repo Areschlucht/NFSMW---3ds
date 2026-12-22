@@ -54,6 +54,7 @@ typedef struct {
     float body_radius; /* actual committed physical body construction radius */
     bool camera_grounded,nos_engaged,gear_changing;
     uint64_t engine_blown_events;
+    float wheel_slip[4][2]; /* Loaded wheels only, longitudinal and lateral m/s. */
     float wheel_angular_speed[4],wheel_compression[4];
     float wheel_rotation_radians[4]; /* Visual phase accumulated per committed tick; resets on successful spawn. */
     float signed_speed,absolute_speed,rpm,engine_throttle,source_time,steering_turns,maximum_steering_degrees; /* source_time: last committed Sim::Time */

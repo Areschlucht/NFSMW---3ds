@@ -10,9 +10,12 @@ typedef struct {
     bool silent, driving, cinematic, driving_overlay, skip;
     bool player_ready, scene_ready, trax_menu;
     unsigned preview;
+    uint32_t race_event;
+    bool opening_scene, phone_requested;
+    float world_x, world_y;
     MwScoreInput pursuit;
     bool roadblock, engaging_block, escaped, busted;
-    float dt, lateral_mps, speed_mps;
+    float dt, speed_mps, wheel_slip[4][2];
     bool nitrous, airborne;
     bool impact, impact_car, impact_side;
     float impact_magnitude;

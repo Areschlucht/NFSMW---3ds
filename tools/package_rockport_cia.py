@@ -15,6 +15,21 @@ def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f,'sha256').hexdigest()
 
+def stage_ambience(archive, root):
+    # USA ParameterMapLayerHeader NameHash = bStringHash("Ambience").
+    with archive.open('rb') as stream:
+        stream.seek(299040608)
+        layer = stream.read(8296)
+    if hashlib.sha256(layer).hexdigest() != 'b9819402ef5deae487e914e18f1fcaf188195857e4dbf57fd3afde71ce70ddcb':
+        raise ValueError('Unexpected USA Ambience layer')
+    for index in range(31, 40):
+        if not (root / f'music/mw_music_{index:03d}.nag').is_file():
+            raise ValueError(f'Missing ambient segment {index}')
+    target = root / 'audio/ambience.map'
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(layer)
+
+
 def stage_score(source, manifest, root):
     banks = json.loads(manifest.read_text())
     if banks.get('schema') != 1:
@@ -76,6 +91,7 @@ def package(a):
                 raise ValueError('Supply both --score and --score-manifest')
             score_size = stage_score(a.score, a.score_manifest, root)
         if getattr(a,'rev_archive',None):
+            stage_ambience(a.rev_archive, root)
             from nis_revs import stage
             stage(a.rev_archive,root/'audio/revs')
         if getattr(a,'minimap',None):

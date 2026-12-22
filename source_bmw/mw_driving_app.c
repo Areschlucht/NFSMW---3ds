@@ -310,7 +310,11 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
     v.camera_grounded=a->backend.state.previous_contact_count>0;
     memcpy(v.wheel_rotation_radians,a->wheel_rotation_radians,sizeof(v.wheel_rotation_radians));
     for(unsigned i=0;i<4;i++){v.wheel_angular_speed[i]=a->backend.state.wheels.wheels[i].tire.brake.angular_speed;
-        v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;}
+        v.wheel_compression[i]=a->backend.state.wheels.wheels[i].compression;
+        const MwPhysicsContactWheel *tire=&a->backend.state.wheels.wheels[i].tire;
+        v.wheel_slip[i][0]=tire->normal_load>0 ? tire->longitudinal_slip : 0;
+        v.wheel_slip[i][1]=tire->normal_load>0 ? tire->last_lateral_velocity : 0;
+    }
     v.signed_speed=a->session->committed.source.signed_speed_cache;v.absolute_speed=a->session->committed.source.absolute_speed_cache;
     v.rpm=a->backend.state.engine.mechanical.reported_rpm;v.engine_throttle=a->backend.state.engine.mechanical.applied_throttle;v.source_time=a->committed_time;
     v.steering_turns=a->backend.state.steering.angle_degrees/360;
