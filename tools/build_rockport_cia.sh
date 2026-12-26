@@ -34,6 +34,7 @@ PYTHONPATH="${NFSMW_PYTHON_DEPS:-../toolchains/python-deps}:${PYTHONPATH:-}" pyt
     --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \
     --elf nfsmw-cia.elf --rsf "$NFSMW_RSF" \
+    --home-icon "${NFSMW_HOME_ICON:-$research/NFSMW_icon.png}" \
     --logo "$research/ui-dual-screen/original-art/MW_LOGO-on-dark.png" \
     --audio "$research/game-audio/decoded/50ab2229_001.wav" \
     --output "${NFSMW_OUTPUT:-dist/NFSMW-dev.cia}"

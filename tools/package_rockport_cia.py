@@ -107,11 +107,15 @@ def package(a):
             raise ValueError('Expected OpenDSP 1.3.1')
         shutil.copyfile(component,root/'opendsp.cdc')
         shutil.copyfile(a.opendsp/'LICENSE',root/'OpenDSP-LICENSE.txt')
-        logo=Image.open(a.logo).convert('RGBA')
-        for name,size in [('icon',(48,48)),('banner',(256,128))]:
-            ImageOps.pad(logo,size,color='black').save(base/(name+'.png'))
-        run('bannertool','makesmdh','-s','NFS Most Wanted','-l','Need for Speed Most Wanted (3DS dev)','-p','NFSMW 3DS','-i',base/'icon.png','-o',base/'icon.icn')
-        run('bannertool','makebanner','-i',base/'banner.png','-a',a.audio,'-o',base/'banner.bnr')
+        if getattr(a,'home_icon',None):
+            from rockport_home import build as build_home
+            build_home(a.lamp_sources,a.home_icon,a.audio,base)
+        else:
+            logo=Image.open(a.logo).convert('RGBA')
+            for name,size in [('icon',(48,48)),('banner',(256,128))]:
+                ImageOps.pad(logo,size,color='black').save(base/(name+'.png'))
+            run('bannertool','makesmdh','-s','NFS Most Wanted','-l','Need for Speed Most Wanted (3DS dev)','-p','NFSMW 3DS','-i',base/'icon.png','-o',base/'icon.icn')
+            run('bannertool','makebanner','-i',base/'banner.png','-a',a.audio,'-o',base/'banner.bnr')
         # The default application memory mode leaves too little normal heap
         # for the physics collision caches once the race grid is resident.
         # Apply the New 3DS setting only to the temporary packaging template.
@@ -134,6 +138,7 @@ if __name__=='__main__':
         parser.add_argument('--'+name,required=True,type=Path)
     parser.add_argument('--collision-bundle',type=Path)
     parser.add_argument('--shifts', nargs=3, type=Path, metavar=('ATTRIBUTES','DOL','AUDIO'))
+    parser.add_argument('--home-icon', type=Path, help='Animated BMW banner (requires --lamp-sources)')
     parser.add_argument('--lamp-sources', type=Path)
     parser.add_argument('--radio', nargs=3, type=Path, metavar=('DOL','SPEECH','DECODER'))
     parser.add_argument('--driving-audio',type=Path)
