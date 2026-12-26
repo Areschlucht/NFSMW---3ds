@@ -25,6 +25,12 @@ int main(int argc,char **argv)
         MwScenePackResult read=mw_scene_pack_read(&pack,kind,id,raw+8,storage+16,size,&total);
         if (reject_read && read!=MW_SCENE_PACK_OK) { assert((read==MW_SCENE_PACK_CRC || read==MW_SCENE_PACK_IO) && !total);free(storage);mw_scene_pack_close(&pack);return 0; }
         assert(read==MW_SCENE_PACK_OK && total==size);
+        if(pack.cache && size<=4096){
+            assert(!fseek(pack.file,0,SEEK_SET));
+            memset(storage+16,0,size);
+            assert(mw_scene_pack_read(&pack,kind,id,raw+8,storage+16,size,&total)==MW_SCENE_PACK_OK);
+            assert(total==size && ftell(pack.file)==0);
+        }
         for (unsigned at=0;at<16;++at) assert(storage[at]==0xa7 && storage[size+16+at]==0xa7);
         if (!reject_read) {
             char path[1024],identity[65];

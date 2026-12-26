@@ -10,6 +10,7 @@ typedef enum { MW_SCENE_PACK_OK=0,MW_SCENE_PACK_INVALID,MW_SCENE_PACK_IO,
     MW_SCENE_PACK_CRC } MwScenePackResult;
 typedef struct {
     FILE *file;
+    struct MwSceneCache *cache;
     uint8_t *index;
     uint32_t count,file_bytes;
     uint8_t source_sha256[32],manifest_sha256[32];

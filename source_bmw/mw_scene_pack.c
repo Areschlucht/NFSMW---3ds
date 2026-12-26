@@ -3,6 +3,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Immutable pack offsets uniquely identify validated, non-overlapping entries.
+   Keep the last small reads across renderer eviction and region boundaries. */
+enum { CACHE_BYTES=128*1024, CACHE_SLOTS=128 };
+typedef struct { uint32_t offset,start,end; } CachedRead;
+struct MwSceneCache {
+    CachedRead slots[CACHE_SLOTS];
+    uint32_t cursor;
+    uint8_t bytes[CACHE_BYTES];
+};
+
 static uint32_t word(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
 #include "mw_scene_crc.inc"
@@ -26,7 +36,7 @@ void mw_scene_pack_close(MwScenePack *pack)
 {
     if (!pack) return;
     if (pack->file) fclose(pack->file);
-    free(pack->index);memset(pack,0,sizeof(*pack));
+    free(pack->cache);free(pack->index);memset(pack,0,sizeof(*pack));
 }
 MwScenePackResult mw_scene_pack_open(MwScenePack *out,const char *path,size_t budget)
 {
@@ -60,6 +70,8 @@ MwScenePackResult mw_scene_pack_open(MwScenePack *out,const char *path,size_t bu
         previous_end=offset+size;
     }
     if (previous_end!=p.file_bytes) goto failed;
+    /* Optional and included in the caller's existing heap budget. */
+    if(budget-index_bytes>=sizeof(*p.cache))p.cache=calloc(1,sizeof(*p.cache));
     memcpy(p.source_sha256,header+32,32);memcpy(p.manifest_sha256,header+64,32);*out=p;return MW_SCENE_PACK_OK;
 failed:
     mw_scene_pack_close(&p);return error;
@@ -91,7 +103,30 @@ MwScenePackResult mw_scene_pack_read(MwScenePack *p,uint32_t kind,uint32_t id,
     if (result!=MW_SCENE_PACK_OK) return result;
     if (!destination) { *bytes=e.bytes;return MW_SCENE_PACK_OK; }
     if (capacity<e.bytes) return MW_SCENE_PACK_CAPACITY;
+    struct MwSceneCache *cache=p->cache;
+    CachedRead *slot=NULL;
+    if(cache && e.bytes<=4096){
+        unsigned hash=(e.offset>>7)*2654435761u;
+        slot=&cache->slots[hash>>25];
+        if(slot->offset==e.offset){
+            memcpy(destination,cache->bytes+slot->start,e.bytes);
+            *bytes=e.bytes;
+            return MW_SCENE_PACK_OK;
+        }
+    }
     if (fseek(p->file,(long)e.offset,SEEK_SET) || fread(destination,1,e.bytes,p->file)!=e.bytes) return MW_SCENE_PACK_IO;
     if (crc32(destination,e.bytes)!=e.crc32) return MW_SCENE_PACK_CRC;
+    if(slot){
+        uint32_t start=cache->cursor;
+        if(start+e.bytes>CACHE_BYTES)start=0;
+        uint32_t end=start+e.bytes;
+        for(unsigned i=0;i<CACHE_SLOTS;i++){
+            CachedRead *old=&cache->slots[i];
+            if(old->start<end && old->end>start)old->offset=0;
+        }
+        memcpy(cache->bytes+start,destination,e.bytes);
+        *slot=(CachedRead){e.offset,start,end};
+        cache->cursor=end;
+    }
     *bytes=e.bytes;return MW_SCENE_PACK_OK;
 }
