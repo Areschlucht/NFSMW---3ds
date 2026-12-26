@@ -263,7 +263,7 @@ static const char *shop_section;
 static unsigned shop_kind,shop_performance_type;
 static bool shop_world_admitted;
 static char shop_price_lines[6][64],shop_status[96];
-static const char *shop_performance_names[]={"TIRES","BRAKES","SUSPENSION","TRANSMISSION","ENGINE","INDUCTION","NITROUS","BACK"};
+static const char *shop_performance_names[]={"TIRES","BRAKES","SUSPENSION","TRANSMISSION","ENGINE","INDUCTION","NITROUS"};
 static bool race_from_drive;
 static FrontendPage career_back=FE_MAIN;
 static MwMenuLayout menu_layout;
@@ -315,7 +315,7 @@ static void refresh_original_menu(Screen screen){
     }
 }
 static const char *active_car_name="BMW M3 GTR";
-static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL","BACK"};
+static const char *shop_categories[]={"PARTS","PERFORMANCE","VISUAL"};
 static bool alias_storage_blocked;
 static const char *frontend_main_items[]={"CAREER","CHALLENGE SERIES","QUICK RACE","MY CARS","ALIAS MANAGER","OPTIONS"};
 #ifdef NFS_STREAMED_WORLD
@@ -392,6 +392,7 @@ static void adjust_option(unsigned row, int direction)
 static unsigned world_triangles_drawn,world_draw_calls,measured_fps;
 static float simulation_ms;
 static MwUiAssets *ui_assets;
+static unsigned char *gauge_data;
 /* The old multiplicative yellow grade is not the original GC treatment.
    Keep its neutral state until the recovered scene compositor owns the look. */
 static const bool piss_filter=false;
@@ -489,19 +490,20 @@ static unsigned frontend_rows(void)
     if(frontend_page==FE_OWNED_CARS)return career_profile_loaded?career_profile.garage.count:0;
     if(frontend_page==FE_REWARDS)return 6;
     if(frontend_page==FE_REWARD_CONFIRM||frontend_page==FE_CHAIN)return 2;
-    if(frontend_page==FE_RIVAL)return 4;
+    if(frontend_page==FE_RIVAL||frontend_page==FE_SHOP)return 3;
+    if(frontend_page==FE_RACE_SETUP)return 1;
     if(frontend_page==FE_CAREER_FLOW)return 1;
     if(frontend_page==FE_SOURCE_TEXT)return 6;
-    if(frontend_page==FE_SHOP_SECTION)return shop_kind==1?8:1;
-    if(frontend_page==FE_SHOP_PACKAGES)return shop_quote_count()+1;
-    if(frontend_page==FE_INBOX){unsigned n=1;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n;}
+    if(frontend_page==FE_SHOP_SECTION)return shop_kind==1?7:1;
+    if(frontend_page==FE_SHOP_PACKAGES){unsigned n=shop_quote_count();return n?n:1;}
+    if(frontend_page==FE_INBOX){unsigned n=0;for(unsigned i=0;i<15;i++)if(career_profile.challenge_inbox&(1u<<i))n++;return n?n:1;}
     if(frontend_page==FE_ALIASES)return aliases.count+(alias_picker==ALIAS_PICK_NORMAL);
     if(frontend_page==FE_ALIAS_MANAGER)return 4;
     if(frontend_page==FE_MAIN)return 6;
     if(frontend_page==FE_DELETE)return 2;
     if(frontend_page==FE_PAUSE)return 3;
-    if(frontend_page==FE_SAFEHOUSE||frontend_page==FE_SHOP||frontend_page==FE_CAR_CHOICE)return 4;
-    if(frontend_page==FE_CAREER||frontend_page==FE_PURCHASE||frontend_page==FE_RACE_SETUP)return 2;
+    if(frontend_page==FE_SAFEHOUSE||frontend_page==FE_CAR_CHOICE)return 4;
+    if(frontend_page==FE_CAREER||frontend_page==FE_PURCHASE)return 2;
     if(frontend_page==FE_RACE_RESULT)return 3;
     if(frontend_page==FE_QUICK)return quick_event_count?(unsigned)quick_event_count:1;
     if (frontend_page==FE_TRAX) return MW_TRAX_COUNT;
@@ -511,13 +513,13 @@ static bool frontend_icons(void)
 {
     static const MwMenuAction main_actions[]={MW_MENU_CAREER,MW_MENU_CHALLENGE,MW_MENU_QUICK_RACE,MW_MENU_MY_CARS,MW_MENU_ALIAS,MW_MENU_OPTIONS};
     static const MwMenuAction safe_actions[]={MW_MENU_CAREER,MW_MENU_MY_CARS,MW_MENU_RESUME_FREE_ROAM,MW_MENU_MAIN_MENU};
-    static const MwMenuAction shop_actions[]={MW_MENU_PARTS,MW_MENU_PERFORMANCE,MW_MENU_VISUAL,MW_MENU_BACK};
+    static const MwMenuAction shop_actions[]={MW_MENU_PARTS,MW_MENU_PERFORMANCE,MW_MENU_VISUAL};
     static const MwMenuAction pause_actions[]={MW_MENU_RESUME_FREE_ROAM,MW_MENU_JUMP_SAFEHOUSE,MW_MENU_MAIN_MENU};
     static const MwMenuAction career_actions[]={MW_MENU_NEW_CAREER,MW_MENU_RESUME_CAREER};
     const MwMenuAction *actions=NULL;unsigned count=0;
     if(frontend_page==FE_MAIN){actions=main_actions;count=6;}
     else if(frontend_page==FE_SAFEHOUSE){actions=safe_actions;count=4;}
-    else if(frontend_page==FE_SHOP){actions=shop_actions;count=4;}
+    else if(frontend_page==FE_SHOP){actions=shop_actions;count=3;}
     else if(frontend_page==FE_PAUSE){actions=pause_actions;count=3;}
     else if(frontend_page==FE_CAREER){actions=career_actions;count=2;}
     return actions&&mw_menu_layout_init(&menu_layout,actions,count,frontend_selected);
@@ -568,7 +570,7 @@ static void frontend_model(MwUiModel *ui)
             frontend_page==FE_CAREER?(row?"RESUME CAREER":"NEW CAREER"):
             frontend_page==FE_PURCHASE?(row?"CANCEL":"BUY THIS CAR"):
             frontend_page==FE_RACE_RESULT?(const char*[]){"CONTINUE","RETRY","MAIN MENU"}[row]:
-            frontend_page==FE_RACE_SETUP?(row?"BACK":"START RACE"):"NOT AVAILABLE IN THIS VERSION";
+            frontend_page==FE_RACE_SETUP?"START RACE":"NOT AVAILABLE IN THIS VERSION";
         if(frontend_page==FE_CAR_BROWSER){
             MwVehicleSpec spec;
             ui->frontend_rows[i]=row&&mw_vehicle_catalog_get(&vehicle_catalog,browser_indices[row-1],&spec)?spec.display_name:"BMW M3 GTR";
@@ -590,14 +592,14 @@ static void frontend_model(MwUiModel *ui)
             bool selected=!!(career_profile.rewards.selected_mask&(1u<<row));
             ui->frontend_rows[i]=!selected&&row<3?"?":card->type==MW_REWARD_PINK_SLIP?"PINK SLIP":card->type==MW_REWARD_CASH?"CASH":row==3?"VISUAL UPGRADE":row==4?"BODY UPGRADE":row==5?"PERFORMANCE UPGRADE":"BONUS MARKER";
         }
-        if(frontend_page==FE_REWARD_CONFIRM)ui->frontend_rows[i]=row?"BACK":"CONFIRM SELECTION";
+        if(frontend_page==FE_REWARD_CONFIRM)ui->frontend_rows[i]=row?"CANCEL":"CONFIRM SELECTION";
         if(frontend_page==FE_CHAIN)ui->frontend_rows[i]=row?"MAIN MENU":"RETRY ACTIVITY";
-        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"RIVAL DETAILS":row==2?"MESSAGES":"BACK";
-        if(frontend_page==FE_INBOX){unsigned bin=challenge_bin_at(row);MwCareerRival rival;ui->frontend_rows[i]=bin&&mw_career_rivals_get(&career_rivals,bin,&rival)?rival.text[MW_RIVAL_SMS_SUBJECT]:"BACK";}
+        if(frontend_page==FE_RIVAL)ui->frontend_rows[i]=row==0?(career_profile.ledger.phase==MW_LEDGER_RIVAL_DONE?"CONTINUE":(career_profile.ledger.rival_unlocked_mask&(1u<<(career_current_bin()-1)))?"CHALLENGE RIVAL":"RIVAL REQUIREMENTS"):row==1?"RIVAL DETAILS":"MESSAGES";
+        if(frontend_page==FE_INBOX){unsigned bin=challenge_bin_at(row);MwCareerRival rival;ui->frontend_rows[i]=bin&&mw_career_rivals_get(&career_rivals,bin,&rival)?rival.text[MW_RIVAL_SMS_SUBJECT]:"NO MESSAGES";}
         if(frontend_page==FE_SOURCE_TEXT)ui->frontend_rows[i]=source_text_lines[row];
         if(frontend_page==FE_SHOP_PACKAGES){
             MwShopPrice price;
-            if(!shop_quote_at(row,&price))ui->frontend_rows[i]="BACK";
+            if(!shop_quote_at(row,&price))ui->frontend_rows[i]="NO PACKAGES";
             else{
                 bool unlocked=false,known=shop_career_unlocked(&price,&unlocked);
                 MwCareerPerformanceQuote quote;bool installed=mw_career_profile_performance_quote(&career_profile,&career_sources,career_profile.garage.selected,shop_performance_type,price.level,&quote)&&quote.already_installed;
@@ -1349,6 +1351,8 @@ static bool initialize(void)
     } else if (errno!=ENOENT) {
         snprintf(error,sizeof(error),"Cannot inspect ui.nui artwork pack");return false;
     }
+    gauge_data=read_file(ROOT "gauge.ngd",&size);
+    if(gauge_data&&!mw_ui_gauge_valid(gauge_data,size)){free(gauge_data);gauge_data=NULL;}
     struct stat event_info;
     if(!stat(ROOT "events.nre",&event_info)){
         event_catalog_bytes=read_file(ROOT "events.nre",&size);
@@ -1563,6 +1567,7 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
         Mtx_Translate(&local,-p[0],-p[1],-p[2],true);
         Mtx_Multiply(&models[i+1],parent,&local);
     }
+    bool wheel_cutout=false;
     unsigned lighting_mode=0;
     C3D_SetBufInfo(&mesh->buffer);
     for (unsigned pass=0;pass<2;++pass) {
@@ -1570,8 +1575,16 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
         unsigned current=5;
         for (uint32_t i=0;i<mesh->scene.batch_count;++i) {
             NfsBatch *b=&mesh->scene.batches[i];
-            if ((bool)(mesh->scene.textures[b->texture].flags&1)!=(bool)pass) continue;
             unsigned group=rig->groups[i];
+            /* Rim alpha masks the openings between spokes. Keep the solid
+               pixels in the depth buffer before drawing rotors and glass. */
+            bool masked=mesh->scene.textures[b->texture].flags&1;
+            if ((masked && !group)!=(bool)pass) continue;
+            bool cutout=group && masked;
+            if(cutout!=wheel_cutout){
+                C3D_AlphaTest(true,GPU_GREATER,cutout?127:0);
+                wheel_cutout=cutout;
+            }
             if (group!=current) { C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,model_loc,&models[group]);current=group; }
             unsigned slot=lamp_slot(mesh->scene.textures[b->texture].key,motion->braking);
             bool active=(mesh->lamp_mask&(1u<<slot))!=0;
@@ -1587,6 +1600,7 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
             else C3D_DrawArrays(GPU_TRIANGLES,b->first,b->count);
         }
     }
+    if(wheel_cutout)C3D_AlphaTest(true,GPU_GREATER,0);
     if(lighting_mode)C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
 }
 static void draw_car(const C3D_Mtx *parent,const WheelMotion *motion,float steering,bool frontend)
@@ -2022,6 +2036,10 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
 #endif
 #ifdef NFS_STREAMED_WORLD
     (void)height;
+    if(screen==DRIVE&&source_player_pose_ready){
+        ui.gauge=gauge_data;ui.rpm=source_player_view.rpm;ui.max_rpm=source_player_view.max_rpm;
+        ui.redline=source_player_view.redline;ui.gear_slot=source_player_view.gear_slot;
+    }
     ui.streamed_map=true;ui.exploration=world_state.bin==1;
     if (screen==DRIVE && stream_blocked) {ui.road_status=MW_UI_MAP_PAUSED;ui.map_failure_reason=error;}
     else if (screen==DRIVE && !stream_has_frame) ui.road_status=MW_UI_MAP_LOADING;
@@ -3000,6 +3018,8 @@ int main(void)
                 else frontend_page=aliases.count?FE_MAIN:FE_TITLE;
                 frontend_selected=0;frontend_notice=NULL;
                 if(back_page==FE_PURCHASE||back_page==FE_CAR_CHOICE)frontend_selected=starter_row;
+                else if(back_page==FE_SHOP_PACKAGES)frontend_selected=shop_performance_type;
+                else if(back_page==FE_SHOP_SECTION)frontend_selected=shop_kind;
                 else if(back_page==FE_ALIAS_MANAGER)frontend_selected=4;
                 else if(back_page==FE_TRAX){frontend_page=FE_OPTIONS;frontend_selected=OPT_TRAX;}
                 else if(back_page==FE_OPTIONS&&frontend_page==FE_MAIN)frontend_selected=5;
@@ -3138,8 +3158,7 @@ int main(void)
                     else frontend_page=FE_MAIN;
                     frontend_selected=frontend_page==FE_RIVAL&&career_profile.unlock_initial_pending?1:0;
                 }else if(frontend_page==FE_SHOP){
-                    if(frontend_selected==3)frontend_page=FE_PAUSE;
-                    else {shop_kind=frontend_selected;shop_section=shop_categories[frontend_selected];frontend_page=FE_SHOP_SECTION;}
+                    shop_kind=frontend_selected;shop_section=shop_categories[shop_kind];frontend_page=FE_SHOP_SECTION;
                     frontend_selected=0;
                 }else if(frontend_page==FE_CAREER){
                     if(start_or_resume_career(frontend_selected==1)){frontend_notice=NULL;ui_changed=true;}
@@ -3224,7 +3243,6 @@ int main(void)
                     if (frontend_selected == OPT_CONTROLS) screen = CONTROLS;
                     else if (frontend_selected == OPT_TRAX) {frontend_page=FE_TRAX;frontend_selected=0;}
                     else if (frontend_selected == OPT_EXIT) screen = QUIT;
-                    else if (frontend_selected == OPT_BACK) {frontend_page=FE_MAIN;frontend_selected=5;}
                     else adjust_option(frontend_selected, 1);
                 }else {frontend_page=FE_MAIN;frontend_selected=0;}
             }
@@ -3928,6 +3946,7 @@ int main(void)
     if (world_program_ready) shaderProgramFree(&world_program);
     if (shader) DVLB_Free(shader);
     if (world_shader) DVLB_Free(world_shader);
+    free(gauge_data);
     mw_ui_assets_free(ui_assets);
 #ifdef NFS_ROMFS
     ndspUseComponent(NULL,0,0,0);

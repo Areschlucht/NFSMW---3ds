@@ -172,6 +172,7 @@ bool mw_race_ai_begin(MwRaceAI *out,const MwRaceAIPack *pack,const MwEventCatalo
             MwEventNode target;if(!mw_event_catalog_node(catalog,gate==s->route.count?s->route.finish:s->checkpoints[gate],&target)){ok=false;break;}
             uint16_t goal=nearest(roads,target.position,work);if(goal==UINT16_MAX||!route_leg(s,i,roads,planner,node,goal,work)){ok=false;break;}
             float native[3]={-target.position[1],target.position[2],target.position[0]};if(!append(s,i,native)){ok=false;break;}node=goal;
+            s->paths[i][actor->path_count-1].gate_order=1+lap*(s->route.count+1)+gate;
         }
         if(!actor->path_count)ok=false;
     }
@@ -219,6 +220,15 @@ bool mw_race_ai_step(MwRaceAI *s,float seconds,MwRaceAIDrive drive,void *ctx,MwR
         float current[3]={a->motion.x,a->height,a->motion.z};unsigned checked=0;
         while(a->path_cursor+1<a->path_count&&checked++<32){
             if(work)work->guide_checks++;
+            /* A guide point can be reached without crossing its event trigger.
+               Keep steering into the gate until the independent sweep accepts it. */
+            unsigned gate=s->paths[i][a->path_cursor].gate_order;
+            if(gate&&!s->external_progress){
+                unsigned passed=(a->progress.lap-1)*(s->route.count+1)+a->progress.next;
+                if(gate>passed)break;
+                a->path_cursor++;
+                continue;
+            }
             float threshold=fminf(s->tuning.lookahead,s->tuning.arrival_radius+fabsf(a->motion.speed)*.15f);
             const float *point=s->paths[i][a->path_cursor].position;
             if(distance2(current,point)>threshold*threshold){
@@ -238,6 +248,22 @@ bool mw_race_ai_step(MwRaceAI *s,float seconds,MwRaceAIDrive drive,void *ctx,MwR
         const float *target=s->paths[i][a->path_cursor].position;float dx=target[0]-a->motion.x,dz=target[2]-a->motion.z;
         float error=remainderf(atan2f(dx,dz)-a->motion.heading,6.283185307179586f);
         float target_speed=clamp(s->tuning.cruise_speed/(1+fabsf(error)*2),s->tuning.corner_speed,s->tuning.cruise_speed);
+        /* Start braking before a turn instead of waiting for the steering
+           target to switch. Bound the preview to the next eight segments. */
+        float distance=hypotf(dx,dz),ux=dx,uz=dz;
+        for(unsigned j=a->path_cursor+1;j<a->path_count&&j<=a->path_cursor+8&&distance<38.f;j++){
+            const float *from=s->paths[i][j-1].position,*to=s->paths[i][j].position;
+            float vx=to[0]-from[0],vz=to[2]-from[2];
+            float len=hypotf(vx,vz),prev=hypotf(ux,uz);
+            if(prev>.5f&&len>.5f){
+                float cosine=(ux*vx+uz*vz)/(prev*len);
+                if(cosine<.85f){
+                    float corner=s->tuning.corner_speed+(s->tuning.cruise_speed-s->tuning.corner_speed)*fmaxf(0,cosine);
+                    target_speed=fminf(target_speed,sqrtf(corner*corner+14.f*fmaxf(0,distance-s->tuning.lookahead)));
+                }
+            }
+            distance+=len;ux=vx;uz=vz;
+        }
         /* A native tight-turn recovery policy. The provisional physical
            controller cannot pivot at cruise speed around a missed point. */
         if(fabsf(error)>1)target_speed=fminf(target_speed,s->tuning.corner_speed*.3f);

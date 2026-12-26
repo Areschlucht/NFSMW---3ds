@@ -7,7 +7,7 @@ enum { MW_RACE_AI_ACTORS=3, MW_RACE_AI_POINTS=4096 };
 typedef struct {uint32_t key,spawn_key,model_key;const char *model,*preset;float position[3],rotation;bool explicit_spawn;uint32_t physical_key;bool random_assignment;} MwRaceAISpec;
 typedef struct {uint32_t event,count;MwRaceAISpec actors[MW_RACE_AI_ACTORS];} MwRaceAISelection;
 typedef struct {const unsigned char *data;size_t bytes;uint32_t events_at,actors_at,strings_at,strings_bytes,event_count,actor_count;const MwRaceAISelection *selection;} MwRaceAIPack;
-typedef struct {float position[3];} MwRaceAIWaypoint;
+typedef struct {float position[3];uint32_t gate_order;} MwRaceAIWaypoint;
 typedef struct {
     DriveState motion;float height;
     MwRaceProgress progress;

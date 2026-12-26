@@ -98,6 +98,8 @@ def package(a):
             score_size = stage_score(a.score, a.score_manifest, root)
         if getattr(a,'rev_archive',None):
             stage_ambience(a.rev_archive, root)
+            from build_rockport_gauge import build as build_gauge
+            build_gauge(a.rev_archive,root/'gauge.ngd')
             from nis_revs import stage
             stage(a.rev_archive,root/'audio/revs')
         if getattr(a,'minimap',None):

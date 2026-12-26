@@ -316,6 +316,8 @@ bool mw_driving_app_view(const MwDrivingApp *a,MwDrivingAppView *out){
         v.wheel_slip[i][1]=tire->normal_load>0 ? tire->last_lateral_velocity : 0;
     }
     v.signed_speed=a->session->committed.source.signed_speed_cache;v.absolute_speed=a->session->committed.source.absolute_speed_cache;
+    v.max_rpm=a->backend.params.powertrain.mechanical.torque.max_rpm;
+    v.redline=a->backend.params.powertrain.mechanical.torque.red_line_rpm;
     v.rpm=a->backend.state.engine.mechanical.reported_rpm;v.engine_throttle=a->backend.state.engine.mechanical.applied_throttle;v.source_time=a->committed_time;
     v.steering_turns=a->backend.state.steering.angle_degrees/360;
     v.maximum_steering_degrees=a->backend.state.maximum_steering_degrees;

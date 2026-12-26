@@ -12,6 +12,13 @@ static int drive(void *context,DriveState *car,float *height,DriveInput input,fl
     return drive_step(car,input,dt)?1:-1;
 }
 
+static int observe(void *context,DriveState *car,float *height,DriveInput input,float dt)
+{
+    (void)car;(void)height;(void)dt;
+    *(DriveInput *)context=input;
+    return 1;
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==2);
@@ -70,5 +77,20 @@ int main(int argc,char **argv)
     state=(MwPatrolCars){0};
     assert(mw_patrol_cars_step(&state,&world,origin,&p,h,dt,true,true,drive,&state));
     for(int i=0;i<MW_PATROL_TOTAL;i++)assert(!state.actors[i].active);
+    /* Player directly above a cop, with the ramp entrance to the right.
+       Do not treat the overpass as a close-range stop. */
+    state=(MwPatrolCars){.chasing=true,.count=3,.head=2};
+    state.actors[0].active=true;
+    state.actors[0].height=h;
+    state.actors[0].motion=(DriveState){.x=p.x,.z=p.z};
+    state.retry[1]=5;
+    for(unsigned i=0;i<3;i++){
+        state.trail[i][0]=p.x+5+6*i;
+        state.trail[i][1]=p.z;
+        state.trail[i][2]=h;
+    }
+    DriveInput observed={0};
+    assert(mw_patrol_cars_step(&state,&world,origin,&p,h+10,dt,true,false,observe,&observed));
+    assert(observed.steering>0&&observed.throttle>0);
     free(data);
 }

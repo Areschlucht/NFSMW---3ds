@@ -6,7 +6,19 @@
 #include <string.h>
 static MwRaceAI ai;
 static void *load(const char *path,size_t *n){FILE *f=fopen(path,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);rewind(f);assert(bytes>0);void *p=malloc((size_t)bytes);assert(p&&fread(p,1,(size_t)bytes,f)==(size_t)bytes);fclose(f);*n=(size_t)bytes;return p;}
-static int drive(void *ctx,DriveState *s,float *height,DriveInput input,float dt){(void)ctx;(void)height;return drive_step(s,input,dt)?1:-1;}
+static int drive(void *ctx,DriveState *s,float *height,DriveInput input,float dt){
+    (void)ctx;
+    /* This fixture has no collision world. Follow guide elevation rather
+       than keeping the entire course at the grid's height. */
+    for(unsigned i=0;i<ai.count;i++){
+        const MwRaceAIActor *a=&ai.actors[i];
+        if(a->motion.x==s->x&&a->motion.z==s->z){
+            *height=ai.paths[i][a->path_cursor].position[1];
+            break;
+        }
+    }
+    return drive_step(s,input,dt)?1:-1;
+}
 static int fail_drive(void *ctx,DriveState *s,float *height,DriveInput input,float dt){(void)ctx;(void)height;(void)input;(void)dt;s->x=12345;return -1;}
 static uint32_t crc(const unsigned char *p,size_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned i=0;i<8;i++)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
 static void put(unsigned char *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(unsigned char)(n>>(i*8));}
@@ -28,6 +40,13 @@ int main(int argc,char **argv){
   memset(&work,0,sizeof work);for(unsigned frame=0;frame<1200;frame++)assert(mw_race_ai_step(&ai,1.f/30,drive,NULL,&work));assert(work.drive_calls<=1200*count&&work.guide_checks<=1200*count*32&&work.gate_tests<=1200*count*32);
   assert(!work.planner_nodes&&!work.planner_edges&&!work.nearest_nodes);assert(mw_race_ai_rank(&ai,&player,player_position,&rank)&&rank>=1&&rank<=count+1);
   for(unsigned i=0;i<count;i++){printf("  actor%u after40s: gate%zu lap%u cursor%u/%u speed%.2f\n",i,ai.actors[i].progress.next,ai.actors[i].progress.lap,ai.actors[i].path_cursor,ai.actors[i].path_count,(double)ai.actors[i].motion.speed);assert(isfinite(ai.actors[i].motion.x)&&isfinite(ai.actors[i].motion.z));}
+  for(unsigned frame=1200;frame<18000;frame++){
+      unsigned finished=0;
+      for(unsigned i=0;i<count;i++)finished+=ai.actors[i].progress.finished;
+      if(finished==count)break;
+      assert(mw_race_ai_step(&ai,1.f/30,drive,NULL,&work));
+  }
+  for(unsigned i=0;i<count;i++)assert(ai.actors[i].progress.finished);
   /* Rank is a function of actual progress, never a default player win. */
   for(unsigned i=0;i<count;i++){ai.actors[i].progress.finished=true;ai.actors[i].progress.elapsed_us=100;}
   player.finished=true;player.elapsed_us=101;assert(mw_race_ai_rank(&ai,&player,player_position,&rank)&&rank==count+1);

@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "mw_trax.h"
-enum { OPT_CONTROLS, OPT_MUSIC, OPT_ENGINE, OPT_SPEECH, OPT_EFFECTS, OPT_UNITS, OPT_CAMERA, OPT_TRAX, OPT_PURSUIT, OPT_SHUFFLE, OPT_BACK, OPT_EXIT, OPT_COUNT };
+enum { OPT_CONTROLS, OPT_MUSIC, OPT_ENGINE, OPT_SPEECH, OPT_EFFECTS, OPT_UNITS, OPT_CAMERA, OPT_TRAX, OPT_PURSUIT, OPT_SHUFFLE, OPT_EXIT, OPT_COUNT };
 typedef struct {
     uint8_t music, engine, imperial, camera, classic;
     uint32_t sequence;

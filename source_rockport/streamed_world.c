@@ -1,3 +1,4 @@
+#include "rockport_detail.h"
 #include "streamed_world.h"
 #include "streamed_world_texture.h"
 #include "world_streaming.h"
@@ -374,23 +375,17 @@ static StreamedWorldResult stage_draws(StreamedWorld *w,Frame *f){
         if(!mw_lod_instance_visible(effective_flags,f->view.original_context_flags))continue;
         /* Section open has validated these immutable records. Reject by the
            exact same bounds before decoding nine matrix elements/four LODs. */
-        {
-            const WorldStreamingSceneSection *section=&f->sections[s]->view;
-            const uint8_t *record=section->data+section->instances+i*144+8;
-            float bounds[6];for(unsigned a=0;a<6;a++)bounds[a]=real(record+a*4);
-            if(!visible_bounds(bounds,&f->view,&frustum))continue;
-        }
+        float bounds[6];
+        for(unsigned a=0;a<6;a++)bounds[a]=real(source_instance+a*4);
+        if(!visible_bounds(bounds,&f->view,&frustum))continue;
         WorldStreamingSceneInstance instance;
         if(!world_streaming_scene_instance(&f->sections[s]->view,i,&instance))return error(w,STREAMED_WORLD_FORMAT,"Invalid instance",f->sections[s]->id);
         int slot=0;
         if(w->config.lod_mode==STREAMED_WORLD_SOURCE_LOD_COMPONENTS){
             MwLodSelectInput input={0};input.instance_flags=effective_flags;input.context_flags=f->view.original_context_flags;input.original_view_state=f->view.original_view_state;
             float detail=projection;
-            if(f->view.handheld_lod){
-                float x=camera[0]-instance.translation[0],y=camera[1]-instance.translation[1];
-                float d2=x*x+y*y;
-                if(d2>1225.f)detail*=d2>=5625.f?.5f:1.f-(d2-1225.f)/8800.f;
-            }
+            if(f->view.handheld_lod)
+                detail*=rockport_detail_scale(camera,instance.translation,bounds);
             if(!mw_lod_projected_score(instance.translation,camera,forward,real(instance.original_object+56),detail,lod_sqrt,NULL,&input.projected_score))return error(w,STREAMED_WORLD_FORMAT,"Invalid original LOD operands",instance.source_instance_offset);
             /* No source branch selects a model below 18, including the
                possible ten-point boost. Avoid all provider reads there. */

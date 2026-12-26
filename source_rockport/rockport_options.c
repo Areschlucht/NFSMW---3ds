@@ -113,7 +113,6 @@ const char *rockport_option_label(const RockportOptions *o, unsigned row)
     case OPT_TRAX: return "EA TRAX";
     case OPT_PURSUIT: return o->trax.pursuit ? "PURSUIT MUSIC  ON" : "PURSUIT MUSIC  OFF";
     case OPT_SHUFFLE: return o->trax.shuffle ? "PLAY ORDER  SHUFFLE" : "PLAY ORDER  IN ORDER";
-    case OPT_BACK: return "BACK";
     case OPT_EXIT: return "EXIT";
     default: return "";
     }

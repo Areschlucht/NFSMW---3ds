@@ -15,7 +15,7 @@ int main(int argc, char **argv)
     assert(rockport_options_adjust(&o,OPT_EFFECTS,-1) && o.effects==9);
     assert(!strcmp(rockport_option_label(&o,OPT_SPEECH),"SPEECH  0%"));
     assert(rockport_options_adjust(&o, OPT_CONTROLS, 1) && o.classic);
-    assert(!rockport_options_adjust(&o, OPT_BACK, 1));
+    assert(!rockport_options_adjust(&o, OPT_EXIT, 1));
     assert(rockport_options_adjust(&o, OPT_MUSIC, 1) && o.music == 0);
     assert(rockport_options_adjust(&o, OPT_ENGINE, -1) && o.engine == 9);
     assert(rockport_options_adjust(&o, OPT_UNITS, 1) && o.imperial);

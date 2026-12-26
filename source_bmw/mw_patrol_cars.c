@@ -91,33 +91,36 @@ static bool block(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3],
     s->block_age=0;
     return true;
 }
-static void chase_target(const MwPatrolCars *s,const DriveState *cop,const DriveState *p,float *x,float *z)
+static void chase_target(const MwPatrolCars *s,const DriveState *cop,float height,const DriveState *p,float player_height,float *x,float *z)
 {
     /* Follow the player's recent turns. Prefer the newer path across a
        self-intersection. Aim at the car itself inside the arrest zone. */
-    float best=dist2(cop,p);
+    float best=fabsf(height-player_height)<5.f?dist2(cop,p):INFINITY;
     *x=p->x;*z=p->z;
     if(best<12*12)return;
     for(unsigned j=0;j<s->count;j++){
         unsigned k=(s->head+MW_PATROL_TRAIL-j)%MW_PATROL_TRAIL;
+        /* A nearer point on the overpass is not a shortcut from below. */
+        if(fabsf(s->trail[k][2]-height)>=5.f)continue;
         float dx=s->trail[k][0]-cop->x,dz=s->trail[k][1]-cop->z;
         if(dx*dx+dz*dz<best){
             best=dx*dx+dz*dz;
             unsigned lead=cop->speed>24?4:2;
-            if(j<lead){*x=p->x;*z=p->z;}
+            while(lead && (lead>j || fabsf(s->trail[(k+lead)%MW_PATROL_TRAIL][2]-height)>=5.f))lead--;
+            if(j==lead && fabsf(height-player_height)<5.f){*x=p->x;*z=p->z;}
             else{k=(k+lead)%MW_PATROL_TRAIL;*x=s->trail[k][0];*z=s->trail[k][1];}
         }
     }
 }
 static void move(MwPatrolCars *s,unsigned i,const MwTrafficWorld *w,const float o[3],
-                 const DriveState *p,float dt,MwPursuitDrive drive,void *ctx)
+                 const DriveState *p,float player_height,float dt,MwPursuitDrive drive,void *ctx)
 {
     MwPursuitCar *actor=s->actors+i;
     DriveState car=actor->motion;
     float height=actor->height,x,z,wanted=12;
     if(s->chasing){
-        chase_target(s,&car,p,&x,&z);
-        float gap=sqrtf(dist2(&car,p));
+        chase_target(s,&car,height,p,player_height,&x,&z);
+        float gap=hypotf(sqrtf(dist2(&car,p)),height-player_height);
         wanted=clamp(fmaxf(p->speed,0)+11,0,60);
         float stopping=sqrtf(24*fmaxf(0,gap-4.5f)+p->speed*p->speed);
         wanted=fminf(wanted,stopping);
@@ -169,7 +172,7 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
         float dx=p->x-s->trail[s->head][0],dz=p->z-s->trail[s->head][1];
         if(!s->count||dx*dx+dz*dz>25){
             s->head=(s->head+1)%MW_PATROL_TRAIL;
-            s->trail[s->head][0]=p->x;s->trail[s->head][1]=p->z;
+            s->trail[s->head][0]=p->x;s->trail[s->head][1]=p->z;s->trail[s->head][2]=h;
             if(s->count<MW_PATROL_TRAIL)s->count++;
         }
     }
@@ -180,7 +183,7 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
             a->active=false;s->retry[i]=fmaxf(s->retry[i],chasing?10:1);
         }
         if(!a->active&&!s->retry[i]&&!dispatch(s,i,w,o,p,h,drive,ctx))s->retry[i]=2;
-        if(a->active)move(s,i,w,o,p,dt,drive,ctx);
+        if(a->active)move(s,i,w,o,p,h,dt,drive,ctx);
     }
     bool present=false;
     for(unsigned i=MW_PATROL_UNITS;i<MW_PATROL_TOTAL;i++){

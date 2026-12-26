@@ -23,12 +23,16 @@ typedef struct MwUiAssets MwUiAssets;
    after decode. Assets own one bounded allocation; NULL uses built-in fallback. */
 MwUiAssets *mw_ui_assets_decode(const void *data,size_t bytes);
 void mw_ui_start_cue(const MwUiAssets *assets,unsigned value,unsigned char *canvas);
+bool mw_ui_gauge_valid(const unsigned char *data,size_t size);
 void mw_ui_assets_free(MwUiAssets *assets);
 typedef struct {
     MwUiMode mode;
     MwUiPanel panel;
     MwUiRoadStatus road_status;
     unsigned selected, fps, triangles, draw_calls;
+    const unsigned char *gauge;
+    float rpm,max_rpm,redline;
+    unsigned gear_slot;
     float speed_mps, slip_degrees, gpu_ms, draw_ms, logic_ms;
     bool classic_controls, imperial, handbrake, piss_filter, streamed_map,exploration;
     const MwUiAssets *assets;

@@ -365,6 +365,41 @@ static void minimap_rim(unsigned char *fb,const MwUiAssets *assets,float progres
         blend(fb,211+p->x,100+p->y,p->turn<angle?0xfdcb:p->color,p->alpha);
     }
 }
+bool mw_ui_gauge_valid(const unsigned char *data,size_t size)
+{
+    return data && size==4+4*88*88*4+32*128 && !memcmp(data,"NGD1",4);
+}
+
+static void gauge(UiCanvas *c,const MwUiModel *m,const char *speed)
+{
+    /* FEngHud::ChooseMaxRpmTextureNumber rounds strict thresholds upward. */
+    unsigned dial=m->max_rpm<7000?0:m->max_rpm<8000?1:m->max_rpm<9000?2:3;
+    const unsigned char *faces=m->gauge+4,*p=faces+dial*88*88*4;
+    for(int y=0;y<88;y++)for(int x=0;x<88;x++,p+=4){
+        unsigned rgb=((p[0]>>3)<<11)|((p[1]>>2)<<5)|(p[2]>>3);
+        blend(c->fb,10+x,30+y,rgb,p[3]);
+    }
+    const unsigned char *needle=faces+4*88*88*4;
+    float fraction=fminf(1,fmaxf(0,m->rpm/(7000+1000*dial)));
+    /* The zero and maximum ticks on the stock dial span 232 degrees. */
+    float angle=(116.f*fraction*2-116.f)*.01745329252f;
+    float dx=sinf(angle),dy=-cosf(angle);
+    unsigned color=m->redline>0&&m->rpm>=m->redline?0xf900:0xfda8;
+    for(int y=-42;y<=42;y++)for(int x=-42;x<=42;x++){
+        float side=x*dy-y*dx;
+        if(fabsf(side)>3)continue;
+        int v=(int)(64+(x*dx+y*dy)*1.5f);
+        if((unsigned)v<128)blend(c->fb,54+x,74+y,color,needle[v*32+(int)(16+side*2)]);
+    }
+    char gear[4]="R";
+    if(m->gear_slot==1)gear[0]='N';
+    else if(m->gear_slot>1)snprintf(gear,sizeof gear,"%u",(m->gear_slot-1)%100);
+    text(c,54-text_width(c,gear,1)/2,56,gear,1,0);
+    text(c,54-text_width(c,speed,1)/2,84,speed,1,0);
+    const char *unit=m->imperial?"MPH":"KM/H";
+    text(c,54-text_width(c,unit,1)/2,97,unit,1,TEXT);
+}
+
 bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsigned char *map)
 {
     if (!fb || bytes<MW_UI_BYTES || !valid(m)) return false;
@@ -441,21 +476,25 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
         rect(fb,6,30,96,140,PANEL);
         if(!map||m->panel!=MW_UI_NAVIGATION||m->road_status==MW_UI_MAP_PAUSED)
             rect(fb,108,30,206,140,PANEL);
-        text(c,14,38,"SPEED",1,MUTED);
+        bool dial=m->gauge&&m->max_rpm>0&&isfinite(m->max_rpm)&&isfinite(m->rpm);
         float speed=isfinite(m->speed_mps)?fabsf(m->speed_mps)*(m->imperial ? 2.2369363f : 3.6f):0;
         unsigned kmh=speed>=999?999:(unsigned)speed;char s[40];snprintf(s,sizeof(s),"%03u",kmh);
-        text(c,14,56,s,3,TEXT);text(c,14,84,m->imperial?"MPH":"KM/H",1,MUTED);
+        if(dial)gauge(c,m,s);
+        else{
+            text(c,14,38,"SPEED",1,MUTED);
+            text(c,14,56,s,3,TEXT);text(c,14,84,m->imperial?"MPH":"KM/H",1,MUTED);
+        }
         if(m->race_running&&m->road_status==MW_UI_ROAD_LOADED){
             unsigned cs=(unsigned)(m->race_elapsed_us/10000%6000000);
             snprintf(s,sizeof(s),"%02u:%02u.%02u",cs/6000,cs/100%60,cs%100);
-            text(c,14,106,s,1,TEXT);
+            text(c,14,dial?118:106,s,1,TEXT);
             if(m->race_position&&m->race_position<=m->race_field){
                 snprintf(s,sizeof(s),"POS %u/%u",m->race_position,m->race_field);
-                text(c,14,125,s,1,ACCENT);
+                text(c,14,dial?134:125,s,1,ACCENT);
             }
         }else{
-            text(c,14,106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
-            text(c,14,125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
+            text(c,14,dial?118:106,m->speed_mps<-.5f?"REVERSE":"FORWARD",1,TEXT);
+            text(c,14,dial?134:125,m->handbrake?"HANDBRAKE":"",1,ACCENT);
         }
         snprintf(s,sizeof(s),"FPS %u",m->fps>999?999:m->fps);text(c,14,151,s,1,MUTED);
         if(m->road_status==MW_UI_MAP_PAUSED&&m->map_failure_reason){

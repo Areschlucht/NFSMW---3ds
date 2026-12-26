@@ -57,6 +57,7 @@ typedef struct {
     float wheel_slip[4][2]; /* Loaded wheels only, longitudinal and lateral m/s. */
     float wheel_angular_speed[4],wheel_compression[4];
     float wheel_rotation_radians[4]; /* Visual phase accumulated per committed tick; resets on successful spawn. */
+    float max_rpm,redline;
     float signed_speed,absolute_speed,rpm,engine_throttle,source_time,steering_turns,maximum_steering_degrees; /* source_time: last committed Sim::Time */
     unsigned gear_slot,contacts;
     uint64_t ticks,collision_events;

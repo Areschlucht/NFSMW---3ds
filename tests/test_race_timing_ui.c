@@ -12,7 +12,7 @@ static void check_change(MwUiModel *m, int top, int bottom)
     for(int x=0;x<320;x++)for(int y=0;y<240;y++){
         unsigned offset=2*(x*240+239-y);
         if(memcmp(before+offset,after+offset,2)){
-            assert(x>=14&&x<102&&y>=top&&y<bottom);
+            assert(x>=(m->gauge?10:14)&&x<(m->gauge?98:102)&&y>=top&&y<bottom);
             changed++;
         }
     }
@@ -39,5 +39,22 @@ int main(void)
     m.race_position=3;m.race_elapsed_us=0;
     assert(mw_ui_render(after,sizeof after,&m,NULL));
     assert(!memcmp(before,after,sizeof before));
+    static unsigned char dial[4+4*88*88*4+32*128]="NGD1";
+    assert(!mw_ui_gauge_valid(dial,sizeof dial-1));
+    assert(mw_ui_gauge_valid(dial,sizeof dial));
+    memset(dial+4,255,sizeof dial-4);
+    memset(dial+4+88*88*4,160,88*88*4);
+    m.gauge=dial;m.max_rpm=6999;m.rpm=1500;m.gear_slot=2;
+    assert(mw_ui_render(before,sizeof before,&m,NULL));
+    m.max_rpm=7000;
+    assert(mw_ui_render(after,sizeof after,&m,NULL));
+    assert(memcmp(before,after,sizeof before));
+    memcpy(before,after,sizeof before);
+    m.rpm=4000;
+    check_change(&m,30,118);
+    m.gear_slot=3;
+    check_change(&m,30,118);
+    m.speed_mps=50;
+    check_change(&m,30,118);
     puts("Race time rollover, rank changes, missing rank and free roam passed.");
 }
