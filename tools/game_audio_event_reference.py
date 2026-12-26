@@ -14,10 +14,10 @@ BANK_SHA='59ea46087a01a688dcb2f0bedb71795b0931ac1537ea284afe44e7c08a54e234'
 BANK=0x81000000;STATE=0x82000000;STOP=0x84000000
 
 def sha(b):return hashlib.sha256(b).hexdigest()
-def observed(dol,bank,selector,volume):
+def observed(dol,bank,selector,volume,*,expected_sha=BANK_SHA):
  from unicorn import Uc,UC_ARCH_PPC,UC_MODE_32,UC_MODE_BIG_ENDIAN,UC_HOOK_CODE,UC_HOOK_MEM_WRITE
  from unicorn import ppc_const as r
- if sha(dol)!=DOL_SHA256 or sha(bank)!=BANK_SHA:raise ValueError('Unexpected original executable/common bank')
+ if sha(dol)!=DOL_SHA256 or sha(bank)!=expected_sha:raise ValueError('Unexpected original executable/common bank')
  image=DolImage(dol);raw=bytearray(bank)
  def word(at):return struct.unpack_from('>I',raw,at)[0]
  funcs=struct.unpack('>40I',image.read(0x80450224,160));fix=word(48)
@@ -53,11 +53,11 @@ def observed(dol,bank,selector,volume):
  if len(result)!=1:raise ValueError('Original source did not reach one sample boundary')
  return {'selector':selector,'volume':volume,**result[0],'instructions':count,'original_kernels':sorted(f'{x:08x}' for x in called)}
 
-def sample_map(bank):
+def sample_map(bank,*,expected_count=23):
  # Original common ABK has one shared23-entry SAMPLEGROUP; vgmstream enumerates
  # non-dummy entries in this exact module/player traversal order.
  mod=struct.unpack_from('>I',bank,28)[0];data=struct.unpack_from('>I',bank,mod+44)[0];player=struct.unpack_from('>I',bank,mod+60)[0];table=struct.unpack_from('>I',bank,data+player+4)[0];count=struct.unpack_from('>I',bank,table)[0]
- if count!=23:raise ValueError('Different common sample group')
+ if count!=expected_count:raise ValueError('Different common sample group')
  ordinal=0;result={}
  for i in range(count):
   at=table+4+i*12;kind=bank[at];sample=struct.unpack_from('>I',bank,at+4)[0]

@@ -75,11 +75,78 @@ void mw_game_audio_pause(MwGameAudio*a,bool paused){
  if(a->engine_stream.active){LightLock_Lock(&a->engine_stream.lock);a->engine_stream.paused=paused;LightLock_Unlock(&a->engine_stream.lock);LightEvent_Signal(&a->engine_stream.wake);}
  if(a->stream.ndsp_ready)for(int channel=1;channel<=1+MW_GAME_AUDIO_EFFECTS;channel++)ndspChnSetPaused(channel,paused);
 }
+/* Channel 4 belongs to menu navigation outside driving. Clear the NDSP
+   queue before replacing either resident shift sample. */
+static void release_shifts(MwGameAudio *a)
+{
+    if (a->shift_gear && a->stream.ndsp_ready) mw_game_audio_stop_effect(a,2);
+    a->shift_gear=0;
+    for (unsigned i=0;i<2;++i) release(&a->shift[i]);
+}
+
+static bool bind_shifts(MwGameAudio *a,const char *dir,uint32_t key,unsigned level)
+{
+    char path[192];
+    int n=snprintf(path,sizeof path,"%s/%08lx.nsh",dir,(unsigned long)key);
+    if (n<0 || n>=(int)sizeof path || level>4) return false;
+    FILE *f=fopen(path,"rb");
+    if (!f) return false;
+    unsigned char data[48];
+    bool ok=fread(data,1,sizeof data,f)==sizeof data && fgetc(f)==EOF && !ferror(f);
+    fclose(f);
+    if (!ok || memcmp(data,"NSH1",4) || memcmp(data+4,&key,4)) return false;
+    uint32_t bank;
+    memcpy(&bank,data+8+level*8,4);
+    memcpy(a->shift_volume,data+12+level*8,4);
+    for (unsigned i=0;i<2;i++) {
+        n=snprintf(path,sizeof path,"%s/%08lx_%u.nag",dir,(unsigned long)bank,i);
+        if (n<0 || n>=(int)sizeof path || a->shift_volume[i]>32767 ||
+            !clip_load(&a->shift[i],path,MW_GAME_AUDIO_EFFECT_BYTES,0)) return false;
+    }
+    return true;
+}
+
+void mw_game_audio_shift(MwGameAudio *a,const char *dir,uint32_t key,unsigned level,
+                         unsigned gear,float rpm,float volume)
+{
+    if (!a || !a->active || !a->stream.ndsp_ready) return;
+    if (!key || a->stream.paused || a->stream.failed) {
+        if (a->shift_gear) mw_game_audio_stop_effect(a,2);
+        a->shift_gear=0;
+        return;
+    }
+    if (key!=a->shift_key || level!=a->shift_level) {
+        release_shifts(a);
+        a->shift_key=key;
+        a->shift_level=level;
+        if (!bind_shifts(a,dir,key,level)) release_shifts(a);
+    }
+    unsigned previous=a->shift_gear;
+    a->shift_gear=gear;
+    if (gear<2 || previous<2 || previous==gear || !isfinite(rpm) ||
+        !isfinite(volume) || volume<=0) return;
+    unsigned up=gear>previous;
+    MwGameAudioClip *c=&a->shift[up];
+    if (!c->loaded || !a->shift_volume[up]) return;
+    /* CARSFX_Shift::PlayShiftSnd, approximating the source cosine table
+       with cosf. User effects volume substitutes for the DMix output. */
+    float ratio=fminf(1,fmaxf(0,(truncf(rpm)-1500.f)/6500.f));
+    float index=truncf(512.f-(ratio*.9f+.1f)*512.f);
+    float level_gain=cosf(index*(1.570796327f/512.f))*a->shift_volume[up]/32767.f;
+    configure(4,c->rate);
+    memset(&c->wave,0,sizeof c->wave);
+    c->wave.data_vaddr=c->pcm;
+    c->wave.nsamples=c->frames;
+    gain(4,level_gain*fminf(1,volume));
+    ndspChnWaveBufAdd(4,&c->wave);
+}
+
 void mw_game_audio_stop(MwGameAudio*a){
  if(!a)return;
  mw_game_audio_engine_stream_stop(a);
  if(a->stream.ndsp_ready)for(int channel=1;channel<=1+MW_GAME_AUDIO_EFFECTS;channel++){ndspChnWaveBufClear(channel);ndspChnReset(channel);}
  mw_movie_audio_stop(&a->stream);mw_movie_close(&a->music);
+ release_shifts(a);
  release(&a->traffic);
  release(&a->alternate);
  release(&a->engine);for(unsigned i=0;i<MW_GAME_AUDIO_EFFECTS;i++)release(a->effects+i);memset(a,0,sizeof(*a));

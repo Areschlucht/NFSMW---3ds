@@ -26,8 +26,10 @@ if [[ -z "${NFSMW_INGAMEB_VM:-}" ]]; then
     candidates=(../attachments/*/GLOBAL-INGAMEB_VM_NGC.BUN)
     NFSMW_INGAMEB_VM="${candidates[0]}"
 fi
+attributes=(../attachments/*/ATTRIBUTES.BIN)
 candidates=(../attachments/*/Speed.dol)
 PYTHONPATH="${NFSMW_PYTHON_DEPS:-../toolchains/python-deps}:${PYTHONPATH:-}" python3 tools/package_rockport_cia.py \
+    --shifts "${NFSMW_ATTRIBUTES:-${attributes[0]}}" "${NFSMW_DOL:-${candidates[0]}}" "$research/game-audio" \
     --radio "${NFSMW_DOL:-${candidates[0]}}" "$research/opening-story-services" "$decoder" \
     --collision-bundle "$NFSMW_INGAMEB_VM" --driving-audio "$research/game-audio" "${score[@]}" --rev-archive "$research/original-archives/ZZDATA1.BIN" --minimap dist/minimap.nmm \
     --opendsp "${NFSMW_OPENDSP:-../toolchains/opendsp-v1.3.1}" --assets dist/career-integration-install/3ds/nfsmw-rockport \

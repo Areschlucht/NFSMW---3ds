@@ -10,6 +10,10 @@ mkdir -p "$base"/{music,audio,speech}
 ln -s "$(realpath "$1")"/music/mw_music_*.nag "$(realpath "$2")"/mw_mus_*.nag "$base/music/"
 ln -s "$(realpath "$1")"/audio/{ginsu,ui_*.nag} "$(realpath "$4")"/*.nag "$base/audio/"
 ln -s "$(realpath "$1")"/speech/cellcall10.nvs "$base/speech/"
+if [[ -n "${6:-}" ]]; then
+    ln -s "$(realpath "$6")" "$base/audio/shifts"
+    export TEST_SHIFTS=1
+fi
 ln -s "$(realpath "$3")" "$base/speech/radio"
 PYTHONPATH=tools python3 - "$5" "$base" <<'PY'
 from package_rockport_cia import stage_ambience

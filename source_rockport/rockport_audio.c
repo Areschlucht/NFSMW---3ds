@@ -316,6 +316,8 @@ static void update_mix(RockportAudioFrame frame)
         (void)mw_impact_play(&impacts,event,gain*effects_gain);
     }
     mw_game_audio_traffic(&game_audio,live ? frame.traffic_left*effects_gain : 0,live ? frame.traffic_right*effects_gain : 0);
+    mw_game_audio_shift(&game_audio,ROOT "audio/shifts",live ? frame.vehicle : 0,
+                        frame.transmission_level,frame.gear,frame.rpm,effects_gain);
     float siren=0, skid=0;
     if (live && frame.pursuit.active && !frame.pursuit.cooldown &&
         isfinite(frame.pursuit.distance_m) && frame.pursuit.distance_m>=0)

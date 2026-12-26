@@ -4,6 +4,7 @@
 #include <3ds.h>
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void wait_channel(RockportAudioFrame frame, unsigned channel)
@@ -24,6 +25,38 @@ int main(void)
     wait_channel(drive,0);
     wait_channel(drive,1);
     assert(mock_game_audio_queued(9));
+    if (getenv("TEST_SHIFTS")) {
+        drive.gear=2;
+        drive.rpm=8000;
+        rockport_audio_update(drive);
+        assert(!mock_game_audio_queued(4));
+        drive.gear=3;
+        rockport_audio_update(drive);
+        assert(mock_game_audio_queued(4) && mock_game_audio_gain(4,0)==22500.f/32767);
+        mock_game_audio_advance(4,40000);
+        rockport_audio_update(drive);
+        assert(!mock_game_audio_queued(4));
+        drive.gear=2;
+        rockport_audio_update(drive);
+        assert(mock_game_audio_queued(4) && mock_game_audio_gain(4,0)==18000.f/32767);
+        rockport_audio_update((RockportAudioFrame){.driving_overlay=true});
+        drive.gear=3;
+        rockport_audio_update(drive);
+        assert(!mock_game_audio_queued(4));
+        drive.vehicle=0x5a784095;
+        drive.gear=2;
+        rockport_audio_update(drive);
+        assert(!mock_game_audio_queued(4));
+        drive.transmission_level=1;
+        rockport_audio_update(drive);
+        drive.gear=3;
+        rockport_audio_update(drive);
+        assert(mock_game_audio_queued(4) && mock_game_audio_gain(4,0)==18500.f/32767);
+        drive.vehicle=0x39dae0f8;
+        drive.transmission_level=0;
+        rockport_audio_update(drive);
+        assert(!mock_game_audio_queued(4));
+    }
     drive.traffic_left=.2f;
     drive.traffic_right=.05f;
     rockport_audio_update(drive);

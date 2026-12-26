@@ -21,6 +21,7 @@ typedef struct {
     bool nitrous, airborne;
     bool impact, impact_car, impact_side;
     float impact_magnitude;
+    unsigned gear, transmission_level;
     uint32_t vehicle;
     float rpm, throttle, scene_time;
 } RockportAudioFrame;

@@ -17,6 +17,8 @@ bool mw_impact_play(MwImpactAudio *a,unsigned event,float gain)
     hit_event=event;
     return a->pending=true;
 }
+void mw_game_audio_shift(MwGameAudio *a,const char *dir,uint32_t key,unsigned level,
+                         unsigned gear,float rpm,float volume) {}
 static float loops[2], wind;
 bool mw_game_audio_load_traffic(MwGameAudio *a,const char *path)
 {

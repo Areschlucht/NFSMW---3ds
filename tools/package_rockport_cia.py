@@ -76,6 +76,9 @@ def package(a):
         for name in ('world.mwp','world.nwc','world-streaming.bin','frontend-original/card-english.loc','cars/catalog.nvc'):
             if not (root/name).is_file():
                 raise ValueError(name)
+        if getattr(a, 'shifts', None):
+            from build_shift_audio import build as build_shifts
+            build_shifts(*a.shifts, root/'audio/shifts')
         if getattr(a, 'radio', None):
             from build_police_radio import build as build_radio
             build_radio(*a.radio, root/'speech/radio')
@@ -127,6 +130,7 @@ if __name__=='__main__':
     for name in ('assets','opendsp','logo','audio','rsf','elf','output'):
         parser.add_argument('--'+name,required=True,type=Path)
     parser.add_argument('--collision-bundle',type=Path)
+    parser.add_argument('--shifts', nargs=3, type=Path, metavar=('ATTRIBUTES','DOL','AUDIO'))
     parser.add_argument('--radio', nargs=3, type=Path, metavar=('DOL','SPEECH','DECODER'))
     parser.add_argument('--driving-audio',type=Path)
     parser.add_argument('--score',type=Path)
