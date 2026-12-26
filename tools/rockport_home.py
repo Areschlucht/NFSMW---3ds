@@ -63,9 +63,7 @@ def scene(research):
     indices = []
     lookup = {}
     for first,count,tex,_ in struct.iter_unpack('<4I',mesh[336:784]):
-        # Glass is black in the source and needs the game's separate blend pass.
-        if tex in (5,18):
-            continue
+        # Keep the source black glass as an opaque shell in this single-pass banner.
         x,y,w,h = rects[tex]
         for j in range(first,first+count):
             a,b,c,_,_,_,u,v = struct.unpack_from('<8f',mesh,784+j*32)
@@ -103,7 +101,7 @@ def encode(research):
     anim = reserve(36)
     tracks = reserve(44)
     elem = reserve(60)
-    curve = reserve(60)
+    curve = reserve(44 + 5*8)
     common,bone = 0x1068,0x10b9
     write(0x64,'I',1)
     ptr(0x68,table)
@@ -122,28 +120,57 @@ def encode(research):
     write(elem+16,'I10f',5,1,1,1,0,0,0,0,0,0,0)
     ptr(elem+36,curve)
     write(curve,'ff4BIII',0,frames,0,0,0,0,4,1,4)
-    write(curve+24,'ffIIf4f',0,frames,196,2,1/frames,0,-2.25,frames,-2.25+math.tau)
+    # Quarter-turn keys avoid equivalent start/end orientations collapsing
+    # to a stationary pose when interpolating rotations.
+    write(curve+24,'ffIIf',0,frames,196,5,1/frames)
+    for k in range(5):
+        write(curve+44+k*8,'ff',frames*k/4,-2.25+math.tau*k/4)
+    # The stock flat banner declares a zero rotation. Retain the local/world
+    # matrix calculation bits and allow the root to rotate.
+    write(0xf30,'I',0x1dc & ~4)
+    # Enable depth writes as well as testing for overlapping body panels.
+    write(0x9d0,'I',3)
+    # Draw both windings (some BMW panels use reversed triangles).
+    write(0x9c8,'I',0)
+    write(0x9c0,'I',3)
 
     # Reuse the stock face descriptor layout with 16-bit indices for the car.
     sub = reserve(0x60)
     data[sub:sub+0x60] = data[0xdd4:0xe34]
-    entries = reserve(8)
-    write(0xd74,'I',2)
-    ptr(0xd78,entries)
-    ptr(entries,0xdd4)
-    ptr(entries+4,sub)
+    # Keep rigid and unskinned geometry in separate shapes. Copy just the
+    # descriptor headers and rebase their relative references explicitly.
+    mesh,shape = reserve(0x80),reserve(0x44)
+    data[mesh:mesh+0x80] = data[0x838:0x8b8]
+    data[shape:shape+0x44] = data[0xd48:0xd8c]
+    meshes,shapes,face = reserve(8),reserve(8),reserve(4)
+    for field,listing,logo,car in ((0x1a0,meshes,0x838,mesh),(0x1b0,shapes,0xd48,shape)):
+        write(field,'I',2)
+        ptr(field+4,listing)
+        ptr(listing,logo)
+        ptr(listing+4,car)
+    ptr(mesh+12,0x14a4)
+    write(mesh+24,'I',1)
+    ptr(mesh+32,0xec)
+    ptr(mesh+112,0x14a4)
+    ptr(shape+12,0x14a4)
+    ptr(shape+28,0xd94)
+    ptr(shape+48,face)
+    ptr(face,sub)
+    ptr(shape+60,0xd90)
     write(sub+8,'I',1)
     write(sub+0x34,'H',0x1403)
     write(sub+0x3c,'I',len(indices)*2)
     write(0xdc8,'3f',26,15,20)
+    reserve((-len(data)-8)%128)
     imag = reserve(8)
     data[imag:imag+4] = b'IMAG'
     write(0x18,'I',imag-0x14)
     ptr(0xe14,len(data))
     data.extend(bytes([0,1,2,1,3,2,0,0]))
+    reserve(-len(data)%128)
     ptr(sub+0x40,len(data))
     data.extend(struct.pack(f'<{len(indices)}H',*indices))
-    reserve(-len(data)%16)
+    reserve(-len(data)%128)
     write(0xe48,'I',20*len(verts))
     ptr(0xe4c,len(data))
     for v in verts:
@@ -174,3 +201,8 @@ def build(research,icon,audio,output):
                     '-p','NFSMW 3DS','-i',output/'icon.png','-o',output/'icon.icn'],check=True)
     subprocess.run(['bannertool','makebanner','-ci',output/'banner.cgfx','-a',audio,
                     '-o',output/'banner.bnr'],check=True)
+    from check_rockport_home import check, unpack_banner
+    packed = unpack_banner((output/'banner.bnr').read_bytes())
+    if packed != (output/'banner.cgfx').read_bytes():
+        raise ValueError('HOME banner differs after compression')
+    check(packed)
