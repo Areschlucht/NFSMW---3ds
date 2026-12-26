@@ -40,14 +40,17 @@ static bool patrol_observe(const DriveState *player,float height,const MwPursuit
 
 static void patrol_finish(Screen *screen,bool escaped)
 {
-    bool saved=true;
+    const char *failure=NULL;
     if(patrol_scoring){
         MwPursuitProgressChange change;
-        saved=mw_pursuit_progress_end(&patrol_score,&pursuit_progress_pack,patrol_run,
-            patrol_score.last_event+1,escaped,patrol_score.duration,true,&change)&&pursuit_commit_runtime(&patrol_score);
+        if(!mw_pursuit_progress_end(&patrol_score,&pursuit_progress_pack,patrol_run,
+            patrol_score.last_event+1,escaped,patrol_score.duration,true,&change))
+            failure="PURSUIT RESULT INVALID";
+        else if(!pursuit_commit_runtime(&patrol_score))
+            failure=pursuit_needs_promotion?"PURSUIT JOURNAL PENDING":"PURSUIT SAVE FAILED";
     }
     patrol_scoring=false;
-    if(!saved)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT SAVE FAILED");
+    if(failure)snprintf(patrol.message,sizeof(patrol.message),"%s",failure);
     else if(escaped)snprintf(patrol.message,sizeof(patrol.message),"PURSUIT EVADED");
     else snprintf(patrol.message,sizeof(patrol.message),"BUSTED");
     patrol_escaped = escaped;
@@ -55,7 +58,7 @@ static void patrol_finish(Screen *screen,bool escaped)
     patrol.grace=8;
     if(!escaped){
         bool locked=career_playing&&career_profile_loaded&&mw_impound_locked(&career_profile,career_profile.garage.selected);
-        frontend_notice=!saved?"BUSTED - SAVE FAILED":locked?"BUSTED - CAR IMPOUNDED":"BUSTED";
+        frontend_notice=failure?failure:locked?"BUSTED - CAR IMPOUNDED":"BUSTED";
         frontend_page=locked?FE_OWNED_CARS:career_playing?FE_SAFEHOUSE:FE_PAUSE;
         frontend_selected=0;*screen=MENU;
         source_player_spawn_pending=true;source_player_pose_ready=false;

@@ -34,7 +34,17 @@ static uint8_t *read_file(const char *path,size_t *bytes){
     fclose(f);*bytes=(size_t)size;return p;
 }
 static bool race_active(void){return false;}
+#include "mw_alias_files.h"
+/* Exercise filesystems that refuse to replace an existing backup. */
+static bool no_replace;
+static int sd_rename(const char *from,const char *to){
+    struct stat st;
+    if(no_replace&&!stat(to,&st)){errno=EEXIST;return -1;}
+    return rename(from,to);
+}
+#define rename sd_rename
 #include "../source_rockport/mw_pursuit_runtime.inc"
+#undef rename
 static void reset_alias(unsigned alias){
     memset(&career_profile,0,sizeof(career_profile));career_profile.ledger.alias_id=alias;career_profile.ledger.current_bin=15;career_profile.generation=1;
     pursuit_bound_alias=0;pursuit_progress_loaded=pursuit_progress_blocked=false;fail_publish=false;frontend_notice=NULL;
@@ -75,6 +85,12 @@ int main(void){
     fail_publish=false;career_profile.garage.selected=0;reload();
     assert(pursuit_progress.total_bounty==4000&&publish_count==published);
     cross_first();assert(publish_count==published);
+    reset_alias(4);no_replace=true;
+    assert(pursuit_prepare_runtime());
+    cross_first();
+    career_profile.garage.selected=1;
+    assert(pursuit_prepare_runtime());
+    reload();assert(pursuit_progress.car_key==2&&pursuit_progress.total_bounty==4000);
     free(pursuit_progress_bytes);
     puts("actual source trap -> staged PPT -> NPS snapshot -> recovery/no replay/car binding: PASS");return 0;
 }

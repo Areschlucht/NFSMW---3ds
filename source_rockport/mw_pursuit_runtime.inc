@@ -43,7 +43,12 @@ static bool pursuit_promote(const char *path,const char *pending,const char *bac
     struct stat st;
     bool previous=!stat(path,&st);
     if(!previous&&errno!=ENOENT)return false;
-    if(previous&&rename(path,backup))return false;
+    if(previous&&rename(path,backup)){
+        /* Some SD filesystems cannot replace an existing destination. Use
+           the profile writer's non-overwriting rotation for regular files. */
+        if(errno!=EEXIST||stat(backup,&st)||!S_ISREG(st.st_mode))return false;
+        return mw_alias_files_publish(path,pending,backup)==MW_ALIAS_FILES_OK;
+    }
     if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
     return true;
 }
