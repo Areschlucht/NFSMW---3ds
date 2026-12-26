@@ -35,6 +35,18 @@ static bool pursuit_decode_runtime(const void *data,size_t bytes)
     return (uint16_t)selected==pursuit_progress_candidate.evaded_count&&(uint16_t)(selected>>16)==pursuit_progress_candidate.busted_count;
 }
 static void pursuit_path(char *out,size_t bytes,const char *suffix){snprintf(out,bytes,SAVE_ROOT "career-%08lx.pps%s",(unsigned long)career_profile.ledger.alias_id,suffix);}
+/* A recovered .pending can be the only journal matching the career save.
+   Move it out of the staging slot before opening that slot for another event. */
+static bool pursuit_needs_promotion;
+static bool pursuit_promote(const char *path,const char *pending,const char *backup)
+{
+    struct stat st;
+    bool previous=!stat(path,&st);
+    if(!previous&&errno!=ENOENT)return false;
+    if(previous&&rename(path,backup))return false;
+    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    return true;
+}
 static bool pursuit_commit_runtime(MwPursuitProgress *next)
 {
     if(!next||next->car_key<1||next->car_key>MW_CAREER_GARAGE_CARS||career_profile.generation==UINT64_MAX)return false;
@@ -48,6 +60,10 @@ static bool pursuit_commit_runtime(MwPursuitProgress *next)
     if(!mw_pursuit_progress_save(next,b+160,MW_PURSUIT_PROGRESS_SAVE_BYTES))return false;
     pursuit_put(b+12,pursuit_crc(b+16,sizeof(pursuit_progress_image)-16));
     char pending[176],path[176],backup[176];pursuit_path(pending,sizeof(pending),".pending");pursuit_path(path,sizeof(path),"");pursuit_path(backup,sizeof(backup),".bak");
+    if(pursuit_needs_promotion){
+        if(!pursuit_promote(path,pending,backup))return false;
+        pursuit_needs_promotion=false;
+    }
     FILE *f=fopen(pending,"wb");if(!f)return false;
     bool ok=fwrite(b,1,sizeof(pursuit_progress_image),f)==sizeof(pursuit_progress_image);if(fflush(f))ok=false;if(fclose(f))ok=false;if(!ok)return false;
     /* PPS is staged with the exact future NPS generation. Before the NPS
@@ -58,9 +74,9 @@ static bool pursuit_commit_runtime(MwPursuitProgress *next)
         next->evaded_count>(old&65535u)?MW_IMPOUND_ESCAPE:MW_IMPOUND_NONE;
     if(!career_publish_source_progress(bin,done,bounty,event))return false;
     pursuit_progress=*next;pursuit_car_counts[next->car_key-1]=counts;
-    struct stat st;bool previous=!stat(path,&st);
-    if(previous&&rename(path,backup))return false;
-    if(rename(pending,path)){if(previous)(void)rename(backup,path);return false;}
+    pursuit_needs_promotion=true;
+    if(!pursuit_promote(path,pending,backup))return false;
+    pursuit_needs_promotion=false;
     return true;
 }
 static bool pursuit_prepare_runtime(void)
@@ -75,12 +91,14 @@ static bool pursuit_prepare_runtime(void)
         if(!pursuit_progress_bytes||!mw_pursuit_progress_pack_open(&pursuit_progress_pack,pursuit_progress_bytes,size)){pursuit_progress_blocked=true;frontend_notice="PURSUIT DATA COULD NOT BE LOADED";return false;}
     }
     if(!pursuit_progress_loaded){
+        pursuit_needs_promotion=false;
         bool found=false,seen=false;const char *suffixes[]={".pending","",".bak"};
         for(unsigned i=0;i<3;i++){
             char path[176];pursuit_path(path,sizeof(path),suffixes[i]);struct stat st;
             if(stat(path,&st)){if(errno!=ENOENT)seen=true;continue;}seen=true;
             size_t bytes=0;unsigned char *raw=read_file(path,&bytes);bool valid=pursuit_decode_runtime(raw,bytes);
             if(valid&&(!found||pursuit_progress_candidate.last_event>pursuit_progress.last_event)){
+                pursuit_needs_promotion=(i==0);
                 pursuit_progress=pursuit_progress_candidate;
                 for(unsigned j=0;j<MW_CAREER_GARAGE_CARS;j++)pursuit_car_counts[j]=pursuit_word(raw+32+j*4);
                 found=true;
