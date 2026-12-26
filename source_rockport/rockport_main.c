@@ -1254,11 +1254,30 @@ static bool scripted_opening(void)
     MwCareerStage stage;
     return career_playing&&career.phase==MW_CAREER_RACING&&mw_career_stage(&career_pack,career.step,&stage)&&stage.flags!=0;
 }
-static void draw_start_cue(C3D_RenderTarget *display)
+static C3D_Tex gauge_texture;
+static bool gauge_ready;
+static void draw_driving_hud(C3D_RenderTarget *display,float speed)
 {
 #ifdef NFS_STREAMED_WORLD
     if (stream_blocked || !stream_has_frame) return;
 #endif
+    MwUiModel hud={.mode=MW_UI_DRIVE,.speed_mps=speed,.imperial=options.imperial,.assets=ui_assets};
+#ifdef NFS_STREAMED_WORLD
+    if(source_player_pose_ready){
+        hud.gauge=gauge_data;hud.rpm=source_player_view.rpm;hud.max_rpm=source_player_view.max_rpm;
+        hud.redline=source_player_view.redline;hud.gear_slot=source_player_view.gear_slot;
+    }
+#endif
+    if(gauge_ready&&mw_ui_top_gauge(gauge_texture.data,gauge_texture.size,&hud)){
+        C3D_TexFlush(&gauge_texture);
+        Tex3DS_SubTexture sub={.width=88,.height=88,.top=1,.right=88.f/128,.bottom=1-88.f/128};
+        C2D_Image image={.tex=&gauge_texture,.subtex=&sub};
+        C3D_LightEnvBind(NULL);C3D_TexEnvBufUpdate(C3D_Both,0);mw_color_grade_apply(false);
+        C2D_Prepare();C2D_SceneBegin(display);
+        C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
+        C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
+        C2D_DrawImageAt(image,306,146,0,NULL,1,1);C2D_Flush();
+    }
     rockport_countdown_draw(display, &playable_race, race_clock_us);
 }
 static bool initialize(void)
@@ -1478,6 +1497,9 @@ static bool initialize(void)
     snprintf(error,sizeof(error),"Cannot initialize bottom-screen presentation");
     if (!C2D_Init(16)) return false;
     ui_gpu_ready=true;
+    gauge_ready=C3D_TexInit(&gauge_texture,128,128,GPU_RGBA8);
+    if(!gauge_ready)return false;
+    C3D_TexSetFilter(&gauge_texture,GPU_NEAREST,GPU_NEAREST);
     (void)rockport_countdown_init(ui_assets, rockport_bottom_scratch());
 
     snprintf(error,sizeof(error),"Cannot load frontend-top.nut");
@@ -2047,10 +2069,6 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
 #ifdef NFS_STREAMED_WORLD
     ui.stream_peak_ms=stream_peak_ms;
     (void)height;
-    if(screen==DRIVE&&source_player_pose_ready){
-        ui.gauge=gauge_data;ui.rpm=source_player_view.rpm;ui.max_rpm=source_player_view.max_rpm;
-        ui.redline=source_player_view.redline;ui.gear_slot=source_player_view.gear_slot;
-    }
     ui.streamed_map=true;ui.exploration=world_state.bin==1;
     if (screen==DRIVE && stream_blocked) {ui.road_status=MW_UI_MAP_PAUSED;ui.map_failure_reason=error;}
     else if (screen==DRIVE && !stream_has_frame) ui.road_status=MW_UI_MAP_LOADING;
@@ -3858,7 +3876,7 @@ int main(void)
                 render(render_screen,&car,height,rotation,display_motion,0,&pose);target=display;
                 bool shown=mw_visual_treatment_apply(&visual_treatment,&visual_scene_texture,display);
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
-                if(shown&&render_screen==DRIVE)draw_start_cue(display);
+                if(shown&&render_screen==DRIVE)draw_driving_hud(display,car.speed);
                 present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
@@ -3895,14 +3913,14 @@ int main(void)
 #endif
                 }
                 if(!shown)snprintf(error,sizeof(error),"Original visual treatment could not process frame");
-                if(shown&&render_screen==DRIVE)draw_start_cue(display);
+                if(shown&&render_screen==DRIVE)draw_driving_hud(display,car.speed);
                 present_ui(screen);C3D_FrameEnd(0);if(shown)++fps_frames;
             }
         }else
 #endif
         if(C3D_FrameBegin(C3D_FRAME_SYNCDRAW)){
             render(render_screen,&car,height,rotation,display_motion,screen==GARAGE?garage_steering:0,&pose);
-            if (render_screen == DRIVE) draw_start_cue(target);
+            if (render_screen == DRIVE) draw_driving_hud(target,car.speed);
             present_ui(screen);C3D_FrameEnd(0);++fps_frames;
         }
         u64 fps_now=osGetTime();
@@ -3944,6 +3962,7 @@ int main(void)
         if(frontend_texture_ready)C3D_TexDelete(&frontend_texture);
         rockport_countdown_close();
         if(frontend_logo_ready)C3D_TexDelete(&frontend_logo_texture);
+        if(gauge_ready)C3D_TexDelete(&gauge_texture);
         if(ui_gpu_ready)C2D_Fini();
         C3D_Fini();
     }

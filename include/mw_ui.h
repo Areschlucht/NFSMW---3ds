@@ -57,6 +57,8 @@ typedef struct {
     unsigned race_position,race_field;
     uint64_t race_elapsed_us;
 } MwUiModel;
+/* 128-square tiled RGBA8 texture, visible area 88 by 88. */
+bool mw_ui_top_gauge(unsigned char *texture,size_t bytes,const MwUiModel *model);
 
 /* Optional map is tightly packed RGB8 at exactly MAP_WIDTH x MAP_HEIGHT.
    Reject invalid framebuffer/model without writing. Null map is supported. */
