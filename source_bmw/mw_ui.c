@@ -514,6 +514,7 @@ bool mw_ui_render(unsigned char *fb,size_t bytes,const MwUiModel *m,const unsign
             snprintf(s,sizeof(s),"DRAW CALLS %u",m->draw_calls);text(c,118,127,s,1,TEXT);
             int slip=isfinite(m->slip_degrees)?(int)fminf(180,fmaxf(-180,m->slip_degrees)):0;
             snprintf(s,sizeof(s),"SLIP %+d DEG",slip);text(c,118,147,s,1,MUTED);
+            if(m->stream_peak_ms>0)stat(c,159,"MAP PEAK",m->stream_peak_ms);
         } else if (map) {
             for (unsigned y=0;y<MW_UI_MAP_HEIGHT;++y) for (unsigned x=12;x<140;++x) {
                 int dx=(int)x-76,dy=(int)y-64;

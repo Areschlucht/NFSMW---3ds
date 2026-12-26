@@ -33,7 +33,7 @@ typedef struct {
     const unsigned char *gauge;
     float rpm,max_rpm,redline;
     unsigned gear_slot;
-    float speed_mps, slip_degrees, gpu_ms, draw_ms, logic_ms;
+    float speed_mps, slip_degrees, gpu_ms, draw_ms, logic_ms, stream_peak_ms;
     bool classic_controls, imperial, handbrake, piss_filter, streamed_map,exploration;
     const MwUiAssets *assets;
     const char *frontend_title,*alias_name,*frontend_hint;

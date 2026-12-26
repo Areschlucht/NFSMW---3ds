@@ -332,6 +332,8 @@ static bool stream_load_announced;
 static WorldCollisionRuntime collision_world;
 static unsigned char collision_arena[1024*1024];
 static RockportStreamCache stream_cache;
+static float stream_peak_ms;
+static u64 stream_peak_tick;
 #endif
 static RoadWorld road;
 static WheelRig wheel_rig;
@@ -931,6 +933,7 @@ static bool refresh_frontend_platform(Screen screen)
     C3D_FrameSync();free_mesh(&frontend_platform);frontend_platform_id=-1;
 #ifdef NFS_STREAMED_WORLD
     streamed_world_suspend(stream_world);stream_has_frame=false;stream_load_announced=false;
+    stream_peak_ms=0;stream_peak_tick=0;
 #endif
     static const char *names[]={"PLATFORMCRIB","CAREER_SAFEHOUSE","CUSTOMIZATION_SHOP","CAR_LOT"};
     char path[160],textures[160];snprintf(path,sizeof(path),ROOT "platforms/%s/placement.bin",names[wanted]);
@@ -2005,8 +2008,15 @@ static StreamedWorldResult prepare_streamed_world(const DriveState *car,bool cin
     float focus_x = cinematic ? view.camera_viewer[0] : car->x + road.origin[0];
     float focus_y = cinematic ? -view.camera_viewer[2] : -(car->z + road.origin[2]);
 #endif
+    u64 prepare_start=svcGetSystemTick();
     StreamedWorldResult result = rockport_stream_prepare(&stream_cache, stream_world,
         &collision_world, focus_x, focus_y, &view, refresh_world_consumers);
+    /* Hold short stalls long enough to read between HUD refreshes. */
+    u64 end=svcGetSystemTick();
+    float elapsed=(float)(end-prepare_start)*(1000.0f/SYSCLOCK_ARM11);
+    if(elapsed>stream_peak_ms || end-stream_peak_tick>=5ULL*SYSCLOCK_ARM11){
+        stream_peak_ms=elapsed;stream_peak_tick=end;
+    }
     if (result != STREAMED_WORLD_OK) stream_has_frame = false;
     return result;
 }
@@ -2035,6 +2045,7 @@ static MwUiModel ui_model(Screen screen,unsigned selected,const DriveState *car,
     }
 #endif
 #ifdef NFS_STREAMED_WORLD
+    ui.stream_peak_ms=stream_peak_ms;
     (void)height;
     if(screen==DRIVE&&source_player_pose_ready){
         ui.gauge=gauge_data;ui.rpm=source_player_view.rpm;ui.max_rpm=source_player_view.max_rpm;
