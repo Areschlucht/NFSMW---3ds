@@ -1990,11 +1990,6 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             else {original_menu_enabled=false;*original_menu_availability(original_menu_page)=false;}
             FILE *diagnostic=fopen(SAVE_ROOT "frontend-load-error.txt","wb");
             if(diagnostic){fprintf(diagnostic,"%s\n",mw_frontend_original_error(original_scene));fclose(diagnostic);}
-        }else{
-            /* Preserve the original 4:3 canvas on the wider top display. */
-            C2D_Prepare();C2D_SceneBegin(target);C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
-            C2D_DrawRectSolid(0,0,0,40,240,0xff000000);
-            C2D_DrawRectSolid(360,0,0,40,240,0xff000000);C2D_Flush();
         }
     }
 }

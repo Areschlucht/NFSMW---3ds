@@ -1,3 +1,4 @@
+#include "rockport_widescreen.h"
 #include "mw_frontend_original.h"
 #include "mw_feng.h"
 #include "mw_feng_player.h"
@@ -506,7 +507,7 @@ static bool emit_quad(MwFrontendOriginal*s,const MwFengQuad*q,unsigned texture){
     const unsigned indices[]={0,1,2,0,2,3};unsigned first=s->vertex_count;
     for(unsigned i=0;i<6;i++){
         const MwFengQuadVertex*v=q->vertices+indices[i];WorldVertex*out=s->vertices+s->vertex_count++;
-        out->position[0]=40+v->x*.5f;out->position[1]=v->y*.5f;out->position[2]=v->z;
+        out->position[0]=v->x;out->position[1]=v->y*.5f;out->position[2]=v->z;
         /* Original NFR rows are retained top-to-bottom. PICA samples V from
          * the lower edge; adapt the sampler coordinates, not the asset pixels. */
         out->uv[0]=v->u;out->uv[1]=1-v->v;
@@ -545,6 +546,7 @@ bool mw_frontend_original_draw(MwFrontendOriginal*s,shaderProgram_s*program,int 
          * consume the stable ascending sort in reverse, including its ties. */
         Node*n=s->nodes+order[count-1-i];unsigned resource=n->texture_index;if(resource>=s->resource_count)return fail(s,"Original UI resource index rejected",resource);
         Resource*r=s->resources+resource;if(!load_texture(s,resource))return false;
+        unsigned first=s->vertex_count;
         if(n->object.type==1){MwFengImageData d;memcpy(&d,n->state,sizeof d);MwFengQuad q;
             if(mw_feng_quad_make(1,n->object.flags,&d,NULL,n->render,n->color,r->texture.width,r->texture.height,0,&q)!=1||!emit_quad(s,&q,resource))return false;
         }else if(n->object.type==2){MwFengTextMetrics metrics;MwFengTextRequest request={n->text,n->text_length,n->object.flags,tag_word(n,"Sj"),tag_word(n,"Sw"),(int32_t)tag_word(n,"Sl"),(uint16_t)(uintptr_t)n->text};float scale=1,scaled[16];const float *transform=n->render;
@@ -553,6 +555,20 @@ bool mw_frontend_original_draw(MwFrontendOriginal*s,shaderProgram_s*program,int 
             TextSink sink={s,n,resource,transform};
             if(mw_feng_text_layout(&r->font,&request,text_quad,&sink,&metrics)!=MW_FENG_TEXT_OK)return fail(s,"Original UI text layout rejected",n->object.guid);
         }else return fail(s,"Original title object type unsupported",n->object.type);
+        if(first<s->vertex_count){
+            /* Use one anchor for the entire text run, never per glyph. */
+            float left=s->vertices[first].position[0],right=left;
+            for(unsigned j=first+1;j<s->vertex_count;j++){
+                float x=s->vertices[j].position[0];
+                if(x<left)left=x;
+                if(x>right)right=x;
+            }
+            RockportLayoutX layout=rockport_layout_x(left,right,n->object.type==1);
+            for(unsigned j=first;j<s->vertex_count;j++){
+                float *x=&s->vertices[j].position[0];
+                *x=*x*layout.scale+layout.offset;
+            }
+        }
     }
 #ifdef NFS_QA_FENG
     static unsigned diagnostic_frame;
