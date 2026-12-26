@@ -106,7 +106,15 @@ int mw_vehicle_world_wall_contact(MwVehicleWorldGeometry *geometry,
     wall.shape=1;wall.overlap=-100000;
     int hit=mw_vehicle_world_intersection(&g,&wall,&g);if(hit<0)return -1;
     if(!hit){*geometry=g;return 0;}
-    if((force_test||!(barrier->flags&0x10))&&dot3(n,g.collision_normal)<=0){*geometry=g;return 0;}
+    /* USA career plans, BARRIER_LOCKED_10 through _15. Only active
+       groups reach this point. Their walls lack the two-sided flag, but
+       free roam can approach either face, including after a race. */
+    bool district=false;
+    switch(barrier->group_id){
+    case 200: case 356: case 389: case 495: case 496: case 624:
+        district=true;break;
+    }
+    if(!district&&(force_test||!(barrier->flags&0x10))&&dot3(n,g.collision_normal)<=0){*geometry=g;return 0;}
     MwVehicleWorldContact c={0};memcpy(c.point,g.collision_point,12);memcpy(c.normal,g.collision_normal,12);
     c.penetration=-g.overlap;
     for(unsigned i=0;i<3;i++){

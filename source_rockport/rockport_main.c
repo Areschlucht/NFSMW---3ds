@@ -97,6 +97,7 @@ unsigned mw_shadow_diagnostic_mode;
 #endif
 #ifdef NFS_STREAMED_WORLD
 #include "rockport_stream.h"
+#include "rockport_hood.h"
 #include "streamed_drive.h"
 #include "streamed_world_pack.h"
 #endif
@@ -2231,8 +2232,11 @@ static void update_player_camera(float seconds, bool look_back)
     };
     if (mw_drive_camera_world_timer(source_player_view.source_time, &providers.world_timer) &&
         chase_step_source_body_live(&chase, source_player_view.motion.body_matrix_native,
-            source_player_view.native_velocity, road.origin, seconds, &providers))
+            source_player_view.native_velocity, road.origin, seconds, &providers)){
         memcpy(camera_up, chase.up, sizeof camera_up);
+        rockport_hood_frame(chase.source.ecar_key,chase.source.mode==CHASE_HOOD,look_back,
+                            chase.fov,chase.eye,chase.target,camera_up);
+    }
 }
 #endif
 static bool save_career_state(const MwCareer *state)

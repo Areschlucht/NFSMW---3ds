@@ -16,6 +16,7 @@ build_test() {
 build_test rockport_options source_rockport/rockport_options.c
 build_test rockport_controls
 build_test rockport_widescreen
+build_test rockport_hood -lm
 build_test rockport_lamps
 build_test rockport_detail
 build_test score_intensity

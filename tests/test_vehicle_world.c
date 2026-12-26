@@ -52,6 +52,19 @@ int main(void)
     old=box;MwVehicleWorldContact previous=contact;
     assert(mw_vehicle_world_wall_contact(&box,&barrier,16,false,&contact)==0);
     assert(!memcmp(&box,&old,sizeof(box))&&!memcmp(&contact,&previous,sizeof(contact)));
+    const unsigned groups[]={200,356,389,495,496,624};
+    barrier.flags=0xc2;
+    for(unsigned i=0;i<6;i++)for(int side=-1;side<=1;side+=2){
+        barrier.group_id=groups[i];
+        for(int force=0;force<2;force++){
+            box=old;box.position[2]=.1f*side;box.overlap=-100000;
+            assert(mw_vehicle_world_wall_contact(&box,&barrier,0,force,&contact)==1);
+            assert(contact.translation[2]*side>0);
+            assert(!mw_vehicle_world_wall_contact(&box,&barrier,0x80,force,&contact));
+        }
+    }
+    barrier.group_id=71;
+    assert(!mw_vehicle_world_wall_contact(&box,&barrier,0,false,&contact));
     barrier.endpoint_native[0][0]=NAN;
     assert(mw_vehicle_world_wall_contact(&box,&barrier,0,false,&contact)<0);
     assert(!memcmp(&box,&old,sizeof(box))&&!memcmp(&contact,&previous,sizeof(contact)));
