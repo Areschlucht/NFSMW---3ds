@@ -61,6 +61,7 @@
 #include "mw_ai_race_potentials.h"
 #include "rockport_race.h"
 #include "rockport_assets.h"
+#include "rockport_lamps.h"
 #include "rockport_audio.h"
 #include "mw_story_services.h"
 #include "mw_ui_texture.h"
@@ -112,7 +113,7 @@ unsigned mw_shadow_diagnostic_mode;
 #define DRIVE_FAR_WORLD 700.0f
 #endif
 #define TRANSFER_FLAGS (GX_TRANSFER_FLIP_VERT(0)|GX_TRANSFER_OUT_TILED(0)|GX_TRANSFER_RAW_COPY(0)|GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8)|GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
-typedef struct { NfsScene scene;NfsVertex *vertices;void *gpu_vertices;uint16_t *indices;WorldBounds *bounds;C3D_Tex textures[NFS_MAX_TEXTURES];unsigned loaded;uint32_t asset_crc,gpu_vertex_count;C3D_BufInfo buffer;float source_center[3],source_extent,frontend_height,frontend_positions[12];bool source_origin,frontend_stance; } Mesh;
+typedef struct { NfsScene scene;NfsVertex *vertices;void *gpu_vertices;uint16_t *indices;WorldBounds *bounds;C3D_Tex textures[NFS_MAX_TEXTURES],lamps[LAMP_COUNT];unsigned lamp_mask,loaded;uint32_t asset_crc,gpu_vertex_count;C3D_BufInfo buffer;float source_center[3],source_extent,frontend_height,frontend_positions[12];bool source_origin,frontend_stance; } Mesh;
 typedef enum { MENU,DRIVE,GARAGE,CONTROLS,QUIT,DISPLAY,MOVIE,NIS } Screen;
 static Mesh world,body;
 static Mesh sky_layers[2];
@@ -750,8 +751,43 @@ static bool load_mesh(Mesh *mesh,const char *name,const char *texture_dir)
     error[0]=0;
     return true;
 }
+static void free_lamps(Mesh *mesh)
+{
+    for(unsigned i=0;i<LAMP_COUNT;i++)
+        if(mesh->lamp_mask&(1u<<i))C3D_TexDelete(&mesh->lamps[i]);
+    mesh->lamp_mask=0;
+}
+
+/* Older SD installations can still draw the base materials without a bank. */
+static void load_lamps(Mesh *mesh,const char *id)
+{
+    char path[128];
+    snprintf(path,sizeof(path),ROOT "lights/%s.nlt",id);
+    size_t bytes=0;
+    uint8_t *raw=read_file(path,&bytes);
+    LampHeader header;
+    if(lamp_header(&header,raw,bytes,mesh->asset_crc)){
+        const uint8_t *pixels=raw+sizeof(header);
+        for(unsigned i=0;i<LAMP_COUNT;i++){
+            LampSize s=header.sizes[i];
+            if(!s.width)continue;
+            C3D_Tex *tex=&mesh->lamps[i];
+            if(!C3D_TexInit(tex,s.width,s.height,GPU_RGBA8)){free_lamps(mesh);break;}
+            mesh->lamp_mask|=1u<<i;
+            size_t length=4u*s.width*s.height;
+            memcpy(tex->data,pixels,length);
+            pixels+=length;
+            C3D_TexFlush(tex);
+            C3D_TexSetFilter(tex,GPU_LINEAR,GPU_NEAREST);
+            C3D_TexSetWrap(tex,GPU_REPEAT,GPU_REPEAT);
+        }
+    }
+    free(raw);
+}
+
 static void free_mesh(Mesh *mesh)
 {
+    free_lamps(mesh);
     for (unsigned i=0;i<mesh->loaded;++i) C3D_TexDelete(&mesh->textures[i]);
     if (mesh->gpu_vertices) linearFree(mesh->gpu_vertices);
     free(mesh->bounds);
@@ -794,6 +830,7 @@ static bool load_catalog_vehicle(Mesh *mesh,WheelRig *rig,const MwVehicleSpec *s
     char path[160],textures[160];snprintf(path,sizeof(path),"cars/%s/body.nfm",spec->id);
     snprintf(textures,sizeof(textures),"cars/%s/textures",spec->id);
     if(!load_mesh(mesh,path,textures)||mesh->asset_crc!=spec->body_crc)return false;
+    load_lamps(mesh,spec->id);
     snprintf(path,sizeof(path),ROOT "cars/%s/wheels.nwa",spec->id);
     size_t size;void *raw=read_file(path,&size);if(!raw)return false;
     bool ok=wheel_rig_decode(raw,size,mesh->scene.batch_count,mesh->asset_crc,rig);free(raw);
@@ -812,6 +849,7 @@ static bool select_player_vehicle(const char *id)
     bool loaded;
     if(bmw){
         loaded=load_mesh(&pending_body,"body.nfm","car-textures");
+        if(loaded)load_lamps(&pending_body,"BMWM3GTRE46");
         size_t size=0;void *raw=loaded?read_file(ROOT "wheels.nwa",&size):NULL;
         loaded=raw&&wheel_rig_decode(raw,size,pending_body.scene.batch_count,pending_body.asset_crc,&rig);free(raw);
         loaded=loaded&&load_vehicle_origin(&pending_body,ROOT "body.origin")&&load_frontend_stance(&pending_body,ROOT,0x4e085fb3);
@@ -941,6 +979,7 @@ static bool load_actor_visual(ActorVisual *v,const char *id)
     if(!strcmp(id,"BMWM3GTRE46")){
         size_t bytes;void *raw;
         bool ok=load_mesh(&v->mesh,"body.nfm","car-textures");
+        if(ok)load_lamps(&v->mesh,id);
         raw=ok?read_file(ROOT "wheels.nwa",&bytes):NULL;
         ok=raw&&wheel_rig_decode(raw,bytes,v->mesh.scene.batch_count,v->mesh.asset_crc,&v->rig);free(raw);
         if(!ok){free_actor_visual(v);return false;}
@@ -1272,6 +1311,7 @@ static bool initialize(void)
 #else
     if (!load_mesh(&world,"world.nfm","world-textures") || !load_mesh(&body,"body.nfm","car-textures")) return false;
 #endif
+    load_lamps(&body,"BMWM3GTRE46");
     snprintf(error,sizeof(error),"Cannot read/validate road.nrd");
     size_t size;uint8_t *raw=read_file(ROOT "road.nrd",&size);
     if (!raw) return false;
@@ -1523,6 +1563,7 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
         Mtx_Translate(&local,-p[0],-p[1],-p[2],true);
         Mtx_Multiply(&models[i+1],parent,&local);
     }
+    unsigned lighting_mode=0;
     C3D_SetBufInfo(&mesh->buffer);
     for (unsigned pass=0;pass<2;++pass) {
         C3D_DepthTest(true,GPU_GREATER,pass?GPU_WRITE_COLOR:GPU_WRITE_ALL);
@@ -1532,11 +1573,21 @@ static void draw_vehicle(Mesh *mesh,const WheelRig *rig,const C3D_Mtx *parent,co
             if ((bool)(mesh->scene.textures[b->texture].flags&1)!=(bool)pass) continue;
             unsigned group=rig->groups[i];
             if (group!=current) { C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,model_loc,&models[group]);current=group; }
-            C3D_TexBind(0,&mesh->textures[b->texture]);
+            unsigned slot=lamp_slot(mesh->scene.textures[b->texture].key,motion->braking);
+            bool active=(mesh->lamp_mask&(1u<<slot))!=0;
+            /* The 911 GT2 and COPGHOST share identical on/off pixels. */
+            unsigned mode=lamp_lighting(slot,active);
+            if(mode!=lighting_mode){
+                float ambient=mode==LAMP_BRIGHT?1.f:mode==LAMP_DIM?.65f:.5f;
+                C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,ambient,mode?0.f:.5f,0,0);
+                lighting_mode=mode;
+            }
+            C3D_TexBind(0,active?&mesh->lamps[slot]:&mesh->textures[b->texture]);
             if(mesh->indices)C3D_DrawElements(GPU_TRIANGLES,(int)b->count,C3D_UNSIGNED_SHORT,mesh->indices+b->first);
             else C3D_DrawArrays(GPU_TRIANGLES,b->first,b->count);
         }
     }
+    if(lighting_mode)C3D_FVUnifSet(GPU_VERTEX_SHADER,lighting_loc,.5f,.5f,0,0);
 }
 static void draw_car(const C3D_Mtx *parent,const WheelMotion *motion,float steering,bool frontend)
 {draw_vehicle(&body,&wheel_rig,parent,motion,steering,frontend?body.frontend_positions:NULL);}
@@ -3416,6 +3467,7 @@ int main(void)
                those too would force full lock halfway through pad travel. */
             float steering = rockport_steering(options.classic, drive_pad_axis(pad.dx));
             RockportPedals buttons = drive_buttons(held);
+            motion.braking=buttons.brake || (buttons.reverse && car.speed>0);
             DriveInput input = {.throttle=buttons.throttle-buttons.reverse,
                 .brake=buttons.brake, .steering=-steering, .handbrake=buttons.handbrake};
 #ifndef NFS_STREAMED_WORLD
@@ -3473,8 +3525,14 @@ int main(void)
             knockout_motion_ready = rockport_race_motion(&opening_actors, &car, height,
                 &saved_car, saved_height, road.origin, (uint64_t)lroundf(dt*1000000),
                 opening_actor_drive, &surface);
-            for(unsigned i=0;i<opening_actors.race.count;i++)(void)wheel_motion_update(&opponent_visuals[i].rig,&opponent_visuals[i].wheels,old_racers+i,&opening_actors.race.actors[i].motion);
-            for(unsigned i=0;i<MW_PURSUIT_COPS;i++)if(opening_actors.pursuit.actors[i].active)(void)wheel_motion_update(&police_visual.rig,police_wheels+i,old_police+i,&opening_actors.pursuit.actors[i].motion);
+            for(unsigned i=0;i<opening_actors.race.count;i++){
+                opponent_visuals[i].wheels.braking=lamp_decelerating(old_racers[i].speed,opening_actors.race.actors[i].motion.speed,dt);
+                (void)wheel_motion_update(&opponent_visuals[i].rig,&opponent_visuals[i].wheels,old_racers+i,&opening_actors.race.actors[i].motion);
+            }
+            for(unsigned i=0;i<MW_PURSUIT_COPS;i++)if(opening_actors.pursuit.actors[i].active){
+                police_wheels[i].braking=lamp_decelerating(old_police[i].speed,opening_actors.pursuit.actors[i].motion.speed,dt);
+                (void)wheel_motion_update(&police_visual.rig,police_wheels+i,old_police+i,&opening_actors.pursuit.actors[i].motion);
+            }
         }
 #endif
         RockportCall call = update_audio(screen, down, &car, height, dt);
