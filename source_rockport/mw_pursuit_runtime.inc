@@ -54,7 +54,17 @@ static bool pursuit_promote(const char *path,const char *pending,const char *bac
 }
 static bool pursuit_commit_runtime(MwPursuitProgress *next)
 {
-    if(!next||next->car_key<1||next->car_key>MW_CAREER_GARAGE_CARS||career_profile.generation==UINT64_MAX)return false;
+    /* Impound events apply to the selected garage slot. Reject a stale
+       result before touching either save, including regressed counters. */
+    if(!next||next->active||next->alias_id!=career_profile.ledger.alias_id||
+       next->car_key!=career_profile.garage.selected+1||
+       next->last_event<pursuit_progress.last_event||next->car_key<1||next->car_key>MW_CAREER_GARAGE_CARS||career_profile.generation==UINT64_MAX)return false;
+    uint32_t old=pursuit_car_counts[next->car_key-1];
+    unsigned busts=old>>16,escapes=old&65535u;
+    if((next->busted_count!=busts||next->evaded_count!=escapes)&&
+       next->last_event==pursuit_progress.last_event)return false;
+    if(next->busted_count<busts||next->evaded_count<escapes||
+       (next->busted_count-busts)+(next->evaded_count-escapes)>1)return false;
     unsigned bin=career_current_bin();uint32_t done,bounty;
     if(!mw_pursuit_progress_summary(next,bin,&done,&bounty))return false;
     memset(pursuit_progress_image,0,sizeof(pursuit_progress_image));unsigned char *b=pursuit_progress_image;
@@ -70,14 +80,19 @@ static bool pursuit_commit_runtime(MwPursuitProgress *next)
         pursuit_needs_promotion=false;
     }
     FILE *f=fopen(pending,"wb");if(!f)return false;
-    bool ok=fwrite(b,1,sizeof(pursuit_progress_image),f)==sizeof(pursuit_progress_image);if(fflush(f))ok=false;if(fclose(f))ok=false;if(!ok)return false;
+    bool ok=fwrite(b,1,sizeof(pursuit_progress_image),f)==sizeof(pursuit_progress_image);if(fflush(f))ok=false;if(fclose(f))ok=false;
+    if(!ok){(void)remove(pending);return false;}
     /* PPS is staged with the exact future NPS generation. Before the NPS
        publish it cannot load; after publish it recovers even if rename fails.
        Exact aggregate bounty and all15 challenge counts prevent delta replay. */
-    uint32_t old=pursuit_car_counts[next->car_key-1];
     int event=next->busted_count>(old>>16)?MW_IMPOUND_BUST:
         next->evaded_count>(old&65535u)?MW_IMPOUND_ESCAPE:MW_IMPOUND_NONE;
-    if(!career_publish_source_progress(bin,done,bounty,event))return false;
+    if(!career_publish_source_progress(bin,done,bounty,event)){
+        /* A bust can leave bounty and challenge counts unchanged. Do not
+           let an unrelated later save admit this unpublished generation. */
+        (void)remove(pending);
+        return false;
+    }
     pursuit_progress=*next;pursuit_car_counts[next->car_key-1]=counts;
     pursuit_needs_promotion=true;
     if(!pursuit_promote(path,pending,backup))return false;

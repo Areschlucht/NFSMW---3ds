@@ -15,7 +15,7 @@
 static MwCareerProfile career_profile;
 static bool career_profile_blocked,profile_racing,fail_publish;
 static const char *frontend_notice;
-static unsigned publish_count;
+static unsigned publish_count,busts,escapes;
 static struct {unsigned bin;} world_state={15};
 static struct {float origin[3];} road;
 static bool career_selected_recipe(MwCareerGarageCar *out){memset(out,0,sizeof(*out));return career_profile.ledger.alias_id!=0;}
@@ -23,8 +23,11 @@ static unsigned career_current_bin(void){return career_profile.ledger.current_bi
 /* Atomic NPS publisher is an explicit owner boundary. These tests exercise the
    actual PPT staging/recovery files and source PPS consumers around it. */
 static bool career_publish_source_progress(unsigned bin,uint32_t count,uint32_t bounty,int event){
-    assert(event==MW_IMPOUND_NONE);
     if(fail_publish)return false;
+    if(!mw_impound_event(&career_profile,event))return false;
+    if(event==MW_IMPOUND_BUST)busts++;
+    else if(event==MW_IMPOUND_ESCAPE)escapes++;
+    else assert(event==MW_IMPOUND_NONE);
     career_profile.ledger.completed_challenges[bin-1]=count;career_profile.ledger.total_bounty=bounty;career_profile.generation++;publish_count++;return true;
 }
 static uint8_t *read_file(const char *path,size_t *bytes){
@@ -57,6 +60,14 @@ static void cross_first(void){
     DriveState from={.x=trap.position[0]-trap.radius-10,.z=-trap.position[1],.speed=131.0f/3.6f};
     DriveState to=from;to.x=trap.position[0]+trap.radius+10;
     pursuit_runtime_motion(&from,trap.position[2],&to,trap.position[2]);
+}
+static void outcome(bool escaped){
+    uint64_t run;
+    MwPursuitProgressChange change;
+    pursuit_progress_trial=pursuit_progress;
+    assert(mw_pursuit_progress_begin(&pursuit_progress_trial,&run));
+    assert(mw_pursuit_progress_end(&pursuit_progress_trial,&pursuit_progress_pack,run,
+        pursuit_progress_trial.last_event+1,escaped,0,true,&change));
 }
 int main(void){
     reset_alias(1);assert(pursuit_prepare_runtime());assert(publish_count==1&&career_profile.generation==2);
@@ -91,6 +102,40 @@ int main(void){
     career_profile.garage.selected=1;
     assert(pursuit_prepare_runtime());
     reload();assert(pursuit_progress.car_key==2&&pursuit_progress.total_bounty==4000);
+    reset_alias(5);
+    career_profile.garage.cars[0].kind=career_profile.garage.cars[1].kind=MW_GARAGE_FACTORY;
+    assert(pursuit_prepare_runtime());
+    outcome(false);
+    career_profile.garage.selected=1;
+    assert(!pursuit_commit_runtime(&pursuit_progress_trial));
+    career_profile.garage.selected=0;
+    fail_publish=true;
+    assert(!pursuit_commit_runtime(&pursuit_progress_trial));
+    fail_publish=false;
+    career_profile.generation++; /* unrelated garage save */
+    reload();assert(!pursuit_progress.busted_count&&!busts);
+    outcome(false);assert(pursuit_commit_runtime(&pursuit_progress_trial));
+    reload();assert(pursuit_progress.busted_count==1&&busts==1);
+    career_profile.garage.selected=1;assert(pursuit_prepare_runtime());
+    assert(!pursuit_progress.busted_count);
+    outcome(true);assert(pursuit_commit_runtime(&pursuit_progress_trial));
+    reload();assert(pursuit_progress.evaded_count==1&&escapes==1);
+    career_profile.garage.selected=0;assert(pursuit_prepare_runtime());
+    reload();assert(pursuit_progress.busted_count==1&&!pursuit_progress.evaded_count);
+    assert(busts==1&&escapes==1);
+    assert(mw_impound_strikes(&career_profile,0)==1&&!mw_impound_strikes(&career_profile,1));
+    for(unsigned i=1;i<MW_IMPOUND_LIMIT;i++){
+        outcome(false);assert(pursuit_commit_runtime(&pursuit_progress_trial));reload();
+        assert(mw_impound_strikes(&career_profile,0)==i+1);
+    }
+    assert(mw_impound_locked(&career_profile,0)&&!mw_impound_locked(&career_profile,1));
+    outcome(false);assert(!pursuit_commit_runtime(&pursuit_progress_trial));
+    reload();assert(pursuit_progress.busted_count==MW_IMPOUND_LIMIT);
+    career_profile.garage.selected=1;assert(pursuit_prepare_runtime());
+    unsigned wait=career_profile.garage.impound[0].wait;
+    outcome(true);assert(pursuit_commit_runtime(&pursuit_progress_trial));reload();
+    assert(wait&&career_profile.garage.impound[0].wait==wait-1);
+    assert(busts==MW_IMPOUND_LIMIT&&escapes==2);
     free(pursuit_progress_bytes);
     puts("actual source trap -> staged PPT -> NPS snapshot -> recovery/no replay/car binding: PASS");return 0;
 }

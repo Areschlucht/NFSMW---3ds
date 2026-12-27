@@ -26,6 +26,7 @@ class PursuitProgressTests(unittest.TestCase):
             subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-ffp-contract=off',
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer','-DROOT="'+td+'/"','-I'+str(ROOT/'include'),
                 str(ROOT/'source_bmw/mw_pursuit_progress.c'),str(ROOT/'tests/test_pursuit_runtime.c'),
+                '-ffunction-sections','-Wl,--gc-sections',str(ROOT/'source_bmw/mw_career_profile.c'),
                 str(ROOT/'source_bmw/mw_alias_files.c'),str(ROOT/'source_bmw/mw_alias.c'),
                 '-lm','-o',str(exe)],check=True)
             subprocess.run([str(exe)],check=True)

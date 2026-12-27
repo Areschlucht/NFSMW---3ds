@@ -41,7 +41,8 @@ static bool patrol_observe(const DriveState *player,float height,const MwPursuit
 
 static void patrol_finish(Screen *screen,bool escaped)
 {
-    const char *failure=NULL;
+    const char *failure=career_playing&&!patrol_scoring?
+        (escaped?"EVADED - RESULT NOT SAVED":"BUSTED - RESULT NOT SAVED"):NULL;
     if(patrol_scoring){
         MwPursuitProgressChange change;
         if(!mw_pursuit_progress_end(&patrol_score,&pursuit_progress_pack,patrol_run,
