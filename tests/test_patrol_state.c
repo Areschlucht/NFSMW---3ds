@@ -134,13 +134,15 @@ static void test_roster(MwPursuitOwnerLevel level)
     s.owner.time_since_seen=4;
     assert(mw_patrol_step_roster(&s,&level,.125f,0,cops,2,target,false));
     assert(s.owner.time_since_seen==-.25f&&s.owner.status==1);
-    assert(s.owner.backup_timer==12);
+    assert(s.owner.backup_timer==11.875f);
     MwPatrolState backup=s;
     MwPursuitOwnerLevel normal=level;
     normal.num_required_to_evade=5;
-    for(unsigned i=0;i<96;i++)
+    for(unsigned i=0;i<95;i++)
         assert(mw_patrol_step_roster(&backup,&normal,.125f,30,cops,2,target,false));
-    assert(backup.owner.status==0&&backup.owner.backup_timer==0);
+    assert(backup.owner.status==1&&backup.owner.backup_timer==0);
+    assert(mw_patrol_step_roster(&backup,&normal,.125f,30,cops,2,target,false));
+    assert(backup.owner.status==0&&backup.owner.backup_timer==-.125f);
     assert(backup.engagement.num_required_to_evade==5);
     assert(s.engagement.fully_engaged==1&&s.engagement.within_engagement_mask==3);
     assert(fabsf(s.engagement.nearest_3d-6)<.001f&&fabsf(s.engagement.nearest_2d-9)<.001f);

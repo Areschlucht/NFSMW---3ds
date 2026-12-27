@@ -34,6 +34,9 @@ class Original(OriginalContactReference):
         self.u.reg_write(self.reg.UC_PPC_REG_3,value);self.u.reg_write(self.reg.UC_PPC_REG_PC,self.u.reg_read(self.reg.UC_PPC_REG_LR))
     def _hook(self,u,pc,size,data):
         r=self.reg
+        if self.mode=='backup':
+            if pc==0x800351a0:u.emu_stop();return
+            if pc==0x6000f0a0:self.relocked=True;self.ret();return
         if self.mode=='bust':
             if pc==0x800350e0:u.emu_stop();return
             if pc==0x8019480c:self.ret(0x6000d000 if self.has_body else 0);return
@@ -125,6 +128,18 @@ class Original(OriginalContactReference):
         # speed threshold as an identity product, independent of prior cases.
         for reg,value in ((29,dt),(13,threshold),(0,1.0),(27,distance)):self.putfloating(reg,value)
         self.call(0x80034f88,0x800351a0);return struct.unpack('>f',u.mem_read(self.OWNER+0x10c,4))[0]
+    def backup(self,s,dt):
+        # Skip only the unrelated notification between increment and timer.
+        self.bust_increment(s.busted,s.perp_in_sight,s.bailed,False,0,False,dt,0,1,1)
+        if self.u.reg_read(self.reg.UC_PPC_REG_PC)!=0x800350e0:return s,False
+        self.mode='backup';self.relocked=False;self.write(s)
+        u=self.u
+        u.mem_write(self.OWNER+0x9c,word(0x60009000))
+        u.mem_write(self.OWNER+0x50,word(self.VT))
+        u.mem_write(self.VT+0x278,struct.pack('>h2xI',-76,0x6000f0a0))
+        self.putfloating(29,dt)
+        self.call(0x80035134,0x800351a0)
+        return self.read(),self.relocked
     def admit_bust(self,s,timer):
         self.mode='admit';self.write(s);u=self.u;u.mem_write(self.OWNER+0x108,real(timer));u.reg_write(self.reg.UC_PPC_REG_28,self.OWNER)
         self.call(0x800351a0,0x800351e8);return self.read()
@@ -139,6 +154,8 @@ def verify(dol,output,cases,pack_path=None):
     with tempfile.TemporaryDirectory() as td:
         so=Path(td)/'owner.so';subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-ffp-contract=off','-shared','-fPIC','-I'+str(ROOT/'include'),str(ROOT/'source_bmw/mw_pursuit_owner.c'),str(ROOT/'source_bmw/mw_gekko_math.c'),'-lm','-o',str(so)],check=True)
         lib=C.CDLL(str(so));lib.mw_pursuit_owner_finish_task.argtypes=[C.POINTER(State),C.POINTER(Tail),C.c_float,C.POINTER(Commands)];lib.mw_pursuit_owner_finish_task.restype=C.c_bool
+        lib.mw_pursuit_owner_backup.argtypes=[C.POINTER(State),C.c_float,C.POINTER(C.c_bool)]
+        lib.mw_pursuit_owner_backup.restype=C.c_bool
         lib.mw_pursuit_owner_busted_timer.argtypes=[C.POINTER(C.c_float),C.c_float];lib.mw_pursuit_owner_busted_timer.restype=C.c_bool
         lib.mw_pursuit_owner_should_end.argtypes=[C.c_bool,C.c_float,C.c_uint32,C.c_bool,C.c_bool,C.c_bool,C.POINTER(C.c_bool)];lib.mw_pursuit_owner_should_end.restype=C.c_bool
         lib.mw_pursuit_owner_bust_increment.argtypes=[C.c_bool,C.c_bool,C.c_bool,C.c_bool,C.c_uint32,C.c_bool]+[C.c_float]*4+[C.POINTER(C.c_float)];lib.mw_pursuit_owner_bust_increment.restype=C.c_bool
@@ -169,6 +186,11 @@ def verify(dol,output,cases,pack_path=None):
             dt=f32(rng.choice([1/60,.1,1]));speed=f32(rng.uniform(0,40));threshold=f32(rng.uniform(0,10));distance=f32(rng.choice([0,14.99,15,15.01,89.99,90,90.01,1000]));body=bool(i&1);invulnerability=i%3;moment=bool(i&2);busted=bool(i&4);sight=bool(i&8);bailed=bool(i&16)
             expected_increment=ref.bust_increment(busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance);increment=C.c_float()
             assert lib.mw_pursuit_owner_bust_increment(busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance,C.byref(increment)) and real(increment.value)==real(expected_increment),(i,'bust increment',busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance,increment.value,expected_increment)
+            call=State.from_buffer_copy(bytes(s))
+            if i%2:call.status=1;call.backup_timer=[dt,0,12,dt/2][(i//32)%4]
+            expected_call,relock=ref.backup(call,dt);observed=C.c_bool()
+            assert lib.mw_pursuit_owner_backup(C.byref(call),dt,C.byref(observed))
+            assert (call.status,call.backup_timer,observed.value)==(expected_call.status,expected_call.backup_timer,relock),(i,'backup')
             timer=f32(rng.choice([0,5,5.000001,10]));expected_admit=ref.admit_bust(s,timer);actual=State.from_buffer_copy(bytes(s));admitted=C.c_bool()
             assert lib.mw_pursuit_owner_admit_bust(C.byref(actual),timer,C.byref(admitted)) and bytes(actual)==bytes(expected_admit) and admitted.value==(not s.busted and expected_admit.busted),(i,'bust admission')
             timer=f32(rng.uniform(-1,10));increment=f32(rng.uniform(-1,1));expected_timer=ref.busted_timer(timer,increment);value=C.c_float(timer)
@@ -176,7 +198,7 @@ def verify(dol,output,cases,pack_path=None):
             target=bool(i&1);evade=f32(rng.choice([0,.99,1,1.01]));status=i%5;busted=bool(i&2);bailed=bool(i&4);ready=bool(i&8);expected_end=ref.should_end(target,evade,status,busted,bailed,ready);end=C.c_bool()
             assert lib.mw_pursuit_owner_should_end(target,evade,status,busted,bailed,ready,C.byref(end)) and end.value==expected_end,(i,'ShouldEnd')
     report={'source_dol_sha256':DOL_SHA256,'cases_per_consumer':cases,'mismatches':0,'whole_original_functions':['AIPursuit.ShouldEnd80035B6C']+(['AIPerpVehicle.SetHeat800237B4'] if pack_path else []),
-        'unchanged_original_task_windows':['8003556C..80035AA4','8003434C..80034378','80034678..800346B4','80034F88..800350E0/800351A0','800351A0..800351E8/80035414'],
+        'unchanged_original_task_windows':['80035134..800351A0','8003556C..80035AA4','8003434C..80034378','80034678..800346B4','80034F88..800350E0/800351A0','800351A0..800351E8/80035414'],
         'limits':['Per-cop source sight timers, actual source level fields and source target speed/position are mandatory external owner observations',
             'No line-of-sight/proximity substitution, police spawning, damage or deployment synthesized; source profile selection is compared only for original field/index/key observation','Tail result does not claim complete OnTask or AICopManager lifecycle']}
     output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(report,indent=2)+'\n');return report

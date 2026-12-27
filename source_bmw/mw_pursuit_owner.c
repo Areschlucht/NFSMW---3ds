@@ -200,6 +200,18 @@ bool mw_pursuit_check_start(const MwPursuitStartObservation *p,bool *out){
     *out=p->has_perp&&p->actual_target_visible&&((p->has_vehicle_ai&&p->actual_target_has_pursuit)||p->actual_911_time_remaining>0||traffic||
         (uint32_t)p->actual_heat>3||p->actual_speed_mps>=single(65.0f*.4470272660255432f));return true;
 }
+bool mw_pursuit_owner_backup(MwPursuitOwner *s,float dt,bool *relock)
+{
+    if(!s||!relock||!isfinite(dt)||dt<=0||!isfinite(s->backup_timer))return false;
+    *relock=false;
+    /* Branches at 80034F94..80034FAC skip the entire timer block. */
+    if(s->busted||!s->perp_in_sight||s->bailed||s->status!=1)return true;
+    float remaining=single(s->backup_timer-dt);
+    if(!isfinite(remaining))return false;
+    s->backup_timer=remaining;
+    if(remaining<0){s->status=0;*relock=true;}
+    return true;
+}
 void mw_pursuit_owner_start(MwPursuitOwner *s,MwPursuitEngagement *e){
     if(s)*s=(MwPursuitOwner){.time_since_seen=-5,.cooldown_required=60,.perp_in_sight=true};
     if(e)*e=(MwPursuitEngagement){0};

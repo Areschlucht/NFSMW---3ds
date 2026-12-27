@@ -40,6 +40,8 @@ typedef struct {
     bool active,destroyed,has_pursuit_ai,support_vehicle;
     float actual_time_since_seen,actual_position[3];
 } MwPursuitCopObservation;
+/* AIPursuit 80035134..80035180. Request LockInPursuitAttribs on expiry. */
+bool mw_pursuit_owner_backup(MwPursuitOwner *,float dt,bool *relock);
 void mw_pursuit_owner_start(MwPursuitOwner *,MwPursuitEngagement *);
 /* Original LockInPursuitAttribs2FDD4, after actual selected-level admission. */
 bool mw_pursuit_owner_lock_level(MwPursuitOwner *,MwPursuitEngagement *,const MwPursuitOwnerLevel *);

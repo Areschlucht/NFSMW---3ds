@@ -112,7 +112,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     if(patrol.state.level_key!=level.key)patrol.cars.engaged_mask=0;
     patrol.cars.searching=chasing&&!patrol.seen;
     patrol.cars.hold_dispatch=patrol.state.phase==MW_PATROL_COOLDOWN||
-        (chasing&&patrol.state.owner.status==1&&patrol.state.owner.backup_timer>0);
+        (chasing&&patrol.state.owner.status==1);
     patrol.cars.spawn_interval=level.spawn_interval;
     PatrolRoad scene={.surface={&collision_world,&road}};
     MwPursuitCar *traffic=scene.traffic;
