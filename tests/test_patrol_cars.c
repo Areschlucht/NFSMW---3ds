@@ -1,3 +1,4 @@
+#include "mw_police_contact.h"
 #include "mw_patrol_cars.h"
 #include <assert.h>
 #include <math.h>
@@ -92,5 +93,40 @@ int main(int argc,char **argv)
     DriveInput observed={0};
     assert(mw_patrol_cars_step(&state,&world,origin,&p,h+10,dt,true,false,observe,&observed));
     assert(observed.steering>0&&observed.throttle>0);
+    /* Two controllers targeting the same point must still produce two cars. */
+    state=(MwPatrolCars){.chasing=true};
+    for(int i=0;i<2;i++){
+        state.actors[i]=(MwPursuitCar){.active=true,.height=h,
+            .motion={.x=p.x,.z=p.z+12,.speed=17}};
+    }
+    assert(mw_patrol_cars_step(&state,&world,origin,&p,h,dt,true,false,observe,&observed));
+    MwPursuitCar *cars=state.actors;
+    assert(cars[0].active&&cars[1].active);
+    assert(fabsf(cars[0].motion.x-cars[1].motion.x)>=1.85f);
+    assert(cars[0].motion.speed==17&&cars[1].motion.speed==17);
+    /* Do not collide through a bridge. */
+    cars[1]=cars[0];cars[1].height+=6;
+    mw_police_resolve(cars,NULL,2,4,NULL,0);
+    assert(cars[0].motion.x==cars[1].motion.x);
+    /* Cross completely in one 100 ms tick, without endpoint overlap. */
+    MwPursuitCar prior[2]={
+        {.active=true,.motion={.z=-3,.speed=60}},
+        {.active=true,.motion={.z=3,.speed=-60}}};
+    memcpy(cars,prior,sizeof prior);
+    cars[0].motion.z=3;cars[1].motion.z=-3;
+    mw_police_resolve(cars,prior,2,2,NULL,0);
+    assert(cars[1].motion.z-cars[0].motion.z>=4.4f);
+    assert(fabsf(cars[0].motion.speed)+fabsf(cars[1].motion.speed)<.001f);
+    /* Perpendicular roadblock stays anchored. */
+    cars[1].motion=(DriveState){.heading=1.57079633f};
+    cars[0].motion=(DriveState){.z=-2.9f,.speed=10};
+    mw_police_resolve(cars,NULL,1,2,NULL,0);
+    assert(cars[1].motion.z==0&&cars[0].motion.z<=-3.125f);
+    /* Native player position is owned by the driving engine. */
+    DriveState parked={0};
+    cars[0].motion=cars[1].motion=parked;
+    mw_police_resolve(cars,NULL,2,2,&parked,0);
+    assert(fabsf(cars[0].motion.x)>=1.85f&&fabsf(cars[1].motion.x)>=1.85f);
+    assert(cars[0].motion.x*cars[1].motion.x<0&&parked.x==0);
     free(data);
 }

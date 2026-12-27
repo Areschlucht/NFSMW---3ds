@@ -1,3 +1,4 @@
+#include "mw_police_contact.h"
 #include "mw_ai_pedals.h"
 #include "mw_pursuit.h"
 #include "mw_playable_race.h"
@@ -141,5 +142,6 @@ bool mw_pursuit_step(MwPursuit *s,const DriveState *player,float player_height,f
   if(admitted<0||!drive_valid(&c->motion)||!isfinite(c->height))return false;
   if(!admitted){c->motion=previous;c->height=old_height;c->motion.speed=0;c->motion.lateral_speed=0;if(work)work->blocked_steps++;}
  }
+ mw_police_resolve(next.actors,s->actors,MW_PURSUIT_COPS,MW_PURSUIT_COPS,player,player_height);
  *s=next;return true;
 }

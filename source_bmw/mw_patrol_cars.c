@@ -1,3 +1,5 @@
+#include <string.h>
+#include "mw_police_contact.h"
 #include "mw_patrol_cars.h"
 #include <math.h>
 
@@ -160,6 +162,7 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
 {
     if(!s||!w||!w->data||!o||!valid(p)||!isfinite(h)||!(dt>0&&dt<=.1f)||!drive||
         !isfinite(o[0])||!isfinite(o[1])||!isfinite(o[2])||s->head>=MW_PATROL_TRAIL||s->count>MW_PATROL_TRAIL)return false;
+    MwPursuitCar prior[MW_PATROL_TOTAL];memcpy(prior,s->actors,sizeof prior);
     if(s->chasing&&!chasing){
         for(unsigned i=0;i<MW_PATROL_UNITS;i++){
             s->routes[i].active=false;
@@ -197,6 +200,7 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
     s->block_wait=fmaxf(0,s->block_wait-dt);
     if(chasing&&allow_roadblock&&!present&&!s->block_wait&&p->speed>8)
         s->block_wait=block(s,w,o,p,h,drive,ctx)?18:2;
+    mw_police_resolve(s->actors,prior,MW_PATROL_UNITS,MW_PATROL_TOTAL,NULL,0);
     return true;
 }
 
