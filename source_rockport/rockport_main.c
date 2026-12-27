@@ -1290,6 +1290,8 @@ static bool scripted_opening(void)
 }
 static MwPursuitProgress patrol_score;
 static bool patrol_scoring;
+static unsigned char *police_data;
+static size_t police_bytes;
 static C3D_Tex police_texture;
 static bool police_ready;
 static C3D_Tex gauge_texture;
@@ -1317,27 +1319,26 @@ static void draw_driving_hud(C3D_RenderTarget *display,float speed)
         C2D_DrawImageAt(image,306,146,0,NULL,1,1);C2D_Flush();
     }
     bool scripted=opening_actors.running&&opening_actors.pursuit.pursuit_active;
-    bool escaped=patrol.grace>5 && !strcmp(patrol.message,"PURSUIT EVADED");
-    if(police_ready&&(patrol_active()||scripted||escaped)){
+    if(police_ready&&(patrol_active()||scripted)){
         const MwPursuitOwner *owner=&patrol.state.owner;
-        MwPoliceHud h={.scripted=scripted,.escaped=escaped,
-            .heat=(unsigned)fmaxf(1,scripted?pursuit_heat:patrol.heat),
-            .elapsed=(unsigned)patrol.elapsed,.arrest=patrol.state.busted_timer*.2f,
-            .cooldown=patrol.state.phase==MW_PATROL_COOLDOWN,
-            .remaining=(unsigned)ceilf(fmaxf(0,owner->cooldown_remaining)),
-            .scored=patrol_scoring,.bounty=patrol_scoring?(unsigned)fmaxf(0,(float)patrol_score.pending_normal+patrol_score.pending_cop):0};
-        h.escape=escaped?1:h.cooldown?1-owner->cooldown_remaining/fmaxf(1,owner->cooldown_required-7):
+        MwPoliceHud h={.pressure=owner->pursuit_meter*2,
+            .arrest=patrol.state.busted_timer*.2f,
+            .cooldown=patrol.state.phase==MW_PATROL_COOLDOWN};
+        if(patrol_scoring){
+            h.damaged=patrol_score.damaged_count;
+            h.taken_out=patrol_score.cops_destroyed;
+        }
+        h.escape=h.cooldown?1-owner->cooldown_remaining/fmaxf(1,owner->cooldown_required-7):
             patrol.seen?0:owner->time_since_seen/7;
         for(unsigned i=0;i<(scripted?MW_PURSUIT_COPS:MW_PATROL_TOTAL);i++){
             const MwPursuitCar *unit=scripted?opening_actors.pursuit.actors+i:patrol.cars.actors+i;
-            if(unit->active){h.units++;if(!scripted&&i>=MW_PATROL_UNITS)h.roadblock=true;}
+            if(unit->active)h.units++;
         }
-        if(mw_ui_top_police(police_texture.data,police_texture.size,ui_assets,&h)){
+        if(mw_ui_top_police(police_texture.data,police_texture.size,police_data,police_bytes,&h)){
             C3D_TexFlush(&police_texture);
-            unsigned rows=scripted?16:56;
-            Tex3DS_SubTexture sub={.width=256,.height=rows,.top=1,.right=1,.bottom=1-rows/64.f};
+            Tex3DS_SubTexture sub={.width=160,.height=64,.top=1,.right=160.f/256,.bottom=0};
             C2D_Image image={.tex=&police_texture,.subtex=&sub};
-            C2D_DrawImageAt(image,72,5,0,NULL,1,1);C2D_Flush();
+            C2D_DrawImageAt(image,120,176,0,NULL,1,1);C2D_Flush();
         }
     }
     rockport_countdown_draw(display, &playable_race, race_clock_us);
@@ -1435,6 +1436,7 @@ static bool initialize(void)
     } else if (errno!=ENOENT) {
         snprintf(error,sizeof(error),"Cannot inspect ui.nui artwork pack");return false;
     }
+    police_data=read_file(ROOT "police.nph",&police_bytes);
     gauge_data=read_file(ROOT "gauge.ngd",&size);
     if(gauge_data&&!mw_ui_gauge_valid(gauge_data,size)){free(gauge_data);gauge_data=NULL;}
     struct stat event_info;
@@ -4060,6 +4062,7 @@ int main(void)
     if (world_program_ready) shaderProgramFree(&world_program);
     if (shader) DVLB_Free(shader);
     if (world_shader) DVLB_Free(world_shader);
+    free(police_data);
     free(gauge_data);
     mw_ui_assets_free(ui_assets);
 #ifdef NFS_ROMFS

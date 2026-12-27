@@ -100,6 +100,9 @@ def package(a):
             stage_ambience(a.rev_archive, root)
             from build_rockport_gauge import build as build_gauge
             build_gauge(a.rev_archive,root/'gauge.ngd')
+            if getattr(a,'pursuit_hud',None):
+                from build_pursuit_hud import build as build_pursuit
+                build_pursuit(a.rev_archive,a.collision_bundle,*a.pursuit_hud,root/'ui.nui',root/'police.nph')
             from nis_revs import stage
             stage(a.rev_archive,root/'audio/revs')
         if getattr(a,'minimap',None):
@@ -138,6 +141,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('assets','opendsp','logo','audio','rsf','elf','output'):
         parser.add_argument('--'+name,required=True,type=Path)
+    parser.add_argument('--pursuit-hud',nargs=2,type=Path)
     parser.add_argument('--collision-bundle',type=Path)
     parser.add_argument('--shifts', nargs=3, type=Path, metavar=('ATTRIBUTES','DOL','AUDIO'))
     parser.add_argument('--home-icon', type=Path, help='Animated BMW banner (requires --lamp-sources)')

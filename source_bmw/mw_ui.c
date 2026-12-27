@@ -372,44 +372,56 @@ bool mw_ui_gauge_valid(const unsigned char *data,size_t size)
 
 /* Both overlays are uploaded serially on the render thread. */
 static unsigned char top_scratch[MW_UI_BYTES];
-bool mw_ui_top_police(unsigned char *dst,size_t bytes,const MwUiAssets *assets,const MwPoliceHud *h)
+bool mw_ui_top_police(unsigned char *dst,size_t bytes,const unsigned char *pack,size_t size,
+                      const MwPoliceHud *h)
 {
-    if(!dst||bytes<256*64*4||!h||!isfinite(h->arrest)||!isfinite(h->escape))return false;
-    UiCanvas canvas={.fb=top_scratch,.assets=assets};
-    char line[64];
-    unsigned red=0xf9a5,green=0x9fe5;
-    rect(top_scratch,0,0,256,56,PANEL);
-    if(h->escaped)snprintf(line,sizeof line,"PURSUIT EVADED");
-    else if(h->scripted)snprintf(line,sizeof line,"POLICE PURSUIT   HEAT %u   COPS %u",h->heat,h->units);
-    else snprintf(line,sizeof line,"HEAT %u    COPS %u    %02u:%02u",h->heat,h->units,h->elapsed/60,h->elapsed%60);
-    fitted_text(&canvas,8,3,line,240,h->escaped?green:ACCENT);
-    if(h->cooldown||h->escaped){
-        snprintf(line,sizeof line,"COOLDOWN   %u SEC",h->remaining);
-        text(&canvas,8,21,h->escaped?"CLEAR":line,1,green);
-        rect(top_scratch,8,40,240,8,LINE);
-        rect(top_scratch,8,40,(int)(240*fminf(1,fmaxf(0,h->escape))),8,green);
-    }else if(!h->scripted){
-        text(&canvas,8,20,"BUSTED",1,red);
-        text(&canvas,248-text_width(&canvas,"EVADE",1),20,"EVADE",1,green);
-        if(h->roadblock)fitted_text(&canvas,83,20,"ROADBLOCK",90,ACCENT);
-        else if(h->scored){
-            snprintf(line,sizeof line,"+%u BP",h->bounty);
-            fitted_text(&canvas,83,20,line,90,ACCENT);
-        }
-        rect(top_scratch,8,39,240,9,LINE);
-        int danger=(int)(119*fminf(1,fmaxf(0,h->arrest)));
-        rect(top_scratch,127-danger,39,danger,9,red);
-        rect(top_scratch,129,39,(int)(119*fminf(1,fmaxf(0,h->escape))),9,green);
-        rect(top_scratch,127,37,2,13,TEXT);
-    }
+    if(!dst||bytes<256*64*4||!pack||size<8||memcmp(pack,"NPH1",4)||!h||
+       !isfinite(h->arrest)||!isfinite(h->escape)||!isfinite(h->pressure))return false;
     const unsigned morton[8]={0,1,4,5,16,17,20,21};
-    for(unsigned y=0;y<(h->scripted?16u:56u);y++)for(unsigned x=0;x<256;x++){
-        unsigned rgb=little16(top_scratch+2*(x*240+239-y));
-        unsigned char *out=dst+4*((y/8*32+x/8)*64+morton[x&7]+2*morton[y&7]);
-        out[0]=rgb==PANEL?192:255;
-        out[1]=(rgb&31)*255/31;out[2]=((rgb>>5)&63)*255/63;out[3]=(rgb>>11)*255/31;
+    unsigned layers=little32(pack+4);
+    if(!layers||layers>128)return false;
+    size_t at=8;
+    memset(dst,0,256*64*4);
+    for(unsigned i=0;i<layers;i++){
+        if(size-at<6)return false;
+        const unsigned char *p=pack+at;
+        unsigned mode=p[0],control=p[1],x=p[2],y=p[3],w=p[4],height=p[5];
+        at+=6;
+        if(!w||!height||x+w>160||y+height>64||size-at<4*w*height)return false;
+        const unsigned char *pixels=pack+at;
+        at+=4*w*height;
+        if(!(mode&(h->cooldown?2:1)))continue;
+        if(control>=10&&control<20&&control!=10+h->units)continue;
+        float fraction=1;
+        switch(control){
+        case 1:fraction=h->pressure;break;
+        case 2:fraction=-h->pressure;break;
+        case 3:fraction=h->arrest;break;
+        case 4:case 5:fraction=h->escape;break;
+        }
+        unsigned span=(unsigned)lroundf(w*fminf(1,fmaxf(0,fraction)));
+        unsigned start=(control==1||control==3)?w-span:0;
+        unsigned count=control>=30?h->damaged:h->taken_out;
+        if(count>999)count=999;
+        unsigned digits=control<20?1:count>=100?3:count>=10?2:1;
+        for(unsigned place=0;place<digits;place++,count/=10){
+            if(control>=20 && control%10!=count%10)continue;
+            int left=(int)x+(control>=30?(int)(digits-1-place)*6:-(int)place*6);
+            if(left<0||left+(int)w>160)return false;
+            for(unsigned v=0;v<height;v++)for(unsigned u=start;u<start+span;u++){
+                const unsigned char *src=pixels+4*(v*w+u);
+                unsigned alpha=src[3];
+                if(!alpha)continue;
+                unsigned px=left+u,py=y+v;
+                unsigned char *out=dst+4*((py/8*32+px/8)*64+morton[px&7]+2*morton[py&7]);
+                unsigned back=out[0]*(255-alpha)/255;
+                for(unsigned k=1;k<=3;k++)
+                    out[k]=(src[3-k]*alpha+out[k]*back)/(alpha+back);
+                out[0]=alpha+back;
+            }
+        }
     }
-    return true;
+    return at==size;
 }
 
 bool mw_ui_top_gauge(unsigned char *texture,size_t bytes,const MwUiModel *m)
