@@ -3,6 +3,28 @@
 #include "mw_pursuit.h"
 #include <math.h>
 
+/* Free-roam approach policy. Keep a bumper gap and match the leading
+   vehicle's forward speed. Leave steering and reverse recovery to the AI. */
+static inline DriveInput mw_police_follow(const DriveState *car,float height,
+    DriveInput input,const MwPursuitCar *traffic,unsigned count)
+{
+    if(input.throttle<0||car->speed<0||!count)return input;
+    float f=sinf(car->heading),c=cosf(car->heading);
+    for(unsigned i=0;i<count;i++){
+        const DriveState *other=&traffic[i].motion;
+        if(!traffic[i].active||fabsf(traffic[i].height-height)>=2.1f)continue;
+        float x=other->x-car->x,z=other->z-car->z,ahead=x*f+z*c;
+        if(ahead<=0||ahead>100||fabsf(x*c-z*f)>=1.85f)continue;
+        float lead=fmaxf(0,other->speed*cosf(other->heading-car->heading));
+        float limit=sqrtf(lead*lead+24*fmaxf(0,ahead-5.5f));
+        if(car->speed>=limit){
+            input.throttle=0;
+            input.brake=fmaxf(input.brake,fminf(1,(car->speed-limit)*.5f));
+        }
+    }
+    return input;
+}
+
 /* Viewer-space police footprints, using the existing patrol contact dimensions.
    Sweep relative motion on both cars' axes, holding this tick's headings fixed.
    The second body can be an immovable roadblock or the native player body. */
@@ -18,7 +40,7 @@ static inline bool mw_police_pair(MwPursuitCar *a,MwPursuitCar *b,
     float parallel=fabsf(s*t+c*d),cross=fabsf(c*t-s*d);
     float extent[]={.925f*(1+parallel)+2.2f*cross,2.2f*(1+parallel)+.925f*cross};
     float axes[][2]={{c,-s},{s,c},{d,-t},{t,d}};
-    float entry=0,exit=1,depth=INFINITY,nx=0,nz=0;
+    float entry=-INFINITY,exit=1,depth=INFINITY,nx=0,nz=0;
     for(unsigned i=0;i<4;i++){
         float x=axes[i][0],z=axes[i][1],r=extent[i%2];
         float start=x*ox+z*oz,end=x*dx+z*dz,v=end-start;
@@ -28,16 +50,16 @@ static inline bool mw_police_pair(MwPursuitCar *a,MwPursuitCar *b,
             float near=(-r-start)/v,far=(r-start)/v;
             float first=fminf(near,far);
             exit=fminf(exit,fmaxf(near,far));
-            if(first>entry){
+            if(first>=0&&first>entry){
                 entry=first;
                 float sign=v>0?-1.f:1.f;
                 nx=x*sign;nz=z*sign;depth=r-end*sign;
             }
-            if(entry>exit)return false;
+            if(exit<0||entry>exit)return false;
         }
         /* Already overlapping, including identical centers: choose a stable
            shortest exit instead of normalizing a zero separation vector. */
-        if(entry==0&&r-fabsf(end)<depth){
+        if(entry<0&&r-fabsf(end)<depth){
             float sign=end<0?-1.f:1.f;
             nx=x*sign;nz=z*sign;depth=r-fabsf(end);
         }
@@ -73,8 +95,9 @@ static inline bool mw_police_stop(const DriveState *before,const DriveState *car
     return true;
 }
 
-static inline void mw_police_resolve(MwPursuitCar *cars,const MwPursuitCar *old,
-    unsigned moving,unsigned total,const DriveState *player,float height)
+static inline void mw_police_resolve_traffic(MwPursuitCar *cars,const MwPursuitCar *old,
+    unsigned moving,unsigned total,const DriveState *player,float height,
+    MwPursuitCar *traffic,unsigned count)
 {
     MwPursuitCar body={.active=true,.height=height};
     if(player)body.motion=*player;
@@ -89,9 +112,21 @@ static inline void mw_police_resolve(MwPursuitCar *cars,const MwPursuitCar *old,
                     sweep?&old[i].motion:&cars[i].motion,
                     sweep?&old[j].motion:&cars[j].motion,j>=moving);
             }
+            /* Traffic has already committed its lane cursor. Resolve the
+               patrol side only, including crossings between simulation ticks. */
+            for(unsigned j=0;j<count;j++){
+                const DriveState *start=pass==0&&old&&old[i].active?
+                    &old[i].motion:&cars[i].motion;
+                changed|=mw_police_pair(cars+i,traffic+j,start,&traffic[j].motion,true);
+            }
             if(player)changed|=mw_police_pair(cars+i,&body,&cars[i].motion,player,true);
         }
         if(!changed)break;
     }
+}
+static inline void mw_police_resolve(MwPursuitCar *cars,const MwPursuitCar *old,
+    unsigned moving,unsigned total,const DriveState *player,float height)
+{
+    mw_police_resolve_traffic(cars,old,moving,total,player,height,NULL,0);
 }
 #endif

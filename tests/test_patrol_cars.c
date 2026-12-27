@@ -166,5 +166,30 @@ int main(int argc,char **argv)
     assert(push_x<0&&fabsf(push_z)<.001f);
     assert(!mw_police_stop(&cross,&approach,0,NULL,&rear,&push_x,&push_z));
     assert(!mw_police_stop(&approach,&cross,5,NULL,&rear,&push_x,&push_z));
+    /* Begin exactly touching. The entry normal must survive a full
+       crossing, even when the end position is outside on the far side. */
+    reverse.z=4.4f;end.z=-5;
+    assert(mw_police_stop(&reverse,&end,0,NULL,&rear,&push_x,&push_z));
+    assert(end.z+push_z>=4.3999f);
+    MwPursuitCar civilian={.active=true,.motion={.heading=1.57079633f}};
+    prior[0]=(MwPursuitCar){.active=true,.motion={.z=-4,.speed=60}};
+    cars[0]=prior[0];cars[0].motion.z=2;
+    mw_police_resolve_traffic(cars,prior,1,1,NULL,0,&civilian,1);
+    assert(cars[0].motion.z<=-3.125f&&fabsf(cars[0].motion.speed)<.001f);
+    assert(civilian.motion.z==0&&civilian.motion.speed==0);
+    civilian.height=6;
+    cars[0]=prior[0];cars[0].motion.z=2;
+    mw_police_resolve_traffic(cars,prior,1,1,NULL,0,&civilian,1);
+    assert(cars[0].motion.z==2);
+    DriveState follower={.z=-15,.speed=20};
+    DriveInput gas={.throttle=1};
+    assert(mw_police_follow(&follower,0,gas,&civilian,1).throttle==1);
+    civilian.height=0;
+    DriveInput stopped=mw_police_follow(&follower,0,gas,&civilian,1);
+    assert(stopped.brake>0&&stopped.throttle==0);
+    civilian.motion=(DriveState){.speed=20};
+    assert(mw_police_follow(&follower,0,gas,&civilian,1).throttle==1);
+    civilian.motion=(DriveState){.x=3};
+    assert(mw_police_follow(&follower,0,gas,&civilian,1).throttle==1);
     free(data);
 }

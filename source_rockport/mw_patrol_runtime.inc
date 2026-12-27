@@ -71,6 +71,19 @@ static void patrol_finish(Screen *screen,bool escaped)
     patrol.heat=1;patrol.elapsed=0;patrol.sample=0;
 }
 
+typedef struct {
+    StreamedDriveSurface surface;
+    MwPursuitCar traffic[STREET_COUNT];
+    unsigned count;
+} PatrolRoad;
+
+static int patrol_drive(void *ctx,DriveState *car,float *height,DriveInput input,float dt)
+{
+    PatrolRoad *r=ctx;
+    input=mw_police_follow(car,*height,input,r->traffic,r->count);
+    return streamed_patrol_step(&r->surface,car,height,input,dt);
+}
+
 static void patrol_update(Screen *screen,const DriveState *before,DriveState *car,float *height,
                           RoadPose *pose,float dt,bool traffic_hit)
 {
@@ -95,10 +108,16 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     MwPursuitOwnerLevel level;unsigned index;
     if(!mw_pursuit_owner_select(&heat_profiles,heat_profiles.escalation_key,patrol.heat,false,false,&level,&index))return;
     bool chasing=patrol.state.phase==MW_PATROL_CHASE;
-    StreamedDriveSurface surface={&collision_world,&road};
+    PatrolRoad scene={.surface={&collision_world,&road}};
+    MwPursuitCar *traffic=scene.traffic;
+    for(unsigned i=0;i<STREET_COUNT;i++)
+        if(street_cars[i].active)traffic[scene.count++]=street_body(street_cars+i);
+    unsigned count=scene.count;
     MwPursuitCar previous[MW_PATROL_TOTAL];memcpy(previous,patrol.cars.actors,sizeof(previous));
     if(!mw_patrol_cars_step(&patrol.cars,&traffic_world,road.origin,car,*height,dt,chasing,
-         chasing&&(index>=2||patrol.elapsed>=30),streamed_patrol_step,&surface))return;
+         chasing&&(index>=2||patrol.elapsed>=30),patrol_drive,&scene))return;
+    if(count)mw_police_resolve_traffic(patrol.cars.actors,previous,MW_PATROL_UNITS,
+        MW_PATROL_TOTAL,NULL,0,traffic,count);
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
         const MwPursuitCar *cop=patrol.cars.actors+i;
         if(!cop->active||!previous[i].active){
@@ -137,7 +156,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     }
     /* Resolve all moving units after the native player impulse, even if
        only the closest contact supplied this tick's impact event. */
-    mw_police_resolve(patrol.cars.actors,NULL,MW_PATROL_UNITS,MW_PATROL_TOTAL,car,*height);
+    mw_police_resolve_traffic(patrol.cars.actors,NULL,MW_PATROL_UNITS,MW_PATROL_TOTAL,car,*height,traffic,count);
     /* Measure after impulse and separation. Removed blocks cannot arrest. */
     float nearest,arrest;bool seen;
     if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
