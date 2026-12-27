@@ -136,6 +136,10 @@ int main(int argc,char **argv){
     assert(blown.story.blown&&blown.story.deadline==0&&blown.engine_throttle==0&&blown.engine_blown_events==1);
     assert(blown_effects==1&&blown_time>=deadline&&effect_callbacks==1560);
     (void)mw_driving_app_take_impact(app,&impact);
+    assert(mw_driving_app_correct_contact(app,-.5f,.25f));
+    MwDrivingAppView shifted;assert(mw_driving_app_view(app,&shifted));
+    assert(fabsf(shifted.motion.drive.x-blown.motion.drive.x+.5f)<.001f);
+    assert(fabsf(shifted.motion.drive.z-blown.motion.drive.z-.25f)<.001f);
     assert(mw_driving_app_patrol_contact(app,1,0,blown.native_velocity[2]-10,0,false));
     assert(mw_driving_app_take_impact(app,&impact)&&impact.car&&impact.magnitude>0);
     assert(!mw_driving_app_take_impact(app,&impact));

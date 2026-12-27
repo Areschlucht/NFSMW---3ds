@@ -58,6 +58,12 @@ typedef struct {
     uint64_t race_elapsed_us;
 } MwUiModel;
 /* 128-square tiled RGBA8 texture, visible area 88 by 88. */
+typedef struct {
+    unsigned heat,units,elapsed,remaining,bounty;
+    float arrest,escape;
+    bool cooldown,roadblock,scripted,escaped,scored;
+} MwPoliceHud;
+bool mw_ui_top_police(unsigned char *,size_t,const MwUiAssets *,const MwPoliceHud *);
 bool mw_ui_top_gauge(unsigned char *texture,size_t bytes,const MwUiModel *model);
 
 /* Optional map is tightly packed RGB8 at exactly MAP_WIDTH x MAP_HEIGHT.

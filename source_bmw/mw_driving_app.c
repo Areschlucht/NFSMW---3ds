@@ -429,3 +429,12 @@ bool mw_driving_app_patrol_contact(MwDrivingApp *a,float dx,float dz,float obsta
                       -(forward[2]*dx+forward[0]*dz));
     v[2]=x;v[0]=z;return true;
 }
+
+bool mw_driving_app_correct_contact(MwDrivingApp *a,float dx,float dz)
+{
+    if(!a||!a->session||a->in_advance||a->batch_bound||a->session->trial_active||
+       !isfinite(dx)||!isfinite(dz)||dx*dx+dz*dz>144.f)return false;
+    a->backend.state.body.position[2]+=dx;
+    a->backend.state.body.position[0]+=dz;
+    return true;
+}

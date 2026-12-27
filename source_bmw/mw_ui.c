@@ -370,10 +370,52 @@ bool mw_ui_gauge_valid(const unsigned char *data,size_t size)
     return data && size==4+4*88*88*4+32*128 && !memcmp(data,"NGD1",4);
 }
 
+/* Both overlays are uploaded serially on the render thread. */
+static unsigned char top_scratch[MW_UI_BYTES];
+bool mw_ui_top_police(unsigned char *dst,size_t bytes,const MwUiAssets *assets,const MwPoliceHud *h)
+{
+    if(!dst||bytes<256*64*4||!h||!isfinite(h->arrest)||!isfinite(h->escape))return false;
+    UiCanvas canvas={.fb=top_scratch,.assets=assets};
+    char line[64];
+    unsigned red=0xf9a5,green=0x9fe5;
+    rect(top_scratch,0,0,256,56,PANEL);
+    if(h->escaped)snprintf(line,sizeof line,"PURSUIT EVADED");
+    else if(h->scripted)snprintf(line,sizeof line,"POLICE PURSUIT   HEAT %u   COPS %u",h->heat,h->units);
+    else snprintf(line,sizeof line,"HEAT %u    COPS %u    %02u:%02u",h->heat,h->units,h->elapsed/60,h->elapsed%60);
+    fitted_text(&canvas,8,3,line,240,h->escaped?green:ACCENT);
+    if(h->cooldown||h->escaped){
+        snprintf(line,sizeof line,"COOLDOWN   %u SEC",h->remaining);
+        text(&canvas,8,21,h->escaped?"CLEAR":line,1,green);
+        rect(top_scratch,8,40,240,8,LINE);
+        rect(top_scratch,8,40,(int)(240*fminf(1,fmaxf(0,h->escape))),8,green);
+    }else if(!h->scripted){
+        text(&canvas,8,20,"BUSTED",1,red);
+        text(&canvas,248-text_width(&canvas,"EVADE",1),20,"EVADE",1,green);
+        if(h->roadblock)fitted_text(&canvas,83,20,"ROADBLOCK",90,ACCENT);
+        else if(h->scored){
+            snprintf(line,sizeof line,"+%u BP",h->bounty);
+            fitted_text(&canvas,83,20,line,90,ACCENT);
+        }
+        rect(top_scratch,8,39,240,9,LINE);
+        int danger=(int)(119*fminf(1,fmaxf(0,h->arrest)));
+        rect(top_scratch,127-danger,39,danger,9,red);
+        rect(top_scratch,129,39,(int)(119*fminf(1,fmaxf(0,h->escape))),9,green);
+        rect(top_scratch,127,37,2,13,TEXT);
+    }
+    const unsigned morton[8]={0,1,4,5,16,17,20,21};
+    for(unsigned y=0;y<(h->scripted?16u:56u);y++)for(unsigned x=0;x<256;x++){
+        unsigned rgb=little16(top_scratch+2*(x*240+239-y));
+        unsigned char *out=dst+4*((y/8*32+x/8)*64+morton[x&7]+2*morton[y&7]);
+        out[0]=rgb==PANEL?192:255;
+        out[1]=(rgb&31)*255/31;out[2]=((rgb>>5)&63)*255/63;out[3]=(rgb>>11)*255/31;
+    }
+    return true;
+}
+
 bool mw_ui_top_gauge(unsigned char *texture,size_t bytes,const MwUiModel *m)
 {
     if(!texture||bytes<128*128*4||!m||m->mode!=MW_UI_DRIVE)return false;
-    static unsigned char pixels[MW_UI_BYTES];
+    unsigned char *pixels=top_scratch;
     UiCanvas canvas={.fb=pixels,.assets=m->assets};
     UiCanvas *c=&canvas;
     rect(pixels,10,30,88,88,0);

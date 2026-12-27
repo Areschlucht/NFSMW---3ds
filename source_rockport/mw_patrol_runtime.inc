@@ -2,8 +2,6 @@
 /* Included after the streamed-world, career and pursuit progress adapters.
    Do not serialize a live chase without its world. Commit the scored copy
    only at an admitted terminal transition. */
-static MwPursuitProgress patrol_score;
-static bool patrol_scoring;
 static uint64_t patrol_run;
 
 static bool patrol_observe(const DriveState *player,float height,const MwPursuitOwnerLevel *level,
@@ -128,11 +126,21 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
         float rx=car->speed*sinf(car->heading)+car->lateral_speed*cosf(car->heading)-vx;
         float rz=car->speed*cosf(car->heading)-car->lateral_speed*sinf(car->heading)-vz;
         float closing=(rx*dx+rz*dz)/fmaxf(.001f,hypotf(dx,dz));
-        bool cleared=speed>=18 && closing>=18 && mw_patrol_cars_impact(&patrol.cars,hit,closing);
-        if(mw_driving_app_patrol_contact(source_player,cop.x-before->x,cop.z-before->z,
-            vx,vz,cleared))
+        bool cleared=hit>=MW_PATROL_UNITS && car->speed>=18 && closing>=18 && mw_patrol_cars_impact(&patrol.cars,hit,closing);
+        bool changed=mw_driving_app_patrol_contact(source_player,dx,dz,vx,vz,cleared);
+        if(!cleared){
+            seen=true;
+            arrest=fminf(arrest,hypotf(dx,dz));
+        }
+        if(changed)(void)source_player_sync(car,height,pose);
+    }
+    for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
+        float x,z;
+        if(mw_police_stop(before,car,*height,previous+i,patrol.cars.actors+i,&x,&z)&&
+           mw_driving_app_correct_contact(source_player,x,z))
             (void)source_player_sync(car,height,pose);
     }
+    patrol.seen=seen;
     /* Resolve all moving units after the native player impulse, even if
        only the closest contact supplied this tick's impact event. */
     mw_police_resolve(patrol.cars.actors,NULL,MW_PATROL_UNITS,MW_PATROL_TOTAL,car,*height);

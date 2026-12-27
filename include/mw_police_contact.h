@@ -56,6 +56,23 @@ static inline bool mw_police_pair(MwPursuitCar *a,MwPursuitCar *b,
     return true;
 }
 
+/* Only cancel travel into the obstacle. A cop driving into a parked player
+   must move itself out instead of teleporting the player through scenery. */
+static inline bool mw_police_stop(const DriveState *before,const DriveState *car,float height,
+    const MwPursuitCar *previous,const MwPursuitCar *cop,float *dx,float *dz)
+{
+    MwPursuitCar player={.active=true,.height=height,.motion=*car},other=*cop;
+    const DriveState *start=previous&&previous->active?&previous->motion:&cop->motion;
+    if(!mw_police_pair(&player,&other,before,start,true))return false;
+    float x=player.motion.x-car->x,z=player.motion.z-car->z;
+    float length=hypotf(x,z);
+    if(length<.00001f)return false;
+    float fraction=((before->x-car->x)*x+(before->z-car->z)*z)/(length*length);
+    if(fraction<=0)return false;
+    *dx=x*fminf(1,fraction);*dz=z*fminf(1,fraction);
+    return true;
+}
+
 static inline void mw_police_resolve(MwPursuitCar *cars,const MwPursuitCar *old,
     unsigned moving,unsigned total,const DriveState *player,float height)
 {

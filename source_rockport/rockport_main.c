@@ -39,6 +39,8 @@
 #include "mw_menu_icons.h"
 #include "mw_vehicle_catalog.h"
 #include "mw_traffic.h"
+#include "rockport_street.h"
+#include "mw_police_contact.h"
 #include "vehicle_index.h"
 #include "mw_career.h"
 #include "mw_career_progression.h"
@@ -135,8 +137,10 @@ static unsigned char *vehicle_catalog_bytes,*traffic_world_bytes;
 static uint16_t browser_indices[128];
 static unsigned browser_count;
 static MwTrafficWorld traffic_world;
-static MwTrafficCar street_cars[4];
-static WheelMotion street_wheels[4];
+static MwTrafficCar street_cars[STREET_COUNT];
+static WheelMotion street_wheels[STREET_COUNT];
+static unsigned street_next,street_attempt;
+static float street_retry,street_wait[STREET_COUNT];
 static float traffic_half_extent,traffic_ground_offset,traffic_accumulator;
 static const char *active_car_id="BMWM3GTRE46";
 typedef enum { FE_TITLE,FE_ALIASES,FE_MAIN,FE_CAREER,FE_QUICK,FE_CHALLENGE,FE_OPTIONS,FE_DELETE,FE_RACE_SETUP,FE_PAUSE,FE_SAFEHOUSE,FE_SHOP,FE_SHOP_SECTION,FE_CAR_CHOICE,FE_PURCHASE,FE_RACE_RESULT,FE_CAR_BROWSER,FE_OWNED_CARS,FE_REWARDS,FE_REWARD_CONFIRM,FE_RIVAL,FE_CAREER_FLOW,FE_INBOX,FE_SOURCE_TEXT,FE_CHAIN,FE_SHOP_PACKAGES,FE_ALIAS_MANAGER,FE_TRAX } FrontendPage;
@@ -951,29 +955,58 @@ static void spawn_street_cars(const DriveState *player,float height)
 {
     memset(street_cars,0,sizeof(street_cars));memset(street_wheels,0,sizeof(street_wheels));traffic_accumulator=0;
     if(!traffic_world.data||!traffic_body.loaded)return;
-    const float distances[4]={45,95,-55,-105};
-    for(unsigned i=0;i<4;i++){
-        float point[3]={player->z+road.origin[2]+cosf(player->heading)*distances[i],height+road.origin[1],player->x+road.origin[0]+sinf(player->heading)*distances[i]};
-        uint16_t segment;float u;MwTrafficWork work={0};
-        if(mw_traffic_nearest(&traffic_world,point,50,&segment,&u,NULL,NULL,&work))
-            (void)mw_traffic_start(&traffic_world,street_cars+i,segment,i&1,u,8.0f+(float)i,NULL,NULL,&work);
-    }
+    street_next=street_attempt=0;street_retry=0;
+    memset(street_wait,0,sizeof street_wait);
+    for(unsigned i=0;i<STREET_COUNT;i++)
+        (void)street_spawn(&traffic_world,street_cars,i,player,height,road.origin,0);
 }
-static void update_street_cars(const DriveState *player,float seconds)
+static void update_street_cars(const DriveState *player,float height,float seconds)
 {
+    if(!traffic_world.data||!traffic_body.loaded)return;
     traffic_accumulator+=seconds;if(traffic_accumulator<1.f/30)return;
     float dt=fminf(traffic_accumulator,.1f);traffic_accumulator=0;
-    for(unsigned i=0;i<4;i++){
+    street_retry-=dt;
+    if(street_retry<=0){
+        street_retry=.2f;
+        for(unsigned n=0;n<STREET_COUNT;n++){
+            unsigned i=street_next++%STREET_COUNT;
+            if(street_cars[i].active)continue;
+            if(street_spawn(&traffic_world,street_cars,i,player,height,road.origin,++street_attempt)){
+                wheel_motion_reset(street_wheels+i);
+                street_wait[i]=0;
+            }
+            break;
+        }
+    }
+    for(unsigned i=0;i<STREET_COUNT;i++){
         MwTrafficCar *c=street_cars+i;if(!c->active)continue;
         float dx=c->position[2]-road.origin[0]-player->x,dz=c->position[0]-road.origin[2]-player->z;
-        if(dx*dx+dz*dz>220.f*220.f)continue;
+        float range=dx*dx+dz*dz;
+        if(range>175*175||(range>65*65&&(street_wait[i]>4||
+           dx*sinf(player->heading)+dz*cosf(player->heading)<-50))){
+            c->active=false;continue;
+        }
+        float target=street_limit(c,player->x+road.origin[0],height+road.origin[1],player->z+road.origin[2],9+i%5);
+        for(unsigned j=0;j<STREET_COUNT;j++){
+            const MwTrafficCar *other=street_cars+j;
+            if(i!=j&&other->active)target=street_limit(c,other->position[2],other->position[1],other->position[0],target);
+        }
+        for(unsigned j=0;j<MW_PATROL_TOTAL;j++){
+            const MwPursuitCar *cop=patrol.cars.actors+j;
+            if(cop->active)target=street_limit(c,cop->motion.x+road.origin[0],
+                cop->height+road.origin[1],cop->motion.z+road.origin[2],target);
+        }
         MwTrafficCar candidate=*c;MwTrafficWork work={0};
-        if(mw_traffic_step(&traffic_world,&candidate,dt,NULL,NULL,&work)<0)continue;
+        candidate.speed=fminf(target,c->speed+3*dt);
+        if(mw_traffic_step(&traffic_world,&candidate,dt,NULL,NULL,&work)!=1){c->active=false;continue;}
+        street_lane(&candidate);
+        street_wait[i]+=dt;
 #ifdef NFS_STREAMED_WORLD
         WorldCollisionContact wall;
         float a[3]={c->position[0],c->position[1]+.8f,c->position[2]},b[3]={candidate.position[0],candidate.position[1]+.8f,candidate.position[2]};
-        if(collision_world.ready&&world_collision_runtime_wall(&collision_world,a,b,0,&wall)!=0)continue;
+        if(collision_world.ready&&world_collision_runtime_wall(&collision_world,a,b,0,&wall)!=0){c->speed=0;continue;}
 #endif
+        if(candidate.speed>.5f)street_wait[i]=0;
         DriveState old={.x=c->position[2],.z=c->position[0]},next={.x=candidate.position[2],.z=candidate.position[0]};
         (void)wheel_motion_update(&traffic_rig,street_wheels+i,&old,&next);*c=candidate;
     }
@@ -1219,7 +1252,7 @@ static RockportCall update_audio(Screen screen, u32 down, const DriveState *car,
         /* Fold the four street cars into one stereo voice. The distance
            taper and pan law are native approximations, in world metres. */
         float right_x=cosf(car->heading), right_z=-sinf(car->heading);
-        for (unsigned i=0;i<4;i++) {
+        for (unsigned i=0;i<STREET_COUNT;i++) {
             const MwTrafficCar *actor=street_cars+i;
             if (!actor->active) continue;
             float dx=actor->position[2]-road.origin[0]-car->x;
@@ -1255,6 +1288,10 @@ static bool scripted_opening(void)
     MwCareerStage stage;
     return career_playing&&career.phase==MW_CAREER_RACING&&mw_career_stage(&career_pack,career.step,&stage)&&stage.flags!=0;
 }
+static MwPursuitProgress patrol_score;
+static bool patrol_scoring;
+static C3D_Tex police_texture;
+static bool police_ready;
 static C3D_Tex gauge_texture;
 static bool gauge_ready;
 static void draw_driving_hud(C3D_RenderTarget *display,float speed)
@@ -1278,6 +1315,30 @@ static void draw_driving_hud(C3D_RenderTarget *display,float speed)
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);C3D_AlphaTest(false,GPU_ALWAYS,0);
         C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
         C2D_DrawImageAt(image,306,146,0,NULL,1,1);C2D_Flush();
+    }
+    bool scripted=opening_actors.running&&opening_actors.pursuit.pursuit_active;
+    bool escaped=patrol.grace>5 && !strcmp(patrol.message,"PURSUIT EVADED");
+    if(police_ready&&(patrol_active()||scripted||escaped)){
+        const MwPursuitOwner *owner=&patrol.state.owner;
+        MwPoliceHud h={.scripted=scripted,.escaped=escaped,
+            .heat=(unsigned)fmaxf(1,scripted?pursuit_heat:patrol.heat),
+            .elapsed=(unsigned)patrol.elapsed,.arrest=patrol.state.busted_timer*.2f,
+            .cooldown=patrol.state.phase==MW_PATROL_COOLDOWN,
+            .remaining=(unsigned)ceilf(fmaxf(0,owner->cooldown_remaining)),
+            .scored=patrol_scoring,.bounty=patrol_scoring?(unsigned)fmaxf(0,(float)patrol_score.pending_normal+patrol_score.pending_cop):0};
+        h.escape=escaped?1:h.cooldown?1-owner->cooldown_remaining/fmaxf(1,owner->cooldown_required-7):
+            patrol.seen?0:owner->time_since_seen/7;
+        for(unsigned i=0;i<(scripted?MW_PURSUIT_COPS:MW_PATROL_TOTAL);i++){
+            const MwPursuitCar *unit=scripted?opening_actors.pursuit.actors+i:patrol.cars.actors+i;
+            if(unit->active){h.units++;if(!scripted&&i>=MW_PATROL_UNITS)h.roadblock=true;}
+        }
+        if(mw_ui_top_police(police_texture.data,police_texture.size,ui_assets,&h)){
+            C3D_TexFlush(&police_texture);
+            unsigned rows=scripted?16:56;
+            Tex3DS_SubTexture sub={.width=256,.height=rows,.top=1,.right=1,.bottom=1-rows/64.f};
+            C2D_Image image={.tex=&police_texture,.subtex=&sub};
+            C2D_DrawImageAt(image,72,5,0,NULL,1,1);C2D_Flush();
+        }
     }
     rockport_countdown_draw(display, &playable_race, race_clock_us);
 }
@@ -1498,6 +1559,9 @@ static bool initialize(void)
     snprintf(error,sizeof(error),"Cannot initialize bottom-screen presentation");
     if (!C2D_Init(16)) return false;
     ui_gpu_ready=true;
+    police_ready=C3D_TexInit(&police_texture,256,64,GPU_RGBA8);
+    if(!police_ready)return false;
+    C3D_TexSetFilter(&police_texture,GPU_NEAREST,GPU_NEAREST);
     gauge_ready=C3D_TexInit(&gauge_texture,128,128,GPU_RGBA8);
     if(!gauge_ready)return false;
     C3D_TexSetFilter(&gauge_texture,GPU_NEAREST,GPU_NEAREST);
@@ -1876,9 +1940,9 @@ static void render(Screen screen,const DriveState *car,float height,float rotati
             const MwPursuitCar *cop=patrol.cars.actors+i;
             if(cop->active)draw_actor(&police_visual,&cop->motion,cop->height,patrol.wheels+i,&view);
         }
-        /* One cached900-triangle source traffic mesh, shared by at most four
+        /* One cached900-triangle source traffic mesh, shared by at most eight
            actors. Cull before model/uniform work; no per-actor asset loads. */
-        for(unsigned i=0;i<4;i++){
+        for(unsigned i=0;i<STREET_COUNT;i++){
             const MwTrafficCar *actor=street_cars+i;if(!actor->active)continue;
             float x=actor->position[2]-road.origin[0],z=actor->position[0]-road.origin[2],y=actor->position[1]-road.origin[1];
             float dx=x-chase.eye[0],dz=z-chase.eye[2],fx=chase.target[0]-chase.eye[0],fz=chase.target[2]-chase.eye[2];
@@ -2828,6 +2892,25 @@ static void enter_near_destination(Screen *screen,DriveState *car)
 }
 #ifdef NFS_STREAMED_WORLD
 #include "mw_pursuit_runtime.inc"
+static void street_contact(const DriveState *before,DriveState *car,float *height,RoadPose *pose)
+{
+    if(!source_player_pose_ready)return;
+    for(unsigned i=0;i<STREET_COUNT;i++){
+        MwTrafficCar *c=street_cars+i;
+        if(!c->active)continue;
+        float x=c->position[2]-road.origin[0],z=c->position[0]-road.origin[2];
+        if(fabsf(x-car->x)>15||fabsf(z-car->z)>15)continue;
+        MwPursuitCar traffic={.active=true,.height=c->position[1]-road.origin[1],
+            .motion={.x=x,.z=z,.speed=c->speed,.heading=atan2f(c->forward[2],c->forward[0])}};
+        float correction_x,correction_z;
+        if(!mw_police_stop(before,car,*height,NULL,&traffic,&correction_x,&correction_z))continue;
+        if(mw_driving_app_correct_contact(source_player,correction_x,correction_z)){
+            (void)mw_driving_app_patrol_contact(source_player,-correction_x,-correction_z,
+                c->speed*c->forward[2],c->speed*c->forward[0],false);
+            (void)source_player_sync(car,height,pose);
+        }
+    }
+}
 #include "mw_patrol_runtime.inc"
 #endif
 static bool restore_race_base(void)
@@ -3561,7 +3644,7 @@ int main(void)
             (void)chase_step(&chase,&car,height,dt);
 #endif
         }
-        if(advance_drive)update_street_cars(&car,dt);
+        if(advance_drive)update_street_cars(&car,height,dt);
 #ifdef NFS_STREAMED_WORLD
         if(advance_drive&&opening_actors.running){
             StreamedDriveSurface surface={&collision_world,&road};
@@ -3681,6 +3764,7 @@ int main(void)
         }
         if(advance_drive&&stream_has_frame&&!stream_blocked&&collision_world.ready){
             if(career_playing&&!patrol_active())pursuit_runtime_motion(&saved_car,saved_height,&car,height);
+            street_contact(&saved_car,&car,&height,&pose);
             patrol_update(&screen,&saved_car,&car,&height,&pose,dt);
             if(screen==MENU)ui_changed=true;
         }
@@ -3961,6 +4045,7 @@ int main(void)
         if(frontend_texture_ready)C3D_TexDelete(&frontend_texture);
         rockport_countdown_close();
         if(frontend_logo_ready)C3D_TexDelete(&frontend_logo_texture);
+        if(police_ready)C3D_TexDelete(&police_texture);
         if(gauge_ready)C3D_TexDelete(&gauge_texture);
         if(ui_gpu_ready)C2D_Fini();
         C3D_Fini();

@@ -60,5 +60,17 @@ int main(void)
         assert(memcmp(before,after,128*128*4));
         memcpy(before,after,sizeof before);
     }
+    MwPoliceHud police={.units=2,.heat=1,.elapsed=38};
+    assert(!mw_ui_top_police(before,65535,NULL,&police));
+    assert(mw_ui_top_police(before,sizeof before,NULL,&police));
+    police.arrest=.8f;
+    assert(mw_ui_top_police(after,sizeof after,NULL,&police));
+    assert(memcmp(before,after,256*56*4));
+    police.cooldown=true;police.escape=.3f;police.remaining=14;
+    assert(mw_ui_top_police(before,sizeof before,NULL,&police));
+    assert(memcmp(before,after,256*56*4));
+    police.escape=1;police.escaped=true;police.remaining=0;
+    assert(mw_ui_top_police(after,sizeof after,NULL,&police));
+    assert(memcmp(before,after,256*56*4));
     puts("Race time rollover, rank changes, missing rank and free roam passed.");
 }

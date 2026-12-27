@@ -123,6 +123,14 @@ static void move(MwPatrolCars *s,unsigned i,const MwTrafficWorld *w,const float 
     if(s->chasing){
         chase_target(s,&car,height,p,player_height,&x,&z);
         float gap=hypotf(sqrtf(dist2(&car,p)),height-player_height);
+        /* Split the approach while both units have a direct path. Avoid
+           cutting corners by keeping the original trail target on bends. */
+        const MwPursuitCar *partner=s->actors+(1-i);
+        if(partner->active && gap<24 && x==p->x && z==p->z &&
+           fabsf(height-player_height)<2.1f && fabsf(partner->height-height)<2.1f){
+            float lane=(i?1.f:-1.f)*fminf(1.6f,gap*.22f);
+            x+=cosf(p->heading)*lane;z-=sinf(p->heading)*lane;
+        }
         wanted=clamp(fmaxf(p->speed,0)+11,0,60);
         float stopping=sqrtf(24*fmaxf(0,gap-4.5f)+p->speed*p->speed);
         wanted=fminf(wanted,stopping);

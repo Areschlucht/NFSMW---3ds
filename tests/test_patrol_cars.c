@@ -1,4 +1,5 @@
 #include "mw_police_contact.h"
+#include "rockport_street.h"
 #include "mw_patrol_cars.h"
 #include <assert.h>
 #include <math.h>
@@ -34,6 +35,25 @@ int main(int argc,char **argv)
     DriveState p={.x=grid.position[2]-origin[0],.z=grid.position[0]-origin[2],
         .heading=atan2f(grid.forward[2],grid.forward[0]),.speed=25};
     const float h=grid.position[1]-origin[1],dt=1.f/30;
+    MwTrafficCar streets[STREET_COUNT]={0};
+    unsigned spawned=0,replaced=0;
+    for(unsigned i=0;i<STREET_COUNT;i++){
+        if(street_spawn(&world,streets,i,&p,h,origin,0))spawned++;
+    }
+    assert(spawned>=4);
+    for(unsigned i=0;i<STREET_COUNT;i++){
+        streets[i].active=false;
+        for(unsigned j=1;j<=12;j++)if(street_spawn(&world,streets,i,&p,h,origin,j)){
+            assert(mw_traffic_step(&world,&streets[i],.05f,NULL,NULL,NULL)==1);
+            street_lane(&streets[i]);replaced++;break;
+        }
+    }
+    printf("Traffic: %u initial, %u replacements\n",spawned,replaced);
+    assert(replaced>=4);
+    MwTrafficCar straight={.forward={1,0,0}};
+    assert(street_limit(&straight,0,0,5,12)==0);
+    assert(street_limit(&straight,0,6,5,12)==12);
+    assert(street_limit(&straight,3,0,5,12)==12);
     MwPatrolCars state={0},before=state;
     assert(!mw_patrol_cars_step(&state,&world,origin,&p,h,NAN,true,true,drive,NULL));
     assert(!memcmp(&state,&before,sizeof state));
@@ -128,5 +148,14 @@ int main(int argc,char **argv)
     mw_police_resolve(cars,NULL,2,2,&parked,0);
     assert(fabsf(cars[0].motion.x)>=1.85f&&fabsf(cars[1].motion.x)>=1.85f);
     assert(cars[0].motion.x*cars[1].motion.x<0&&parked.x==0);
+    DriveState reverse={.z=5,.speed=-30},end=reverse;
+    MwPursuitCar rear={.active=true};
+    float push_x,push_z;
+    end.z=-5;
+    assert(mw_police_stop(&reverse,&end,0,NULL,&rear,&push_x,&push_z));
+    assert(end.z+push_z>=4.4f&&push_x==0);
+    assert(!mw_police_stop(&reverse,&end,6,NULL,&rear,&push_x,&push_z));
+    end.z=4.4f;
+    assert(!mw_police_stop(&end,&reverse,0,NULL,&rear,&push_x,&push_z));
     free(data);
 }

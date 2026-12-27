@@ -13,6 +13,10 @@ static void tick(MwPatrolState *s,const MwPursuitOwnerLevel *level,
 
 static void test_level(const MwPursuitOwnerLevel *level)
 {
+    MwPatrolState close={0};
+    assert(mw_patrol_begin(&close,level));
+    tick(&close,level,41,0,4.5f,true,false);
+    assert(close.phase==MW_PATROL_BUSTED);
     MwPatrolState s={0};
     assert(mw_patrol_begin(&s,level));
     assert(!mw_patrol_begin(&s,level));
@@ -96,9 +100,9 @@ static void test_rate(const MwPursuitOwnerLevel *level,unsigned fps)
     while(s.phase==MW_PATROL_CHASE){
         assert(mw_patrol_step(&s,level,dt,0,2,2,true,false));
         frames++;
-        assert(frames<=20*fps+1);
+        assert(frames<=5*fps+1);
     }
-    assert(s.phase==MW_PATROL_BUSTED&&frames>=20*fps);
+    assert(s.phase==MW_PATROL_BUSTED&&frames>=5*fps);
 }
 
 int main(int argc,char **argv)
@@ -123,7 +127,7 @@ int main(int argc,char **argv)
             test_level(&level);
             if(i==1)assert(mw_patrol_begin(&chase,&level));
             tick(&chase,&level,1,0,1,true,false);
-            assert(chase.owner.cooldown_required==level.cooldown_required&&chase.busted_timer==i*.03125f);
+            assert(chase.owner.cooldown_required==level.cooldown_required&&chase.busted_timer==i*.125f);
         }
         printf("%u free-roam pursuit profiles and in-chase escalation passed.\n",pack.free_count);
     }

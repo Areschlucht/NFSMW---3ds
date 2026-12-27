@@ -113,6 +113,7 @@ bool mw_driving_app_terrain(const MwDrivingApp *,MwDrivingTerrainView *);
    No lazy world construction or I/O; rejects during app advance/trial and
    stale collision activation, preserving actual_hit on any failure. */
 bool mw_driving_app_take_impact(MwDrivingApp *, MwImpactContact *);
+bool mw_driving_app_correct_contact(MwDrivingApp *,float dx,float dz);
 bool mw_driving_app_patrol_contact(MwDrivingApp *,float dx,float dz,float obstacle_x,float obstacle_z,bool yielded);
 bool mw_driving_app_pursuit_ray(void *,const float from_native[4],
     const float to_native[4],unsigned mode,bool *actual_hit);

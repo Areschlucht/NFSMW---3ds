@@ -70,7 +70,8 @@ bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
     bool arrested;
     if(!mw_pursuit_owner_bust_increment(owner->busted,owner->perp_in_sight,
           owner->bailed,true,0,false,dt,speed_mps,threshold,nearest_2d,&increment)||
-       !mw_pursuit_owner_busted_timer(&next.busted_timer,increment)||
+       !mw_pursuit_owner_busted_timer(&next.busted_timer,
+           increment>0 && seen && nearest_2d<4.9f ? increment*4 : increment)||
        !mw_pursuit_owner_admit_bust(owner,next.busted_timer,&arrested))return false;
     if(arrested)next.phase=MW_PATROL_BUSTED;
     else if(commands.notify_player_evaded)next.phase=MW_PATROL_ESCAPED;
