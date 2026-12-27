@@ -37,6 +37,21 @@ int main(int argc,char **argv){
     assert(!mw_pursuit_sight_step(&sight,&view,.25f,actual_ray,NULL)&&!memcmp(&sight,&previous,sizeof(sight))); /* Failed world query cannot produce fake escape time. */
     world_ready=true;view.pursuit_meter_can_show_busted=false;calls=world_calls;
     assert(mw_pursuit_sight_can_see(&sight,&view,actual_ray,NULL,&visible)&&!visible&&world_calls==calls);
+    /* Staggered dispatch and uneven frame times must retain each car's
+       fractional sample time. Cooldown suppresses rays until the latch opens. */
+    MwPursuitSight first,late;
+    mw_pursuit_sight_start(&first);mw_pursuit_sight_start(&late);
+    for(unsigned i=0;i<3;i++)
+        assert(mw_pursuit_sight_step(&first,&view,.1f,actual_ray,NULL));
+    assert(world_calls==calls&&first.time_since_seen>0);
+    view.pursuit_meter_can_show_busted=true;
+    for(unsigned i=0;i<2;i++){
+        assert(mw_pursuit_sight_step(&first,&view,.1f,actual_ray,NULL));
+        assert(mw_pursuit_sight_step(&late,&view,.1f,actual_ray,NULL));
+    }
+    assert(world_calls==calls+1&&first.time_since_seen==-.25f&&late.time_since_seen>0);
+    assert(mw_pursuit_sight_step(&late,&view,.1f,actual_ray,NULL));
+    assert(world_calls==calls+2&&late.time_since_seen==-.25f);
     view.target_active=false;assert(mw_pursuit_sight_step(&sight,&view,.1f,actual_ray,NULL)&&sight.refresh_timer==.25f&&sight.time_since_seen==.25f);
     /* Actual owner observations are fixtures. A large distance alone never
        supplies visibility or starts the lost-sight clock in this consumer. */

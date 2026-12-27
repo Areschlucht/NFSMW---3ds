@@ -353,8 +353,8 @@ static struct {
     MwPatrolState state;
     WheelMotion wheels[MW_PATROL_TOTAL];
     MwPursuitSight sight[MW_PATROL_TOTAL];
-    bool visible[MW_PATROL_TOTAL],sampled[MW_PATROL_TOTAL],load_failed;
-    float heat,elapsed,sample,grace,nearest,traffic_window;
+    bool visible[MW_PATROL_TOTAL],load_failed;
+    float heat,elapsed,grace,nearest,traffic_window;
     bool seen,hit_cop,hit_block,closing;
     char message[64];
 } patrol;

@@ -5,37 +5,40 @@
 static uint64_t patrol_run;
 
 static bool patrol_observe(const DriveState *player,float height,const MwPursuitOwnerLevel *level,
-                           float *nearest,float *arrest,bool *seen)
+                           float *nearest,float *arrest,bool *seen,float dt)
 {
     *nearest=*arrest=100000;*seen=false;
+    const bool attached=patrol_active();
+    bool can_show=true;
+    if(attached&&!mw_pursuit_owner_can_show_busted(&patrol.state.owner,&can_show))return false;
+    /* Publish a complete observation only after all streamed rays succeed. */
+    MwPursuitSight next[MW_PATROL_TOTAL];
+    bool visible[MW_PATROL_TOTAL]={0};
+    memcpy(next,patrol.sight,sizeof(next));
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
         const MwPursuitCar *cop=patrol.cars.actors+i;
         if(!cop->active)continue;
         float dx=cop->motion.x-player->x,dz=cop->motion.z-player->z,dy=cop->height-height;
         float horizontal=hypotf(dx,dz),distance=hypotf(horizontal,dy);
         *nearest=fminf(*nearest,distance);
-        if(distance>fmaxf(level->outer_distance,150)){
-            patrol.visible[i]=patrol.sampled[i]=false;continue;
-        }
-        if(patrol.sample<=0||!patrol.sampled[i]){
-            MwPursuitSightObservation observation={
-                .target_exists=true,.target_active=true,.has_perp=true,.has_level=true,
-                .attached_pursuit=patrol_active(),.pursuit_meter_can_show_busted=true,
-                .source_vision_near=level->vision_near,.source_vision_far=level->outer_distance,
-                .actual_cop_position={cop->motion.z+road.origin[2],cop->height+road.origin[1],cop->motion.x+road.origin[0]},
-                .actual_cop_forward={cosf(cop->motion.heading),0,sinf(cop->motion.heading)},
-                .actual_target_position={player->z+road.origin[2],height+road.origin[1],player->x+road.origin[0]}
-            };
-            if(!mw_pursuit_sight_can_see(&patrol.sight[i],&observation,mw_driving_app_pursuit_ray,
-                                         source_player,&patrol.visible[i]))return false;
-            patrol.sampled[i]=true;
-        }
-        if(patrol.visible[i]){
+        MwPursuitSightObservation observation={
+            .target_exists=true,.target_active=true,.has_perp=true,.has_level=true,
+            .attached_pursuit=attached,.pursuit_meter_can_show_busted=can_show,
+            .source_vision_near=level->vision_near,.source_vision_far=level->outer_distance,
+            .actual_cop_position={cop->motion.z+road.origin[2],cop->height+road.origin[1],cop->motion.x+road.origin[0]},
+            .actual_cop_forward={cosf(cop->motion.heading),0,sinf(cop->motion.heading)},
+            .actual_target_position={player->z+road.origin[2],height+road.origin[1],player->x+road.origin[0]}
+        };
+        if(!mw_pursuit_sight_step(next+i,&observation,dt,mw_driving_app_pursuit_ray,
+                                  source_player))return false;
+        visible[i]=can_show&&next[i].time_since_seen<0;
+        if(visible[i]){
             *seen=true;
             if(fabsf(dy)<1.5f)*arrest=fminf(*arrest,horizontal);
         }
     }
-    if(patrol.sample<=0)patrol.sample=.25f;
+    memcpy(patrol.sight,next,sizeof(next));
+    memcpy(patrol.visible,visible,sizeof(visible));
     return true;
 }
 
@@ -69,7 +72,7 @@ static void patrol_finish(Screen *screen,bool escaped)
     memset(patrol.damaged_generation,0,sizeof(patrol.damaged_generation));
     patrol.damaged=patrol.taken_out=0;
     mw_patrol_reset(&patrol.state);
-    patrol.heat=1;patrol.elapsed=0;patrol.sample=0;
+    patrol.heat=1;patrol.elapsed=0;
 }
 
 typedef struct {
@@ -122,11 +125,10 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
         const MwPursuitCar *cop=patrol.cars.actors+i;
         if(!cop->active||!previous[i].active){
-            mw_pursuit_sight_start(patrol.sight+i);patrol.visible[i]=patrol.sampled[i]=false;wheel_motion_reset(patrol.wheels+i);
+            mw_pursuit_sight_start(patrol.sight+i);patrol.visible[i]=false;wheel_motion_reset(patrol.wheels+i);
         }else if(i<MW_PATROL_UNITS)
             (void)wheel_motion_update(&police_visual.rig,patrol.wheels+i,&previous[i].motion,&cop->motion);
     }
-    patrol.sample-=dt;
     bool damaged=false,cleared=false;
     int hit=mw_patrol_cars_hit(&patrol.cars,before,car,*height);
     if(hit>=0){
@@ -160,7 +162,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     mw_police_resolve_traffic(patrol.cars.actors,NULL,MW_PATROL_UNITS,MW_PATROL_TOTAL,car,*height,traffic,count);
     /* Measure after impulse and separation. Removed blocks cannot arrest. */
     float nearest,arrest;bool seen;
-    if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
+    if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen,dt))return;
     patrol.closing=false;
     for(unsigned i=0;i<MW_PATROL_UNITS;i++){
         const MwPursuitCar *cop=&patrol.cars.actors[i];
