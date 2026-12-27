@@ -121,7 +121,9 @@ class Original(OriginalContactReference):
         u.mem_write(self.OWNER+0x9c,word(0x60009000));u.mem_write(0x60009018,word(0x60009100));u.mem_write(0x6000d004,word(0x6000d100));u.mem_write(0x6000d130,struct.pack('>h2xI',0,0x6000f080))
         u.mem_write(0x804358c4,word(0x6000e000));u.mem_write(0x6000e004,word(0x6000e100));u.mem_write(0x6000e1d0,struct.pack('>h2xI',0,0x6000f090))
         u.reg_write(r.UC_PPC_REG_28,self.OWNER)
-        for reg,value in ((29,dt),(25,threshold),(27,distance)):self.putfloating(reg,value)
+        # 80034F8C overwrites f25 with f13 * f0. Supply the already converted
+        # speed threshold as an identity product, independent of prior cases.
+        for reg,value in ((29,dt),(13,threshold),(0,1.0),(27,distance)):self.putfloating(reg,value)
         self.call(0x80034f88,0x800351a0);return struct.unpack('>f',u.mem_read(self.OWNER+0x10c,4))[0]
     def admit_bust(self,s,timer):
         self.mode='admit';self.write(s);u=self.u;u.mem_write(self.OWNER+0x108,real(timer));u.reg_write(self.reg.UC_PPC_REG_28,self.OWNER)
@@ -166,7 +168,7 @@ def verify(dol,output,cases,pack_path=None):
                 assert level.key==expected_key and heat_index.value==int(heat) and queries==[(0x2283ecaf if race and not pursuit_race else 0xd4b0cc11,int(heat)-1)],(i,'selector',queries)
             dt=f32(rng.choice([1/60,.1,1]));speed=f32(rng.uniform(0,40));threshold=f32(rng.uniform(0,10));distance=f32(rng.choice([0,14.99,15,15.01,89.99,90,90.01,1000]));body=bool(i&1);invulnerability=i%3;moment=bool(i&2);busted=bool(i&4);sight=bool(i&8);bailed=bool(i&16)
             expected_increment=ref.bust_increment(busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance);increment=C.c_float()
-            assert lib.mw_pursuit_owner_bust_increment(busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance,C.byref(increment)) and real(increment.value)==real(expected_increment),(i,'bust increment')
+            assert lib.mw_pursuit_owner_bust_increment(busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance,C.byref(increment)) and real(increment.value)==real(expected_increment),(i,'bust increment',busted,sight,bailed,body,invulnerability,moment,dt,speed,threshold,distance,increment.value,expected_increment)
             timer=f32(rng.choice([0,5,5.000001,10]));expected_admit=ref.admit_bust(s,timer);actual=State.from_buffer_copy(bytes(s));admitted=C.c_bool()
             assert lib.mw_pursuit_owner_admit_bust(C.byref(actual),timer,C.byref(admitted)) and bytes(actual)==bytes(expected_admit) and admitted.value==(not s.busted and expected_admit.busted),(i,'bust admission')
             timer=f32(rng.uniform(-1,10));increment=f32(rng.uniform(-1,1));expected_timer=ref.busted_timer(timer,increment);value=C.c_float(timer)
