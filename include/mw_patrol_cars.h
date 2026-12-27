@@ -13,7 +13,10 @@ typedef struct {
     float block_wait,block_age;
     float trail[MW_PATROL_TRAIL][3];
     unsigned head,count;
-    bool chasing;
+    bool chasing,searching,hold_dispatch;
+    DriveState last_seen;
+    float last_height,spawn_interval,dispatch_wait;
+    uint32_t engaged_mask,departed;
 } MwPatrolCars;
 
 /* Zero-initialize on free roam entry or teleport. Positions and heights in

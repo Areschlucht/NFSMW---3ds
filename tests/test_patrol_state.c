@@ -134,6 +134,14 @@ static void test_roster(MwPursuitOwnerLevel level)
     s.owner.time_since_seen=4;
     assert(mw_patrol_step_roster(&s,&level,.125f,0,cops,2,target,false));
     assert(s.owner.time_since_seen==-.25f&&s.owner.status==1);
+    assert(s.owner.backup_timer==12);
+    MwPatrolState backup=s;
+    MwPursuitOwnerLevel normal=level;
+    normal.num_required_to_evade=5;
+    for(unsigned i=0;i<96;i++)
+        assert(mw_patrol_step_roster(&backup,&normal,.125f,30,cops,2,target,false));
+    assert(backup.owner.status==0&&backup.owner.backup_timer==0);
+    assert(backup.engagement.num_required_to_evade==5);
     assert(s.engagement.fully_engaged==1&&s.engagement.within_engagement_mask==3);
     assert(fabsf(s.engagement.nearest_3d-6)<.001f&&fabsf(s.engagement.nearest_2d-9)<.001f);
     assert(!memcmp(s.owner.last_known_position,target,sizeof(target)));
@@ -147,7 +155,7 @@ static void test_roster(MwPursuitOwnerLevel level)
     assert(!memcmp(&saved,&s,sizeof(s)));
     for(unsigned i=0;i<60;i++)
         assert(mw_patrol_step_roster(&s,&level,.125f,0,NULL,0,target,false));
-    assert(s.phase==MW_PATROL_COOLDOWN);
+    assert(s.phase==MW_PATROL_COOLDOWN&&s.owner.backup_timer==0);
 }
 
 int main(int argc,char **argv)

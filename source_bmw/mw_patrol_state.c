@@ -48,6 +48,16 @@ static bool step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
     MwPursuitOwner *owner=&next.owner;
     owner->mode_timer+=dt;
     if(target){
+        /* Count down an existing call before observing this frame. A new
+           call gets its full source duration. Cooldown cancels it in the tail. */
+        if(owner->status==1){
+            owner->backup_timer=fmaxf(0,owner->backup_timer-dt);
+            if(owner->backup_timer==0){
+                owner->status=0;
+                next.engagement.fully_engaged_evaded=0;
+                next.engagement.num_required_to_evade=level->num_required_to_evade;
+            }
+        }
         if(!mw_pursuit_owner_observe_cops(owner,&next.engagement,cops,count,target,true,
              level->engagement_range,level->backup_seconds,dt))return false;
         nearest_3d=next.engagement.nearest_3d;

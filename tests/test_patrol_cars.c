@@ -54,6 +54,31 @@ int main(int argc,char **argv)
     assert(street_limit(&straight,0,0,5,12)==0);
     assert(street_limit(&straight,0,6,5,12)==12);
     assert(street_limit(&straight,3,0,5,12)==12);
+    /* Holding deployment blocks patrols and roadblocks together. */
+    MwPatrolCars dispatch={.hold_dispatch=true,.spawn_interval=2};
+    assert(mw_patrol_cars_step(&dispatch,&world,origin,&p,h,dt,true,true,drive,NULL));
+    for(unsigned i=0;i<MW_PATROL_TOTAL;i++)assert(!dispatch.actors[i].active);
+    dispatch.hold_dispatch=false;
+    assert(mw_patrol_cars_step(&dispatch,&world,origin,&p,h,dt,true,false,drive,NULL));
+    assert(dispatch.actors[0].active&&!dispatch.actors[1].active);
+    assert(dispatch.dispatch_wait==2);
+    dispatch.engaged_mask=1;
+    dispatch.actors[0].motion.x=p.x+220;
+    assert(mw_patrol_cars_step(&dispatch,&world,origin,&p,h,dt,true,false,drive,NULL));
+    assert(dispatch.departed==1&&!dispatch.engaged_mask);
+    assert(mw_patrol_cars_step(&dispatch,&world,origin,&p,h,dt,true,false,drive,NULL));
+    assert(dispatch.departed==0);
+    /* Opposite unseen turns must produce identical steering and trail. */
+    MwPatrolCars search={.chasing=true,.searching=true,.last_seen=p,.last_height=h};
+    search.actors[0]=(MwPursuitCar){.active=true,.height=h,.motion={.x=p.x,.z=p.z-20}};
+    MwPatrolCars mirror=search;
+    DriveState left=p,right=p;
+    left.x-=30;right.x+=30;
+    DriveInput a={0},b={0};
+    assert(mw_patrol_cars_step(&search,&world,origin,&left,h,dt,true,true,observe,&a));
+    assert(mw_patrol_cars_step(&mirror,&world,origin,&right,h,dt,true,true,observe,&b));
+    assert(!search.count&&!mirror.count&&a.steering==b.steering&&a.throttle==b.throttle);
+    assert(!search.actors[1].active&&!mirror.actors[1].active);
     MwPatrolCars state={0},before=state;
     assert(!mw_patrol_cars_step(&state,&world,origin,&p,h,NAN,true,true,drive,NULL));
     assert(!memcmp(&state,&before,sizeof state));

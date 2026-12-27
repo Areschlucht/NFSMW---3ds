@@ -109,6 +109,11 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     MwPursuitOwnerLevel level;unsigned index;
     if(!mw_pursuit_owner_select(&heat_profiles,heat_profiles.escalation_key,patrol.heat,false,false,&level,&index))return;
     bool chasing=patrol.state.phase==MW_PATROL_CHASE;
+    if(patrol.state.level_key!=level.key)patrol.cars.engaged_mask=0;
+    patrol.cars.searching=chasing&&!patrol.seen;
+    patrol.cars.hold_dispatch=patrol.state.phase==MW_PATROL_COOLDOWN||
+        (chasing&&patrol.state.owner.status==1&&patrol.state.owner.backup_timer>0);
+    patrol.cars.spawn_interval=level.spawn_interval;
     PatrolRoad scene={.surface={&collision_world,&road}};
     MwPursuitCar *traffic=scene.traffic;
     for(unsigned i=0;i<STREET_COUNT;i++)
@@ -212,7 +217,10 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
         }
     }
     const float target[]={car->z+road.origin[2],*height+road.origin[1],car->x+road.origin[0]};
+    if(chasing&&patrol.state.level_key==level.key)
+        patrol.state.engagement.fully_engaged_evaded+=patrol.cars.departed;
     if(!mw_patrol_step_roster(&patrol.state,&level,dt,speed,roster,MW_PATROL_TOTAL,target,false))return;
+    patrol.cars.engaged_mask|=patrol.state.engagement.within_engagement_mask;
     patrol.nearest=patrol.state.engagement.nearest_3d;
     patrol.elapsed+=dt;
     if(patrol_scoring){

@@ -179,9 +179,18 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
             s->retry[i]=25; /* Avoid dispatching new patrols during escape. */
         }
     }
+    s->departed=0;
+    s->dispatch_wait=fmaxf(0,s->dispatch_wait-dt);
+    /* Keep distance-based retirement relative to the real player, but
+       never feed unseen turns, heading or speed into patrol steering. */
+    if(!s->searching||!s->chasing){
+        s->last_seen=*p;s->last_height=h;
+    }
+    DriveState target=s->last_seen;
+    if(s->searching)target.speed=target.lateral_speed=0;
     s->chasing=chasing;
     if(!chasing)s->count=0;
-    else{
+    else if(!s->searching){
         float dx=p->x-s->trail[s->head][0],dz=p->z-s->trail[s->head][1];
         if(!s->count||dx*dx+dz*dz>25){
             s->head=(s->head+1)%MW_PATROL_TRAIL;
@@ -193,10 +202,16 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
         MwPursuitCar *a=s->actors+i;
         s->retry[i]=fmaxf(0,s->retry[i]-dt);
         if(a->active&&dist2(&a->motion,p)>215*215){
-            a->active=false;s->retry[i]=fmaxf(s->retry[i],chasing?10:1);
+            if(chasing&&(s->engaged_mask&(1u<<i)))s->departed++;
+            s->engaged_mask&=~(1u<<i);
+            a->active=false;
+            s->retry[i]=fmaxf(s->retry[i],chasing?s->spawn_interval:1);
         }
-        if(!a->active&&!s->retry[i]&&!dispatch(s,i,w,o,p,h,drive,ctx))s->retry[i]=2;
-        if(a->active)move(s,i,w,o,p,h,dt,drive,ctx);
+        if(!a->active&&!s->retry[i]&&!s->hold_dispatch&&!s->searching&&!s->dispatch_wait){
+            if(!dispatch(s,i,w,o,p,h,drive,ctx))s->retry[i]=2;
+            else if(chasing)s->dispatch_wait=s->spawn_interval;
+        }
+        if(a->active)move(s,i,w,o,&target,s->last_height,dt,drive,ctx);
     }
     bool present=false;
     for(unsigned i=MW_PATROL_UNITS;i<MW_PATROL_TOTAL;i++){
@@ -208,7 +223,7 @@ bool mw_patrol_cars_step(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3
     }
     s->block_age+=dt;
     s->block_wait=fmaxf(0,s->block_wait-dt);
-    if(chasing&&allow_roadblock&&!present&&!s->block_wait&&p->speed>8)
+    if(chasing&&!s->searching&&!s->hold_dispatch&&allow_roadblock&&!present&&!s->block_wait&&p->speed>8)
         s->block_wait=block(s,w,o,p,h,drive,ctx)?18:2;
     mw_police_resolve(s->actors,prior,MW_PATROL_UNITS,MW_PATROL_TOTAL,NULL,0);
     return true;
