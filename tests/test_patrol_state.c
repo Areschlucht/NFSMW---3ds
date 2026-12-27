@@ -13,6 +13,14 @@ static void tick(MwPatrolState *s,const MwPursuitOwnerLevel *level,
 
 static void test_level(const MwPursuitOwnerLevel *level)
 {
+    MwPursuitStartObservation incident={.has_perp=true,.actual_heat=1,
+        .actual_world_seconds=1,.actual_last_traffic_hit_seconds=.125f};
+    bool start;
+    assert(mw_pursuit_check_start(&incident,&start)&&!start);
+    incident.actual_target_visible=true;
+    assert(mw_pursuit_check_start(&incident,&start)&&start);
+    incident.actual_world_seconds=1.125f;
+    assert(mw_pursuit_check_start(&incident,&start)&&!start);
     MwPatrolState close={0};
     assert(mw_patrol_begin(&close,level));
     tick(&close,level,41,0,4.5f,true,false);

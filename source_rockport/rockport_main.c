@@ -354,7 +354,7 @@ static struct {
     WheelMotion wheels[MW_PATROL_TOTAL];
     MwPursuitSight sight[MW_PATROL_TOTAL];
     bool visible[MW_PATROL_TOTAL],sampled[MW_PATROL_TOTAL],load_failed;
-    float heat,elapsed,sample,grace,nearest;
+    float heat,elapsed,sample,grace,nearest,traffic_window;
     bool seen,hit_cop,hit_block,closing;
     char message[64];
 } patrol;
@@ -962,6 +962,37 @@ static void spawn_street_cars(const DriveState *player,float height)
     for(unsigned i=0;i<STREET_COUNT;i++)
         (void)street_spawn(&traffic_world,street_cars,i,player,height,road.origin,0);
 }
+static MwPursuitCar street_body(const MwTrafficCar *c)
+{
+    return (MwPursuitCar){.active=c->active,.height=c->position[1]-road.origin[1],
+        .motion={.x=c->position[2]-road.origin[0],.z=c->position[0]-road.origin[2],
+                 .speed=c->speed,.heading=atan2f(c->forward[2],c->forward[0])}};
+}
+
+/* Reject the route step as a unit so the lane cursor stays with the mesh.
+   Cars processed later yield to earlier accepted steps at intersections. */
+static bool street_blocked(const MwTrafficCar *old,const MwTrafficCar *next,
+                           const DriveState *player,float height)
+{
+    MwPursuitCar body=street_body(next),target={.active=true,.height=height,.motion=*player};
+    DriveState start=street_body(old).motion;
+    float x,z;
+    if(mw_police_stop(&start,&body.motion,body.height,NULL,&target,&x,&z))return true;
+    for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
+        const MwPursuitCar *cop=patrol.cars.actors+i;
+        if(cop->active&&mw_police_stop(&start,&body.motion,body.height,NULL,cop,&x,&z))return true;
+    }
+    for(unsigned i=0;i<STREET_COUNT;i++){
+        const MwTrafficCar *other=street_cars+i;
+        if(other==old||!other->active)continue;
+        if(fabsf(next->position[0]-other->position[0])>5&&
+           fabsf(old->position[0]-other->position[0])>5&&
+           (next->position[0]-other->position[0])*(old->position[0]-other->position[0])>0)continue;
+        target=street_body(other);
+        if(mw_police_stop(&start,&body.motion,body.height,NULL,&target,&x,&z))return true;
+    }
+    return false;
+}
 static void update_street_cars(const DriveState *player,float height,float seconds)
 {
     if(!traffic_world.data||!traffic_body.loaded)return;
@@ -1008,6 +1039,7 @@ static void update_street_cars(const DriveState *player,float height,float secon
         float a[3]={c->position[0],c->position[1]+.8f,c->position[2]},b[3]={candidate.position[0],candidate.position[1]+.8f,candidate.position[2]};
         if(collision_world.ready&&world_collision_runtime_wall(&collision_world,a,b,0,&wall)!=0){c->speed=0;continue;}
 #endif
+        if(street_blocked(c,&candidate,player,height)){c->speed=0;continue;}
         if(candidate.speed>.5f)street_wait[i]=0;
         DriveState old={.x=c->position[2],.z=c->position[0]},next={.x=candidate.position[2],.z=candidate.position[0]};
         (void)wheel_motion_update(&traffic_rig,street_wheels+i,&old,&next);*c=candidate;
@@ -2899,24 +2931,33 @@ static void enter_near_destination(Screen *screen,DriveState *car)
 }
 #ifdef NFS_STREAMED_WORLD
 #include "mw_pursuit_runtime.inc"
-static void street_contact(const DriveState *before,DriveState *car,float *height,RoadPose *pose)
+static bool street_contact(const DriveState *before,DriveState *car,float *height,RoadPose *pose)
 {
-    if(!source_player_pose_ready)return;
+    if(!source_player_pose_ready)return false;
+    bool struck=false;
     for(unsigned i=0;i<STREET_COUNT;i++){
         MwTrafficCar *c=street_cars+i;
         if(!c->active)continue;
         float x=c->position[2]-road.origin[0],z=c->position[0]-road.origin[2];
         if(fabsf(x-car->x)>15||fabsf(z-car->z)>15)continue;
-        MwPursuitCar traffic={.active=true,.height=c->position[1]-road.origin[1],
-            .motion={.x=x,.z=z,.speed=c->speed,.heading=atan2f(c->forward[2],c->forward[0])}};
+        MwPursuitCar traffic=street_body(c);
         float correction_x,correction_z;
         if(!mw_police_stop(before,car,*height,NULL,&traffic,&correction_x,&correction_z))continue;
         if(mw_driving_app_correct_contact(source_player,correction_x,correction_z)){
+            /* The correction points away from the traffic car. Exclude
+               stationary overlaps and traffic striking a parked player. */
+            float f=sinf(car->heading),cdir=cosf(car->heading);
+            float vx=car->speed*f+car->lateral_speed*cdir;
+            float vz=car->speed*cdir-car->lateral_speed*f;
+            float push=vx*correction_x+vz*correction_z;
+            float other=c->speed*(c->forward[2]*correction_x+c->forward[0]*correction_z);
+            if(push<0&&push<other)struck=true;
             (void)mw_driving_app_patrol_contact(source_player,-correction_x,-correction_z,
                 c->speed*c->forward[2],c->speed*c->forward[0],false);
             (void)source_player_sync(car,height,pose);
         }
     }
+    return struck;
 }
 #include "mw_patrol_runtime.inc"
 #endif
@@ -3771,8 +3812,8 @@ int main(void)
         }
         if(advance_drive&&stream_has_frame&&!stream_blocked&&collision_world.ready){
             if(career_playing&&!patrol_active())pursuit_runtime_motion(&saved_car,saved_height,&car,height);
-            street_contact(&saved_car,&car,&height,&pose);
-            patrol_update(&screen,&saved_car,&car,&height,&pose,dt);
+            bool traffic_hit=street_contact(&saved_car,&car,&height,&pose);
+            patrol_update(&screen,&saved_car,&car,&height,&pose,dt,traffic_hit);
             if(screen==MENU)ui_changed=true;
         }
 #endif

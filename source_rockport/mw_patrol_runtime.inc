@@ -14,7 +14,9 @@ static bool patrol_observe(const DriveState *player,float height,const MwPursuit
         float dx=cop->motion.x-player->x,dz=cop->motion.z-player->z,dy=cop->height-height;
         float horizontal=hypotf(dx,dz),distance=hypotf(horizontal,dy);
         *nearest=fminf(*nearest,distance);
-        if(distance>fmaxf(level->outer_distance,150))continue;
+        if(distance>fmaxf(level->outer_distance,150)){
+            patrol.visible[i]=patrol.sampled[i]=false;continue;
+        }
         if(patrol.sample<=0||!patrol.sampled[i]){
             MwPursuitSightObservation observation={
                 .target_exists=true,.target_active=true,.has_perp=true,.has_level=true,
@@ -70,8 +72,9 @@ static void patrol_finish(Screen *screen,bool escaped)
 }
 
 static void patrol_update(Screen *screen,const DriveState *before,DriveState *car,float *height,
-                          RoadPose *pose,float dt)
+                          RoadPose *pose,float dt,bool traffic_hit)
 {
+    patrol.traffic_window=fmaxf(0,patrol.traffic_window-dt);
     if(*screen!=DRIVE||race_active()||profile_racing||opening_actors.running||
        !source_player||!traffic_world.data||!heat_profiles.data)return;
     if(patrol.grace>0){
@@ -79,6 +82,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
         if(!patrol.grace)patrol.message[0]=0;
         return;
     }
+    if(traffic_hit)patrol.traffic_window=1;
     if(!police_visual.mesh.loaded){
         if(patrol.load_failed)return;
         C3D_FrameSync();
@@ -98,24 +102,11 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
         const MwPursuitCar *cop=patrol.cars.actors+i;
         if(!cop->active||!previous[i].active){
-            mw_pursuit_sight_start(patrol.sight+i);patrol.sampled[i]=false;wheel_motion_reset(patrol.wheels+i);
+            mw_pursuit_sight_start(patrol.sight+i);patrol.visible[i]=patrol.sampled[i]=false;wheel_motion_reset(patrol.wheels+i);
         }else if(i<MW_PATROL_UNITS)
             (void)wheel_motion_update(&police_visual.rig,patrol.wheels+i,&previous[i].motion,&cop->motion);
     }
     patrol.sample-=dt;
-    float nearest,arrest;bool seen;
-    if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
-    patrol.closing=false;
-    for(unsigned i=0;i<MW_PATROL_UNITS;i++){
-        const MwPursuitCar *cop=&patrol.cars.actors[i];
-        if(!cop->active || !previous[i].active || !patrol.visible[i])continue;
-        float old=hypotf(previous[i].motion.x-before->x,previous[i].motion.z-before->z);
-        float now=hypotf(cop->motion.x-car->x,cop->motion.z-car->z);
-        if(now<old)patrol.closing=true;
-    }
-    patrol.nearest=nearest;
-    patrol.seen=seen;
-    float speed=hypotf(car->speed,car->lateral_speed);
     bool damaged=false,cleared=false;
     int hit=mw_patrol_cars_hit(&patrol.cars,before,car,*height);
     if(hit>=0){
@@ -136,10 +127,6 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
         cleared=damaged && hit>=MW_PATROL_UNITS && car->speed>=18 &&
             mw_patrol_cars_impact(&patrol.cars,hit,closing);
         bool changed=mw_driving_app_patrol_contact(source_player,dx,dz,vx,vz,cleared);
-        if(!cleared){
-            seen=true;
-            arrest=fminf(arrest,hypotf(dx,dz));
-        }
         if(changed)(void)source_player_sync(car,height,pose);
     }
     for(unsigned i=0;i<MW_PATROL_TOTAL;i++){
@@ -148,13 +135,35 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
            mw_driving_app_correct_contact(source_player,x,z))
             (void)source_player_sync(car,height,pose);
     }
-    patrol.seen=seen;
     /* Resolve all moving units after the native player impulse, even if
        only the closest contact supplied this tick's impact event. */
     mw_police_resolve(patrol.cars.actors,NULL,MW_PATROL_UNITS,MW_PATROL_TOTAL,car,*height);
+    /* Measure after impulse and separation. Removed blocks cannot arrest. */
+    float nearest,arrest;bool seen;
+    if(!patrol_observe(car,*height,&level,&nearest,&arrest,&seen))return;
+    patrol.closing=false;
+    for(unsigned i=0;i<MW_PATROL_UNITS;i++){
+        const MwPursuitCar *cop=&patrol.cars.actors[i];
+        if(!cop->active || !previous[i].active || !patrol.visible[i])continue;
+        float old=hypotf(previous[i].motion.x-before->x,previous[i].motion.z-before->z);
+        float now=hypotf(cop->motion.x-car->x,cop->motion.z-car->z);
+        if(now<old)patrol.closing=true;
+    }
+    patrol.nearest=nearest;
+    float speed=hypotf(car->speed,car->lateral_speed);
+    if(hit>=0&&!cleared&&patrol.cars.actors[hit].active){
+        const MwPursuitCar *unit=patrol.cars.actors+hit;
+        if(fabsf(unit->height-*height)<1.5f){
+            seen=true;
+            arrest=fminf(arrest,hypotf(unit->motion.x-car->x,unit->motion.z-car->z));
+        }
+    }
+    patrol.seen=seen;
     if(!patrol_active()){
         bool start=false;
         MwPursuitStartObservation trigger={.has_perp=true,.actual_target_visible=seen,
+            /* Relative clock preserves the source's strict one-second window. */
+            .actual_world_seconds=1,.actual_last_traffic_hit_seconds=patrol.traffic_window,
             .actual_heat=patrol.heat,.actual_speed_mps=speed};
         if(!mw_pursuit_check_start(&trigger,&start)||(!start&&hit<0))return;
         if(!mw_patrol_begin(&patrol.state,&level))return;

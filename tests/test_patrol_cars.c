@@ -158,5 +158,13 @@ int main(int argc,char **argv)
     assert(!mw_police_stop(&reverse,&end,6,NULL,&rear,&push_x,&push_z));
     end.z=4.4f;
     assert(!mw_police_stop(&end,&reverse,0,NULL,&rear,&push_x,&push_z));
+    /* Cross traffic must yield before its lane cursor advances through a
+       parked car, but can leave contact or travel on a separate deck. */
+    DriveState approach={.x=-3.5f,.heading=1.57079633f},cross=approach;
+    cross.x=-2.5f;
+    assert(mw_police_stop(&approach,&cross,0,NULL,&rear,&push_x,&push_z));
+    assert(push_x<0&&fabsf(push_z)<.001f);
+    assert(!mw_police_stop(&cross,&approach,0,NULL,&rear,&push_x,&push_z));
+    assert(!mw_police_stop(&approach,&cross,5,NULL,&rear,&push_x,&push_z));
     free(data);
 }
