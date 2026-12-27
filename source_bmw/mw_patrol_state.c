@@ -33,9 +33,10 @@ bool mw_patrol_begin(MwPatrolState *state,const MwPursuitOwnerLevel *level)
     return true;
 }
 
-bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
+static bool step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
                     float dt,float speed_mps,float nearest_3d,float nearest_2d,
-                    bool seen,bool hiding)
+                    bool seen,bool hiding,const MwPursuitCopObservation *cops,
+                    size_t count,const float target[3])
 {
     if(!state||!isfinite(dt)||dt<=0||!isfinite(speed_mps)||speed_mps<0||
        !isfinite(nearest_3d)||nearest_3d<0||!isfinite(nearest_2d)||nearest_2d<0)
@@ -46,14 +47,19 @@ bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
     if(!bind_level(&next,level))return false;
     MwPursuitOwner *owner=&next.owner;
     owner->mode_timer+=dt;
-    owner->time_since_seen+=dt;
-    bool allow_reacquire;
-    if(!mw_pursuit_owner_can_show_busted(owner,&allow_reacquire))return false;
-    /* Retain the constructor's negative grace period. A positive aggregate
-       observation refreshes the clock without erasing a longer grace period. */
-    if(seen&&allow_reacquire&&owner->time_since_seen>0)owner->time_since_seen=0;
+    if(target){
+        if(!mw_pursuit_owner_observe_cops(owner,&next.engagement,cops,count,target,true,
+             level->engagement_range,level->backup_seconds,dt))return false;
+        nearest_3d=next.engagement.nearest_3d;
+        nearest_2d=next.engagement.nearest_2d;
+    }else{
+        owner->time_since_seen+=dt;
+        bool allow_reacquire;
+        if(!mw_pursuit_owner_can_show_busted(owner,&allow_reacquire))return false;
+        if(seen&&allow_reacquire&&owner->time_since_seen>0)owner->time_since_seen=0;
+    }
     const float threshold=level->bust_speed_kmh*.2777777910232544f;
-    const MwPursuitOwnerTail input={
+    MwPursuitOwnerTail input={
         .has_level=true,.has_perp=true,.is_player=true,.has_player_hud=true,
         .hidden_from_cars=hiding,.hidden_multiplier=level->hidden_multiplier,
         .spawn_interval=level->spawn_interval,.inner_distance=level->inner_distance,
@@ -61,6 +67,7 @@ bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
         .actual_nearest_3d=nearest_3d,.actual_bust_speed_mps=threshold,
         .actual_target_speed_mps=speed_mps
     };
+    if(target)for(unsigned i=0;i<3;i++)input.actual_target_position[i]=target[i];
     MwPursuitOwnerCommands commands;
     if(!mw_pursuit_owner_finish_task(owner,&input,dt,&commands))return false;
 
@@ -77,4 +84,17 @@ bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
     else next.phase=owner->cooldown_displayed?MW_PATROL_COOLDOWN:MW_PATROL_CHASE;
     *state=next;
     return true;
+}
+
+bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
+    float dt,float speed,float nearest,float arrest,bool seen,bool hiding)
+{
+    return step(state,level,dt,speed,nearest,arrest,seen,hiding,NULL,0,NULL);
+}
+
+bool mw_patrol_step_roster(MwPatrolState *state,const MwPursuitOwnerLevel *level,
+    float dt,float speed,const MwPursuitCopObservation *cops,size_t count,
+    const float target[3],bool hiding)
+{
+    return target&&step(state,level,dt,speed,0,0,false,hiding,cops,count,target);
 }

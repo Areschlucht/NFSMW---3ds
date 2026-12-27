@@ -118,11 +118,44 @@ static void test_rate(const MwPursuitOwnerLevel *level,unsigned fps)
     assert(s.phase==MW_PATROL_BUSTED&&frames>=20*fps);
 }
 
+static void test_roster(MwPursuitOwnerLevel level)
+{
+    level.engagement_range=40;
+    level.num_required_to_evade=1;
+    level.backup_trigger_count=1;
+    level.backup_seconds=12;
+    const float target[]={100,3,200};
+    MwPursuitCopObservation cops[]={
+        {.active=true,.has_pursuit_ai=true,.actual_position={100,9,200},.actual_time_since_seen=2},
+        {.active=true,.has_pursuit_ai=true,.support_vehicle=true,
+         .actual_position={100,3,209},.actual_time_since_seen=-.25f}};
+    MwPatrolState s={0};
+    assert(mw_patrol_begin(&s,&level));
+    s.owner.time_since_seen=4;
+    assert(mw_patrol_step_roster(&s,&level,.125f,0,cops,2,target,false));
+    assert(s.owner.time_since_seen==-.25f&&s.owner.status==1);
+    assert(s.engagement.fully_engaged==1&&s.engagement.within_engagement_mask==3);
+    assert(fabsf(s.engagement.nearest_3d-6)<.001f&&fabsf(s.engagement.nearest_2d-9)<.001f);
+    assert(!memcmp(s.owner.last_known_position,target,sizeof(target)));
+    assert(s.busted_timer==.03125f);
+    cops[1].destroyed=true;
+    assert(mw_patrol_step_roster(&s,&level,.125f,0,cops,2,target,false));
+    assert(s.engagement.nearest_2d==FLT_MAX&&s.busted_timer==0);
+    MwPatrolState saved=s;
+    cops[0].actual_time_since_seen=NAN;
+    assert(!mw_patrol_step_roster(&s,&level,.125f,0,cops,2,target,false));
+    assert(!memcmp(&saved,&s,sizeof(s)));
+    for(unsigned i=0;i<60;i++)
+        assert(mw_patrol_step_roster(&s,&level,.125f,0,NULL,0,target,false));
+    assert(s.phase==MW_PATROL_COOLDOWN);
+}
+
 int main(int argc,char **argv)
 {
     MwPursuitOwnerLevel first={.key=1,.inner_distance=35,.middle_distance=50,
         .outer_distance=151,.bust_speed_kmh=9,.cooldown_required=20,.hidden_multiplier=4,
         .spawn_interval=10};
+    test_roster(first);
     test_level(&first);
     test_rate(&first,15);test_rate(&first,25);test_rate(&first,30);test_rate(&first,60);
     if(argc==2){

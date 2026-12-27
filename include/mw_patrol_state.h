@@ -32,4 +32,9 @@ bool mw_patrol_step(MwPatrolState *state,const MwPursuitOwnerLevel *level,
                     float dt,float speed_mps,float nearest_3d,float nearest_2d,
                     bool seen,bool hiding);
 
+/* Live roster uses source world axes and individual sight ages. */
+bool mw_patrol_step_roster(MwPatrolState *state,const MwPursuitOwnerLevel *level,
+    float dt,float speed,const MwPursuitCopObservation *cops,size_t count,
+    const float target[3],bool hiding);
+
 #endif
