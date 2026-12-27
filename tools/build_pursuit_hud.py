@@ -82,14 +82,30 @@ def build(archive, vm, ingame, globala, ui, output):
                 sprite = sprite.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
             x -= sprite.width/2
         y -= sprite.height/2
-        sprite = ImageChops.multiply(sprite,Image.new('RGBA',sprite.size,(r,g,b,a)))
+        animation = b''
+        if index in (99,100,102,103):
+            script = next(s for s in obj['scripts'] if s['id']==0x026ded57)
+            track = next(t for t in script['tracks'] if t['field']=='color_bgra')
+            base,start,peak,end = track['keys']
+            if ([k['time_units'] for k in track['keys']] != [-1,0,100,200] or
+                start['value'] != end['value'] or track['interpolation'] != 1):
+                raise ValueError('Unexpected pursuit pulse')
+            def rgba(bgra):
+                b,g,r,a = bgra
+                return bytes((r,g,b,a))
+            animation = rgba(state['color_bgra'])
+            for key in (start,peak):
+                animation += rgba([a+b for a,b in zip(base['value'],key['value'])])
+            mode |= 128
+        else:
+            sprite = ImageChops.multiply(sprite,Image.new('RGBA',sprite.size,(r,g,b,a)))
         sprite = sprite.resize((max(1,round(sprite.width/2)),max(1,round(sprite.height/2))),Image.Resampling.LANCZOS)
         x,y = round(x/2),round(y/2)
         assert 0<=x<=160-sprite.width and 0<=y<=64-sprite.height
-        layers.append(bytes([mode,control,x,y,*sprite.size])+sprite.tobytes())
+        layers.append(bytes([mode,control,x,y,*sprite.size])+animation+sprite.tobytes())
 
     # Draw using the original object order by descending Z. Runtime changes
-    # only visibility and clipping of the authored meter images.
+    # updates visibility, color tracks and clipping of the original images.
     for i in (84,87,92):
         layer(i,3)
     for count in range(5):
@@ -99,7 +115,7 @@ def build(archive, vm, ingame, globala, ui, output):
         layer(93,3,digit,30+digit)
     # Object 112 backs the backup timer only.
     for i in (98,101,104,117,116,102,103,*range(106,112),99,100):
-        layer(i,1,control={117:1,116:2,102:3,103:4}.get(i,0))
+        layer(i,1,control={117:1,116:2,102:3,103:4,100:6,99:7}.get(i,0))
     for i in (119,121,122,124,125,120):
         layer(i,2,control=5 if i==122 else 0)
-    output.write_bytes(b'NPH1'+struct.pack('<I',len(layers))+b''.join(layers))
+    output.write_bytes(b'NPH2'+struct.pack('<I',len(layers))+b''.join(layers))

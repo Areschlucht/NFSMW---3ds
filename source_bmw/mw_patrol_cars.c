@@ -72,6 +72,7 @@ static bool dispatch(MwPatrolCars *s,unsigned i,const MwTrafficWorld *w,const fl
     MwPursuitCar actor=pose(&route,o,1.55f);
     if(dist2(&actor.motion,p)<45*45||!check_ground(&actor,drive,ctx))return false;
     actor.motion.speed=route.speed;
+    ++s->generation[i];
     s->actors[i]=actor;s->routes[i]=route;s->reverse[i]=0;
     return true;
 }
@@ -89,6 +90,7 @@ static bool block(MwPatrolCars *s,const MwTrafficWorld *w,const float o[3],
         a->heading+=j?1.57079633f:-1.57079633f;
         if(!check_ground(pair+j,drive,ctx))return false;
     }
+    for(unsigned i=MW_PATROL_UNITS;i<MW_PATROL_TOTAL;i++)++s->generation[i];
     s->actors[MW_PATROL_UNITS]=pair[0];s->actors[MW_PATROL_UNITS+1]=pair[1];
     s->block_age=0;
     return true;

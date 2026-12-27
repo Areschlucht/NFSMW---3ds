@@ -348,6 +348,8 @@ static MwPursuitOwnerPack heat_profiles;
 static float pursuit_heat=1;
 static struct {
     MwPatrolCars cars;
+    uint32_t damaged_generation[MW_PATROL_TOTAL];
+    unsigned damaged,taken_out;
     MwPatrolState state;
     WheelMotion wheels[MW_PATROL_TOTAL];
     MwPursuitSight sight[MW_PATROL_TOTAL];
@@ -1321,12 +1323,12 @@ static void draw_driving_hud(C3D_RenderTarget *display,float speed)
     bool scripted=opening_actors.running&&opening_actors.pursuit.pursuit_active;
     if(police_ready&&(patrol_active()||scripted)){
         const MwPursuitOwner *owner=&patrol.state.owner;
-        MwPoliceHud h={.pressure=owner->pursuit_meter*2,
+        MwPoliceHud h={.elapsed=patrol.elapsed,.pressure=owner->pursuit_meter*2,
             .arrest=patrol.state.busted_timer*.2f,
             .cooldown=patrol.state.phase==MW_PATROL_COOLDOWN};
-        if(patrol_scoring){
-            h.damaged=patrol_score.damaged_count;
-            h.taken_out=patrol_score.cops_destroyed;
+        if(!scripted){
+            h.damaged=patrol.damaged;
+            h.taken_out=patrol.taken_out;
         }
         h.escape=h.cooldown?1-owner->cooldown_remaining/fmaxf(1,owner->cooldown_required-7):
             patrol.seen?0:owner->time_since_seen/7;
@@ -1338,7 +1340,10 @@ static void draw_driving_hud(C3D_RenderTarget *display,float speed)
             C3D_TexFlush(&police_texture);
             Tex3DS_SubTexture sub={.width=160,.height=64,.top=1,.right=160.f/256,.bottom=0};
             C2D_Image image={.tex=&police_texture,.subtex=&sub};
-            C2D_DrawImageAt(image,120,176,0,NULL,1,1);C2D_Flush();
+            /* HUD_SingleRace groups 83, 97 and 118 fade in over 300 ticks. */
+            C2D_ImageTint fade;
+            C2D_AlphaImageTint(&fade,scripted?1.f:fminf(1,patrol.elapsed*4));
+            C2D_DrawImageAt(image,120,176,0,&fade,1,1);C2D_Flush();
         }
     }
     rockport_countdown_draw(display, &playable_race, race_clock_us);

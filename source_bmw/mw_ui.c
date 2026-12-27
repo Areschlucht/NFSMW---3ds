@@ -375,8 +375,8 @@ static unsigned char top_scratch[MW_UI_BYTES];
 bool mw_ui_top_police(unsigned char *dst,size_t bytes,const unsigned char *pack,size_t size,
                       const MwPoliceHud *h)
 {
-    if(!dst||bytes<256*64*4||!pack||size<8||memcmp(pack,"NPH1",4)||!h||
-       !isfinite(h->arrest)||!isfinite(h->escape)||!isfinite(h->pressure))return false;
+    if(!dst||bytes<256*64*4||!pack||size<8||(memcmp(pack,"NPH1",4)&&memcmp(pack,"NPH2",4))||!h||
+       !isfinite(h->arrest)||!isfinite(h->escape)||!isfinite(h->pressure)||!isfinite(h->elapsed)||h->elapsed<0)return false;
     const unsigned morton[8]={0,1,4,5,16,17,20,21};
     unsigned layers=little32(pack+4);
     if(!layers||layers>128)return false;
@@ -387,6 +387,18 @@ bool mw_ui_top_police(unsigned char *dst,size_t bytes,const unsigned char *pack,
         const unsigned char *p=pack+at;
         unsigned mode=p[0],control=p[1],x=p[2],y=p[3],w=p[4],height=p[5];
         at+=6;
+        unsigned tint[4]={255,255,255,255};
+        if(mode&128){
+            if(size-at<12||pack[3]!='2')return false;
+            /* FEng pulse keys at 0, 100 and 200 ticks (1200 ticks/s). */
+            bool pulse=(control==3||control==6)?h->arrest>0:h->escape>0;
+            float t=1-fabsf(fmodf(h->elapsed,1.f/6.f)*12-1);
+            for(unsigned k=0;k<4;k++){
+                const unsigned char *key=pack+at+k;
+                tint[k]=pulse?(unsigned)lroundf(key[4]+t*(key[8]-key[4])):key[0];
+            }
+            at+=12;
+        }
         if(!w||!height||x+w>160||y+height>64||size-at<4*w*height)return false;
         const unsigned char *pixels=pack+at;
         at+=4*w*height;
@@ -410,13 +422,13 @@ bool mw_ui_top_police(unsigned char *dst,size_t bytes,const unsigned char *pack,
             if(left<0||left+(int)w>160)return false;
             for(unsigned v=0;v<height;v++)for(unsigned u=start;u<start+span;u++){
                 const unsigned char *src=pixels+4*(v*w+u);
-                unsigned alpha=src[3];
+                unsigned alpha=src[3]*tint[3]/255;
                 if(!alpha)continue;
                 unsigned px=left+u,py=y+v;
                 unsigned char *out=dst+4*((py/8*32+px/8)*64+morton[px&7]+2*morton[py&7]);
                 unsigned back=out[0]*(255-alpha)/255;
                 for(unsigned k=1;k<=3;k++)
-                    out[k]=(src[3-k]*alpha+out[k]*back)/(alpha+back);
+                    out[k]=(src[3-k]*tint[3-k]/255*alpha+out[k]*back)/(alpha+back);
                 out[0]=alpha+back;
             }
         }

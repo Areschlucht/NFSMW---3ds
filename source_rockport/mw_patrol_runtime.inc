@@ -63,6 +63,8 @@ static void patrol_finish(Screen *screen,bool escaped)
         source_player_spawn_pending=true;source_player_pose_ready=false;
     }
     memset(&patrol.cars,0,sizeof(patrol.cars));
+    memset(patrol.damaged_generation,0,sizeof(patrol.damaged_generation));
+    patrol.damaged=patrol.taken_out=0;
     mw_patrol_reset(&patrol.state);
     patrol.heat=1;patrol.elapsed=0;patrol.sample=0;
 }
@@ -114,6 +116,7 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
     patrol.nearest=nearest;
     patrol.seen=seen;
     float speed=hypotf(car->speed,car->lateral_speed);
+    bool damaged=false,cleared=false;
     int hit=mw_patrol_cars_hit(&patrol.cars,before,car,*height);
     if(hit>=0){
         patrol.hit_cop=true;
@@ -126,7 +129,12 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
         float rx=car->speed*sinf(car->heading)+car->lateral_speed*cosf(car->heading)-vx;
         float rz=car->speed*cosf(car->heading)-car->lateral_speed*sinf(car->heading)-vz;
         float closing=(rx*dx+rz*dz)/fmaxf(.001f,hypotf(dx,dz));
-        bool cleared=hit>=MW_PATROL_UNITS && car->speed>=18 && closing>=18 && mw_patrol_cars_impact(&patrol.cars,hit,closing);
+        /* Port policy: count a hard player-driven impact once per spawn.
+           An officer ramming a stationary player earns no credit. */
+        float toward=((rx+vx)*dx+(rz+vz)*dz)/fmaxf(.001f,hypotf(dx,dz));
+        damaged=closing>=18 && toward>=18;
+        cleared=damaged && hit>=MW_PATROL_UNITS && car->speed>=18 &&
+            mw_patrol_cars_impact(&patrol.cars,hit,closing);
         bool changed=mw_driving_app_patrol_contact(source_player,dx,dz,vx,vz,cleared);
         if(!cleared){
             seen=true;
@@ -155,6 +163,25 @@ static void patrol_update(Screen *screen,const DriveState *before,DriveState *ca
            world_state.bin==career_current_bin()&&pursuit_prepare_runtime()){
             patrol_score=pursuit_progress;
             patrol_scoring=mw_pursuit_progress_begin(&patrol_score,&patrol_run);
+        }
+    }
+    if(damaged&&hit>=0){
+        /* Rejected impact events leave the journal intact. Keep scoring the chase. */
+        uint32_t generation=patrol.cars.generation[hit];
+        uint64_t id=((uint64_t)generation<<32)|(unsigned)(hit+1);
+        MwPursuitProgressChange change;
+        if(patrol.damaged_generation[hit]!=generation){
+            patrol.damaged_generation[hit]=generation;
+            ++patrol.damaged;
+            if(patrol_scoring)(void)mw_pursuit_progress_cop_damaged(&patrol_score,patrol_run,
+               patrol_score.last_event+1,id,true,true,&change);
+        }
+        if(cleared){
+            ++patrol.taken_out;
+            /* The runtime currently deploys COPMIDSIZE only. */
+            if(patrol_scoring)(void)mw_pursuit_progress_cop_destroyed(&patrol_score,&pursuit_progress_pack,
+               patrol_run,patrol_score.last_event+1,id,0xbb9b2938u,index-1,level.key,
+               true,true,0,&change);
         }
     }
     if(!mw_patrol_step(&patrol.state,&level,dt,speed,nearest,arrest,seen,false))return;

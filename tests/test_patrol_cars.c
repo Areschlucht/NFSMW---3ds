@@ -60,7 +60,7 @@ int main(int argc,char **argv)
     assert(mw_patrol_cars_step(&state,&world,origin,&p,h,dt,false,false,drive,NULL));
     for(unsigned i=0;i<MW_PATROL_UNITS;i++){
         MwPursuitCar a=state.actors[i];printf("Patrol %u spawn %d, %.1f %.1f\n",i,a.active,a.motion.x,a.motion.z);
-        assert(a.active);
+        assert(a.active&&state.generation[i]==1);
     }
     before=state;
     for(int i=0;i<30;i++)assert(mw_patrol_cars_step(&state,&world,origin,&p,h,dt,false,false,drive,NULL));
@@ -81,6 +81,7 @@ int main(int argc,char **argv)
         assert(mw_patrol_cars_hit(&isolated,&from,&to,a.height)==(int)i);
         assert(mw_patrol_cars_hit(&isolated,&from,&to,a.height+5)==-1);
         assert(!mw_patrol_cars_impact(&state,i,3)&&state.actors[i].active);
+        assert(state.generation[i]==1);
         assert(mw_patrol_cars_impact(&state,i,25)&&!state.actors[i].active);
     }
     p.speed=0;

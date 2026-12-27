@@ -59,7 +59,7 @@ typedef struct {
 } MwUiModel;
 typedef struct {
     unsigned units,damaged,taken_out;
-    float pressure,arrest,escape;
+    float pressure,arrest,escape,elapsed;
     bool cooldown;
 } MwPoliceHud;
 bool mw_ui_top_police(unsigned char *,size_t,const unsigned char *,size_t,const MwPoliceHud *);

@@ -7,6 +7,7 @@
 enum { MW_PATROL_UNITS=2, MW_PATROL_TOTAL=4, MW_PATROL_TRAIL=32 };
 typedef struct {
     MwPursuitCar actors[MW_PATROL_TOTAL]; /* moving patrols, then roadblock */
+    uint32_t generation[MW_PATROL_TOTAL];
     MwTrafficCar routes[MW_PATROL_UNITS];
     float retry[MW_PATROL_UNITS],reverse[MW_PATROL_UNITS];
     float block_wait,block_age;

@@ -72,5 +72,17 @@ int main(void)
     police.cooldown=true;
     assert(mw_ui_top_police(after,sizeof after,pack,sizeof pack,&police));
     assert(!after[0]);
+    unsigned char pulse[]={'N','P','H','2',1,0,0,0,129,6,0,0,1,1,
+        230,230,230,120,230,230,230,255,255,0,0,255,255,255,255,255};
+    police=(MwPoliceHud){0};
+    assert(mw_ui_top_police(after,sizeof after,pulse,sizeof pulse,&police));
+    assert(after[0]==120&&after[3]==230);
+    police.arrest=.5f;police.elapsed=100.f/1200;
+    assert(mw_ui_top_police(after,sizeof after,pulse,sizeof pulse,&police));
+    assert(after[0]==255&&after[3]==255&&after[1]==0);
+    police.elapsed=200.f/1200;
+    assert(mw_ui_top_police(after,sizeof after,pulse,sizeof pulse,&police));
+    assert(after[0]==255&&after[3]==230&&after[1]==230);
+    assert(!mw_ui_top_police(after,sizeof after,pulse,20,&police));
     puts("Race time rollover, rank changes, missing rank and free roam passed.");
 }
